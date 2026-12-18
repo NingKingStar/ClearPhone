@@ -1,0 +1,15 @@
+*.exe
+*.dll
+*.apk
+*.zip
+*.log
+*.pdb
+*.keystore
+*.jks
+*.pem
+*.key
+.env*
+node_modules/
+/scrcpy/*
+!/scrcpy/LICENSE.txt
+/dist/

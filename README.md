@@ -1,14 +1,7 @@
-# 轻投屏 0.2 历史归档 / ClearPhone 0.2 archive
+# 轻投屏 0.10-dev / ClearPhone 0.10-dev
 
-[下载历史附件 / Release assets](https://github.com/NingKingStar/ClearPhone/releases/tag/v0.2-dev)
+[原版下载 / Original release](https://github.com/NingKingStar/ClearPhone/releases/tag/v0.10-dev)
 
-本版只保留了 Windows 启动器和 Android 0.2-dev APK。缺少对应的 Windows 脚本和运行环境，启动器无法独立使用。此标签仅提供归档说明。请从[最新版本](https://github.com/NingKingStar/ClearPhone/releases/latest)下载完整便携包。
+这个标签保存桌面优化前的 Windows 脚本和界面。完整 Windows 便携包和安卓 APK 见发行附件。解压后运行 `ClearPhone.exe`。Go 启动器与 Android 应用仅提供二进制文件。MIT 许可适用于本项目公开的自有源码，第三方组件使用各自的许可。
 
-Only the Windows launcher and Android 0.2-dev APK are available. The launcher cannot run alone because the matching Windows scripts and runtime are missing. This tag documents the archive. For a complete portable package, download the [latest release](https://github.com/NingKingStar/ClearPhone/releases/latest).
-
-## SHA-256
-
-```text
-3b4762fd16abb4dbbeda1efe6a4eb402f0f08eabe39979a4c24771faf22dfba3  ClearPhone.exe
-118f562eab4ca01e839316e18a3c6354a80b5dff802a20962f48a57548c6745b  ClearPhone-Android-0.2-dev.apk
-```
+This tag preserves the Windows scripts and UI before the desktop changes. Download the complete Windows portable ZIP and Android APK from the release assets. Extract the ZIP and run `ClearPhone.exe`. The Go launcher and Android app are binary-only. MIT covers the project’s own published source. Third-party components retain their own licenses.
