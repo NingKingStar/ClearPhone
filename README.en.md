@@ -1,0 +1,54 @@
+# ClearPhone
+
+[Download for Windows x64](https://github.com/NingKingStar/ClearPhone/releases/download/v0.10.1/ClearPhone-Windows-x64-0.10.1.zip) · [中文](README.md) · [All releases](https://github.com/NingKingStar/ClearPhone/releases)
+
+View and control your Android phone on Windows. The setup window fits its contents. Recents, Home and Back follow the bottom edge of the picture. For automatic resume after unlock, use **direct control**. This mode needs no phone app.
+
+## Quick start
+
+1. Extract the full Windows ZIP. Run `ClearPhone.exe` on a PC with Edge or Chrome. Keep `PhoneWindow.exe`, `node.exe`, the scripts and the `scrcpy` directory together. GitHub’s automatic source archives omit the runtime.
+2. Enable developer options on Android 12 or later. Choose a direct control method below. Authorize only a trusted computer. Refresh the device list, select your phone and click 开始直控.
+
+| Method | First connection |
+| --- | --- |
+| 手机直控 → 同网无线 (wireless) | Join the same trusted network. Enable wireless debugging and choose pairing by code. Open 首次配对或手动连接 on the PC and enter the pairing address and six digits from the phone’s dialog. If the device does not appear, connect manually using the address on the main wireless debugging screen. The connection and pairing ports can differ. |
+| 手机直控 → USB 备用 (USB) | Enable USB debugging, connect a data cable and verify the PC before approving the prompt on the unlocked phone. |
+
+Locking pauses video and input. With debugging still authorized, the PC checks the original device after unlock and resumes at the previous quality and frame rate. It waits while the phone is offline. Ending a session, revoking authorization or changing device identity prevents automatic restart. Use the shortcut shown on the setup page to restore a manually hidden window. Right-click the bottom bar for direct control settings.
+
+## LAN sharing
+
+To use LAN sharing without enabling debugging, install the [0.10-dev APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.10.1/ClearPhone-Android-0.10-dev.apk) on Android 10 or later. Connect both devices to a trusted LAN that allows peer traffic. Select 局域网投屏 on the PC. Scan the QR code with the phone app or paste the phone’s complete pairing code on the PC, then approve sharing on the phone. Keep pairing codes and QR codes private. Viewing needs no accessibility service. Touch control requires enabling the accessibility service and the in-app control switch. Press Esc or move to the lower right of the picture for settings.
+
+Video resumes automatically after unlock while the control connection and sharing permission remain valid. If [Android stops screen sharing on lock](https://developer.android.com/media/grow/media-projection), approve sharing again on the phone. A live control connection does not require a new pairing code.
+
+## Releases
+
+| Version | Contents |
+| --- | --- |
+| [v0.10.1](https://github.com/NingKingStar/ClearPhone/releases/tag/v0.10.1) | Windows revision with compact setup, bottom navigation and improved resume. The app still displays 0.10 and uses the original Android 0.10-dev build. |
+| [v0.10-dev](https://github.com/NingKingStar/ClearPhone/releases/tag/v0.10-dev) | Complete original Windows package and matching APK before the desktop changes. |
+| [v0.2-dev](https://github.com/NingKingStar/ClearPhone/releases/tag/v0.2-dev) | Archived launcher and APK. The launcher cannot run alone because the matching scripts and runtime are missing. |
+
+Each release includes `SHA256SUMS.txt`. Run `Get-FileHash .\ClearPhone-Windows-x64-0.10.1.zip` in PowerShell and compare the SHA-256 with the corresponding entry.
+
+## Source and development
+
+`clear-phone.cjs` starts the local service. `index.html` implements setup and the LAN viewer. `scrcpy.cjs` and `wireless-adb.cjs` manage devices and direct control sessions. `phone-tls.cjs` and `reverse-lan.cjs` handle the two LAN connection directions. `PhoneWindow.cs` handles Windows sizing and the direct control navigation bar.
+
+Use Node.js 24. The first command tests locking, network loss, identity changes and cancellation using simulated devices. Physical device compatibility remains unverified. The second starts a local development server. Open the printed loopback URL in a browser to preview the UI.
+
+```powershell
+node --test checks/resume.test.cjs
+node clear-phone.cjs --no-browser
+```
+
+Full desktop features require the matching Windows portable release. Extract it separately and copy your edited scripts and UI into that directory. With the app closed, rebuild the helper from the source root using the .NET Framework C# compiler and copy the output into the portable folder.
+
+```powershell
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /out:PhoneWindow.exe PhoneWindow.cs
+```
+
+The [MIT license](LICENSE) covers the project’s own published source code. The Go launcher `ClearPhone.exe` and the Android APK are binary-only releases. This repository lacks the source needed to rebuild those two components. Third-party terms apply separately to [Node.js](NODE-LICENSE.txt), [Go](GO-LICENSE.txt), the [QR library](QRCODE-LICENSE.txt) and [scrcpy](scrcpy/LICENSE.txt). The portable package uses [scrcpy 5.1](https://github.com/Genymobile/scrcpy/releases/tag/v5.1).
+
+The [connection notes](CONNECTIONS.md) and [wireless design](WIRELESS-DESIGN.md) preserve historical design records in Chinese from 0.8. Use this page for current instructions.

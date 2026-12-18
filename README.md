@@ -1,7 +1,54 @@
-# 轻投屏 0.10-dev / ClearPhone 0.10-dev
+# ClearPhone 轻投屏
 
-[原版下载 / Original release](https://github.com/NingKingStar/ClearPhone/releases/tag/v0.10-dev)
+[下载 Windows x64 便携包](https://github.com/NingKingStar/ClearPhone/releases/download/v0.10.1/ClearPhone-Windows-x64-0.10.1.zip) · [English](README.en.md) · [全部版本](https://github.com/NingKingStar/ClearPhone/releases)
 
-这个标签保存桌面优化前的 Windows 脚本和界面。完整 Windows 便携包和安卓 APK 见发行附件。解压后运行 `ClearPhone.exe`。Go 启动器与 Android 应用仅提供二进制文件。MIT 许可适用于本项目公开的自有源码，第三方组件使用各自的许可。
+在 Windows 上查看和操作自己的 Android 手机。连接页会随内容调整大小，最近任务、桌面和返回键跟随画面下边缘。要在解锁后继续操作，推荐使用**手机直控**。此模式无需安装手机应用。
 
-This tag preserves the Windows scripts and UI before the desktop changes. Download the complete Windows portable ZIP and Android APK from the release assets. Extract the ZIP and run `ClearPhone.exe`. The Go launcher and Android app are binary-only. MIT covers the project’s own published source. Third-party components retain their own licenses.
+## 快速开始
+
+1. 完整解压 Windows ZIP，在安装有 Edge 或 Chrome 的电脑上运行 `ClearPhone.exe`。保留同目录的 `PhoneWindow.exe`、`node.exe`、脚本和 `scrcpy` 文件夹。GitHub 自动生成的源码压缩包不含运行环境。
+2. 在 Android 12 或更高版本的手机上开启开发者选项，按下表选择一种直控方式。只授权给可信电脑。刷新设备列表，选中自己的手机，然后点「开始直控」。
+
+| 方式 | 首次连接 |
+| --- | --- |
+| 手机直控 → 同网无线 | 两端接入同一可信网络。手机开启无线调试，选择用配对码配对。在电脑展开「首次配对或手动连接」，输入手机弹窗里的配对地址和六位码。如果设备未出现，用无线调试主页的连接地址手动连接。配对端口和连接端口可能不同。 |
+| 手机直控 → USB 备用 | 打开 USB 调试，接入数据线，在已解锁的手机上核对并同意本机调试授权。 |
+
+锁屏会暂停画面和输入。保持调试授权，解锁后电脑会核对原设备，并用原画质和帧率恢复。设备离线时会等待。主动结束、撤销授权或设备身份不符时不会自动重连。手动隐藏窗口后，用首页显示的快捷键恢复。直控时右键点击底栏可以打开设置。
+
+## 局域网投屏
+
+如果不想开启调试，可在 Android 10 及以上安装 [0.10-dev APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.10.1/ClearPhone-Android-0.10-dev.apk)。两端接入同一可互访的可信局域网，在电脑选择「局域网投屏」。用手机应用扫码，或把手机生成的完整配对码粘贴到电脑，然后在手机确认共享。不要公开配对码或二维码。仅观看无需无障碍服务，触控还需主动开启无障碍服务和应用内的控制开关。按 Esc 或移到画面右下角可打开设置。
+
+控制连接和共享授权都有效时，解锁后会自动恢复画面。如果 [Android 在锁屏时停止共享](https://developer.android.com/media/grow/media-projection)，需在手机上重新确认。原控制连接有效时无需重新输码。
+
+## 发行记录
+
+| 版本 | 内容 |
+| --- | --- |
+| [v0.10.1](https://github.com/NingKingStar/ClearPhone/releases/tag/v0.10.1) | Windows 桌面修订版，改进连接页、底栏和解锁恢复。程序内仍显示 0.10，沿用原版 Android 0.10-dev。 |
+| [v0.10-dev](https://github.com/NingKingStar/ClearPhone/releases/tag/v0.10-dev) | 优化前的完整 Windows 原包和配套 APK。 |
+| [v0.2-dev](https://github.com/NingKingStar/ClearPhone/releases/tag/v0.2-dev) | 历史启动器和 APK。缺少对应脚本及运行环境，启动器无法单独运行。 |
+
+每个版本附 `SHA256SUMS.txt`。在 PowerShell 运行 `Get-FileHash .\ClearPhone-Windows-x64-0.10.1.zip`，将 SHA-256 与清单中的对应行比对。
+
+## 源码与开发
+
+`clear-phone.cjs` 启动本地服务，`index.html` 包含连接页和局域网投屏界面。`scrcpy.cjs` 和 `wireless-adb.cjs` 管理设备与直控会话，`phone-tls.cjs` 和 `reverse-lan.cjs` 负责两种局域网连接方向。`PhoneWindow.cs` 管理 Windows 窗口尺寸和直控底栏。
+
+使用 Node.js 24 运行以下命令。第一条运行模拟设备测试，覆盖锁屏、网络中断、设备变化和取消恢复。测试不代表真机兼容性。第二条启动本地调试服务，在浏览器打开终端打印的回环地址即可预览界面。
+
+```powershell
+node --test checks/resume.test.cjs
+node clear-phone.cjs --no-browser
+```
+
+完整桌面功能还需要同版本 Windows 便携包。把便携包解压到单独目录，将修改过的脚本和界面复制到该目录。退出应用后，可在源码根目录用 .NET Framework 的 C# 编译器重新生成窗口助手，再将生成的文件放入便携包。
+
+```powershell
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /out:PhoneWindow.exe PhoneWindow.cs
+```
+
+[MIT 许可](LICENSE)适用于本仓库公开的项目自有源码。Go 启动器 `ClearPhone.exe` 和安卓 APK 仅提供二进制文件，仓库无法从源码重建这两个组件。第三方组件沿用各自许可，见 [Node.js](NODE-LICENSE.txt)、[Go](GO-LICENSE.txt)、[二维码库](QRCODE-LICENSE.txt) 和 [scrcpy](scrcpy/LICENSE.txt)。便携包使用 [scrcpy 5.1](https://github.com/Genymobile/scrcpy/releases/tag/v5.1)。
+
+[早期连接说明](CONNECTIONS.md)和[无线方案记录](WIRELESS-DESIGN.md)保留了 0.8 时期的中文设计记录。当前操作步骤见本页。

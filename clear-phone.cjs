@@ -5,6 +5,7 @@ const {interfaces,startReverse}=require('./reverse-lan.cjs');
 const {createScrcpy}=require('./scrcpy.cjs');
 let boss=null,bossHidden=false,bossStatus='not-available',bossKey='',bossWarning='',bossClosing=false,directTarget=null,heldTouch=null;
 let viewerSuspended=false,viewerVersion=0;
+let windowSizer=null;
 const bossTitle='轻投屏 0.10 · '+crypto.randomBytes(5).toString('hex');
 function publishBossTarget(value){
  directTarget=value;
@@ -31,6 +32,10 @@ function bossEvent(event){
  }
 }
 function startBoss(chromium){
+ windowSizer=cp.spawn(path.join(__dirname,'PhoneWindow.exe'),['0',bossTitle],{windowsHide:true,stdio:['pipe','ignore','ignore']});
+ windowSizer.stdin.on('error',()=>{});
+ windowSizer.on('error',()=>{windowSizer=null;});
+ windowSizer.on('exit',()=>{windowSizer=null;});
  try {
   const handle=cp.spawn(path.join(__dirname,'ClearPhone.exe'),['--boss',bossTitle,chromium],{windowsHide:true,cwd:__dirname,stdio:['pipe','pipe','ignore']});
   boss=handle;bossStatus='starting';
@@ -72,7 +77,7 @@ const SEC={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referr
 const qualities=new Set(['native','4k','2k','1080p','720p']);
 let base='', host='', pair=null, phone=null, media=null, revision=0, lastWindow=0;
 let info={event:'disconnected',touch:false};
-let controlSeen=0,mediaSeen=0,viewEpoch=0,viewSeen=0;
+let controlSeen=0,mediaSeen=0,viewEpoch=0,viewSeen=0,pauseVersion=0;
 function emitPhone(obj){
  if(!phone||phone.destroyed)return false;
  if(phone.writableLength>12288){disconnect();return false;}
@@ -103,11 +108,17 @@ async function confirm(s,p,rev){
      const d=JSON.parse(line);
      if(rev!==revision){s.destroy();return;}
      if(['connected','status','notice','keepalive'].includes(d.event))controlSeen=Date.now();
+     const wasPaused=info.locked===true||info.grantRequired===true;
      if(d.event==='connected'&&!confirmed){confirmed=true;clearTimeout(t);note('control','CP-PAIR-OK',p.port);info={...info,...d};resolve();}
      else if(d.event==='status'||d.event==='notice'){info={...info,...d};}
      else if(d.event==='keepalive'){info={...info,touch:d.touch===true,tap:d.tap===true,stroke:d.stroke===true,liveDrag:d.liveDrag===true,touchSlopPx:d.touchSlopPx,longPressMs:d.longPressMs,nav:d.nav===true,locked:d.locked,grantRequired:d.grantRequired===true};}
      else if(d.event==='rejected')fail('CP-PAIR-DENIED');
-     if(info.locked===true||info.grantRequired===true){cancelHeld();viewEpoch=viewSeen=0;}
+     if(info.locked===true||info.grantRequired===true){
+      if(!wasPaused)pauseVersion++;
+      cancelHeld();viewEpoch=viewSeen=0;
+     }
+     // A complete lock/unlock cycle can occur between two UI polls.
+     info.pauseVersion=pauseVersion;
     }catch{}
    }
   });
@@ -171,8 +182,13 @@ async function serve(req,res){
   if(!['viewer','setup'].includes(d.mode)||!Number.isInteger(d.version)||d.version<1||d.version>100000){reply(res,400,{error:'无效的视图。'});return;}
   if(d.version<viewerVersion){reply(res,409,{error:'已切换到更新的视图。'});return;}
   viewerVersion=d.version;viewerSuspended=d.mode==='setup';if(viewerSuspended){cancelHeld();viewEpoch=viewSeen=0;}
-  if(!bossHidden)commandBoss(viewerSuspended?'WINDOW COMPACT':'WINDOW VIEWER');
+  if(!windowSizer&&!bossHidden)commandBoss(viewerSuspended?'WINDOW COMPACT':'WINDOW VIEWER');
   reply(res,200,{ok:true});return;
+ }
+ if(req.url==='/api/window/size'){
+  if(![d.width,d.height].every(n=>Number.isInteger(n)&&n>0&&n<=32768))return reply(res,400,{error:'窗口尺寸无效。'});
+  if(windowSizer?.stdin?.writable&&!bossHidden)windowSizer.stdin.write(`${d.width} ${d.height}\n`);
+  return reply(res,200,{ok:true});
  }
  if(req.url==='/api/scrcpy/retry'){reply(res,200,await scrcpy.retry());return;}
  if(req.url==='/api/scrcpy/start'){const result=await scrcpy.start(d);disconnect();reply(res,200,result);return;}
@@ -236,7 +252,7 @@ const srv=http.createServer((req,res)=>serve(req,res).catch(e=>{if(!res.headersS
 srv.keepAliveTimeout=5000;srv.headersTimeout=8000;
 let exiting=false;
 function shutdown(code){
- if(exiting)return;exiting=true;bossClosing=true;if(boss?.stdin?.writable)boss.stdin.end();disconnect();srv.close();srv.closeAllConnections();
+ if(exiting)return;exiting=true;bossClosing=true;windowSizer?.stdin?.end();if(boss?.stdin?.writable)boss.stdin.end();disconnect();srv.close();srv.closeAllConnections();
  const deadline=setTimeout(()=>process.exit(code),3400);
  void scrcpy.close().finally(()=>{clearTimeout(deadline);process.exit(code);});
 }
@@ -253,7 +269,7 @@ srv.listen(0,LOCAL,()=>{
   const browser=candidates.find(p=>fs.existsSync(p));
   if(!browser){if(!managed)console.error('没有找到已安装的 Edge 或 Chrome。');shutdown(21);return;}
   try {
-   const child=cp.spawn(browser,['--app='+base,'--window-size=385,400'],{windowsHide:true,detached:true,stdio:'ignore'});
+   const child=cp.spawn(browser,['--app='+base,'--window-size=434,540'],{windowsHide:true,detached:true,stdio:'ignore'});
    child.on('error',()=>shutdown(22));child.unref();startBoss(browser);
   }catch{shutdown(22);}
  }

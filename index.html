@@ -1,161 +1,80 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>__CP_BOSS_TITLE__</title>
 <style>
-:root{color-scheme:light;font:15px/1.43 "Segoe UI","Microsoft YaHei",system-ui,sans-serif;--shell:#edf2f6;--chrome:#f8fafc;--surface:#fff;--line:#dbe4eb;--ink:#182633;--muted:#597080;--brand:#146b69;--brand-wash:#e5f3f1;--play:#101821}
-*{box-sizing:border-box}[hidden]{display:none!important}
-body{margin:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:100dvh;background:var(--shell);color:var(--ink)}
-header,footer{background:var(--chrome);padding:.72rem 1.05rem;display:flex;align-items:center;gap:.58rem;flex-wrap:wrap;min-width:0}
-header{border-bottom:1px solid var(--line)}footer{border-top:1px solid var(--line);gap:.6rem 1rem;justify-content:center}
-header>strong{display:inline-flex;align-items:center;gap:.48rem;margin-right:.3rem;white-space:nowrap;font-size:1.02rem;letter-spacing:.01em}
-header>strong::before{content:"";display:block;width:.54rem;height:.54rem;border-radius:100%;background:#479b94;box-shadow:0 0 0 4px #e6f1ef}
-button,select,input{border:1px solid var(--line);border-radius:.56rem;background:var(--surface);color:var(--ink);padding:.47rem .65rem;font:inherit;font-size:.88rem}
-button{cursor:pointer}button:not(:disabled):hover{border-color:#9ebbbd;background:#f0f8f7}button:disabled,select:disabled{opacity:.5;cursor:default}
-button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #469d97;outline-offset:2px}
-input{width:min(28rem,31vw);min-width:10rem}
-#pair-switch{display:grid;grid-template-columns:1fr 1fr;gap:.2rem;padding:.2rem;border:1px solid var(--line);border-radius:.7rem;background:#edf2f5}
-#pair-switch button{white-space:nowrap;background:transparent;border-color:transparent;color:var(--muted)}
-#pair-switch button[aria-pressed=true]{color:var(--brand);background:white;border-color:#d6e7e6;box-shadow:0 1px 2px #172b4110;font-weight:600}
-#pair-form,#reverse-panel{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
-#reverse-panel{flex-basis:100%;padding:.6rem .72rem;background:#f0f6f8;border:1px solid #dde9ed;border-radius:.7rem}
-#reverse-tip{flex-basis:100%;color:var(--muted)}
-#connect,#reverse-start{background:var(--brand);border-color:var(--brand);color:white;font-weight:600}
-#connect:not(:disabled):hover,#reverse-start:not(:disabled):hover{background:#0c5654;border-color:#0c5654}
-#reverse-qr{position:static;display:inline-block;width:min(184px,100%);height:auto;background:white;image-rendering:pixelated;border:1px solid var(--line);border-radius:.45rem;vertical-align:middle;pointer-events:none}
-#stage{position:relative;min-width:0;min-height:0;margin: .75rem 1rem;border:1px solid #d9e4ed;border-radius:.84rem;overflow:hidden;background:#f4f7fa;touch-action:none;user-select:none}
-#stage:has(#hint[hidden]){background:var(--play);border-color:#1c2a3a}
-#picture{position:absolute;background:var(--play);left:0;top:0;display:block}
-#hint{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:1.7rem;pointer-events:none;color:var(--muted)}
-#empty-state{max-width:28rem;width:100%;text-wrap:balance}
-#empty-state svg{display:block;margin:0 auto 1rem;width:4rem;height:4rem;padding:.82rem;border:1px solid #d9e8eb;border-radius:1rem;background:#e9f2f4;fill:none;stroke:var(--brand);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
-#hint-title{display:block;color:var(--ink);margin:0 0 .35rem;font-size:clamp(1.12rem,2.4vw,1.65rem);font-weight:600;letter-spacing:-.012em}
-#hint-copy{display:block;font-size:.9rem;line-height:1.6}
-#nav-actions{display:flex;gap:.32rem;padding:.22rem;border:1px solid var(--line);border-radius:.78rem;background:#eef3f6;flex:none}
-#nav-actions button{display:grid;place-items:center;width:2.8rem;height:2rem;padding:0;background:transparent;border-color:transparent;color:#264759}
-#nav-actions button:not(:disabled):hover{background:#dfeeed;border-color:#cadedd;color:var(--brand)}
-#nav-actions svg{width:1.12rem;height:1.12rem;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linejoin:round}
-#nav-actions button:disabled{opacity:.42}
-#notice,#numbers{font-variant-numeric:tabular-nums;color:var(--muted);font-size:.81rem}
-#notice{min-width:0;overflow-wrap:anywhere}#numbers{white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
-#quality{width:8.5rem}#fps{width:4.3rem}.label{color:var(--muted);font-size:.83rem}
-@media(max-width:640px){header,footer{padding:.6rem .72rem;gap:.45rem}#stage{margin:.5rem .7rem}#pair-form{flex-basis:100%;order:3}#pair-form input{flex:1}#reverse-panel{order:3}footer{justify-content:center}#notice{flex-basis:100%;text-align:center}}
-#touch-ink{position:absolute;overflow:hidden;pointer-events:none;z-index:1;opacity:1}
-#touch-ink circle,#touch-ink polyline{fill:none;stroke:#adf9ef;stroke-width:1.9;vector-effect:non-scaling-stroke}
-#touch-ink circle{fill:#88fff02b}
-#touch-ink polyline{stroke-linecap:round;stroke-linejoin:round;opacity:.75}
-#touch-ink.pulse{animation:touch-fade 190ms ease-out both}
-@keyframes touch-fade{to{opacity:0}}
-footer{display:grid;justify-items:center;gap:.3rem;text-align:center}
-#footer-meta{display:flex;align-items:center;justify-content:center;gap:.25rem 1rem;flex-wrap:wrap;width:100%;min-width:0}
-#gesture-help{color:var(--muted);cursor:help}
-
-body{grid-template-rows:auto minmax(0,1fr) auto}
-header{width:min(100%,640px);justify-self:center;padding:.52rem .66rem;gap:.42rem;border:1px solid var(--line);border-top:0;border-radius:0 0 .74rem .74rem}
-header input{min-width:0;width:min(16rem,52vw)}
-header>strong{margin-right:auto}
-#pair-form input{min-width:7rem}
-#stage{justify-self:center;width:min(calc(100% - 20px),576px);margin:.5rem 0;border-radius:.68rem;background:#f5f8fa}
-#stage:has(#hint[hidden]){background:#e2e8ee;border-color:#d5dfe8}
-#picture{border-radius:.56rem .56rem 0 0}
-#nav-actions{position:absolute;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;padding:0;border:0;border-radius:0 0 .52rem .52rem;background:#172330;z-index:2;overflow:hidden}
-#nav-actions button{width:100%;height:34px;color:#dfedf4;border-radius:0}
-#nav-actions button:not(:disabled):hover{border-color:transparent;background:#26394a;color:#fff}
-#nav-actions button:focus-visible{outline-offset:-3px}
-footer{padding:.35rem .6rem}
-#scrcpy-panel{width:100%;padding:.5rem .6rem;border:1px solid #cadbe0;border-radius:.64rem;background:#edf6f6}
-#scrcpy-panel fieldset{border:0;margin:.35rem 0 0;padding:0;display:flex;align-items:center;gap:.4rem;flex-wrap:wrap}
-#scrcpy-panel p{font-size:.8rem;margin:.2rem 0;color:var(--muted)}
-#scrcpy-panel select{max-width:100%}
-#scrcpy-toggle[aria-expanded=true]{color:var(--brand);border-color:#a5c3c4;background:#eaf7f4}
-#wireless-form,#wireless-connect-form{display:flex;gap:.34rem;flex-wrap:wrap;margin:.42rem 0}
-#wireless-form input,#wireless-connect-form input{min-width:0;max-width:100%;font-size:.76rem}
-#wireless-pair-endpoint,#wireless-connect-endpoint{width:10.4rem}
-#wireless-code{width:5.8rem}
-#direct-mode{display:flex;gap:.28rem;margin:.44rem 0}
-#direct-mode button[aria-pressed=true]{background:#ddeeea;color:var(--brand);border-color:#a5c3c4}
-#boss-status{align-self:center;white-space:nowrap;font-size:.72rem;color:#536474}
-#boss-status.warn{color:#89560b}
-#wireless-help{font-size:.76rem;line-height:1.45}
-@media(max-width:420px){#wireless-code{width:5.25rem}#boss-status{white-space:normal}}
-
-/* A connection surface and a separate, full-height viewer. No toolbar rows
- * exist on the viewer; the rail is outside the active image. */
-body[data-screen="setup"]{grid-template-rows:auto minmax(0,1fr) auto}
-body[data-screen="setup"] #stage{visibility:hidden;border:0;margin:0;width:100%}
-body[data-screen="setup"] #stage *{pointer-events:none}
-header{padding:.86rem .85rem .75rem;align-content:flex-start;max-height:calc(100dvh - 55px);overflow-y:auto}
-#setup-heading{width:100%;padding:.15rem 0 .46rem;margin:0;text-align:left;font-size:1.08rem}
-#setup-copy{flex-basis:100%;font-size:.84rem;color:var(--muted);margin:-.48rem 0 .25rem}
-#return-view,#bring-direct{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:600;flex-basis:auto}
-#hide-setup{margin-left:auto}
-body[data-screen="viewer"]{grid-template-rows:minmax(0,1fr);background:#17222e}
-body[data-screen="viewer"]>header,body[data-screen="viewer"]>footer{display:none}
-body[data-screen="viewer"] #stage{width:100%;margin:0;border:0;border-radius:0;background:#17222e;visibility:visible}
-body[data-screen="viewer"] #stage:has(#hint[hidden]){background:#17222e}
-body[data-screen="viewer"] #picture{border-radius:0}
-body[data-screen="viewer"] #hint{padding:1rem 3.15rem 1rem .85rem;color:#b2c2cf}
-body[data-screen="viewer"] #hint-title{color:#edf2f6}
-#viewer-rail{position:absolute;right:0;top:0;bottom:0;width:42px;background:#202d3a;display:flex;flex-direction:column;align-items:center;gap:.24rem;padding:.43rem .17rem;z-index:2;color:#d8e4ec}
-#viewer-rail button{display:grid;place-items:center;width:36px;height:36px;padding:0;flex:0 0 36px;background:transparent;border-color:transparent;color:#d8e4ec;border-radius:.46rem}
-#viewer-rail button:not(:disabled):hover{background:#324455;border-color:transparent;color:white}
-#viewer-rail button:focus-visible{outline-offset:-2px}
-#viewer-rail svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round}
-#viewer-rail #nav-actions{position:static;border-radius:0;background:transparent;display:flex;flex-direction:column;width:auto;padding:0;margin:auto 0;gap:.23rem;z-index:auto}
-#viewer-rail #nav-back svg{transform:rotate(0deg)}
-#viewer-rail #viewer-hide{margin-top:auto}
-@media(max-height:255px){#viewer-rail button{height:26px;flex-basis:26px}#viewer-rail #nav-actions{gap:0;margin:0}}
-
-body[data-screen="setup"]{grid-template-rows:minmax(0,auto) auto;align-content:start;overflow:hidden}
-body[data-screen="setup"] #stage{display:none}
-body[data-screen="setup"]>header{width:min(100%,385px);max-height:calc(100dvh - 63px);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.52rem .45rem;padding:.62rem .75rem .65rem;overscroll-behavior:contain}
-body[data-screen="setup"]>header>*{min-width:0}
-#direct-pause,#setup-heading,#setup-copy,#pair-switch,#pair-form,#reverse-panel,#setup-actions,#setup-options,#scrcpy-panel{grid-column:1/-1}
-#setup-heading{padding:.08rem 0;font-size:1.05rem}
-#setup-copy{margin:0;font-size:.81rem}
-#pair-form{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:stretch}
-#pair-form input{width:100%;min-width:0}
-body[data-screen="setup"] #pair-form,body[data-screen="setup"] #reverse-panel{order:0}
-#reverse-panel select{max-width:100%}
-#setup-actions{display:flex;flex-wrap:wrap;align-items:center;gap:.36rem}
-#setup-actions #hide-setup{margin-left:auto}
-#setup-options{border-top:1px solid var(--line);padding-top:.38rem;font-size:.81rem;color:var(--muted)}
-#setup-options summary{cursor:pointer;padding:.22rem 0;min-height:1.6rem}
-#setup-options summary:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
-#setup-options-inner{display:flex;align-items:center;gap:.4rem;flex-wrap:wrap;padding:.25rem 0}
-#setup-options-inner label{display:inline-flex;gap:.26rem;align-items:center}
-#setup-options-inner select{padding:.32rem .45rem}
-#scrcpy-panel fieldset label{display:inline-flex;gap:.2rem;align-items:center}
-body[data-screen="setup"]>footer{border-top:0;background:transparent;padding:.35rem .72rem;max-height:63px;overflow:auto;text-align:left}
-body[data-screen="setup"] #footer-meta{justify-content:start;gap:.16rem .65rem}
-body[data-screen="setup"] #notice{flex-basis:100%;text-align:left}
-body[data-screen="setup"] #gesture-help{display:none}
+:root{color-scheme:light;font:13px/1.5 'Segoe UI Variable','Segoe UI','Microsoft YaHei',sans-serif;--ink:#161614;--muted:#66645f;--line:#16161417;--light:#faf9f6;--ease:cubic-bezier(.16,1,.3,1);font-variant-numeric:tabular-nums}
+*{box-sizing:border-box;min-width:0}[hidden],#gesture-help,#scrcpy-heading,#notice:empty,#numbers:empty,#wireless-note:empty{display:none!important}
+body{margin:0;height:100dvh;color:var(--ink);background:#f5f4f0}
+button,input,select{font:inherit;color:inherit;min-height:34px;background:white;padding:6px 10px;border:1px solid #16161425;border-radius:9px;max-width:100%}
+button,select,summary{cursor:pointer}button{transition:background-color .18s var(--ease),box-shadow .18s var(--ease)}button:hover:enabled{background:#f5f4f0}button:active:enabled{transform:translateY(1px)}:disabled{cursor:default;opacity:.53}:focus-visible{outline:2px solid #99835c;outline-offset:2px}
+svg{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;width:18px;height:18px;vertical-align:middle}
+p{margin:0}small,p,#footer-meta,#setup-options{color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+body[data-screen=setup]{display:flex;flex-direction:column;align-items:center;justify-content:safe center;padding:10px;overflow:auto}
+body[data-screen=setup] #stage,body[data-screen=viewer]>:is(header,footer){display:none}
+header,footer{flex:none;width:min(100%,400px);border:1px solid var(--line);background:white}
+header{border-radius:18px 18px 0 0;border-bottom:none;padding:14px 18px 10px;display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+#setup-heading,.row,#live,#footer-meta{display:flex;align-items:center;gap:8px}#setup-heading{font-size:16px;font-weight:650}#setup-heading small{font:11px Consolas,monospace}#setup-heading>svg{width:25px;height:25px}
+#setup-heading button{border:none;min-height:28px;width:28px;line-height:1;padding:4px;color:#52514d}#quit:hover:enabled{background:#fceaea;color:#be2323}
+#status{font-size:12px;font-weight:400;margin-left:auto;color:#52514d;white-space:nowrap}#status:before{content:'';width:7px;height:7px;display:inline-block;background:#aeaba4;border-radius:50%;margin:0 6px 1px 0}#status[data-led=on]:before{background:#16a34a}#status[data-led=wait]:before{background:#c27803}
+#pair-switch,.segment{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+#pair-switch{border-bottom:1px solid var(--line)}#pair-switch button,.segment button{border:none;color:var(--muted);background:transparent}
+#pair-switch button{padding:4px 0 10px;border-radius:0;font-size:14px;border-bottom:2px solid transparent;margin-bottom:-1px}#pair-switch button[aria-pressed=true]{border-color:var(--ink);color:var(--ink);font-weight:600}
+.segment{background:#efeee9;padding:3px;border-radius:11px;position:relative;isolation:isolate}.segment:before{content:'';position:absolute;inset:3px 50% 3px 3px;background:white;border-radius:8px;box-shadow:0 1px 4px #16161418;transition:transform .32s cubic-bezier(.22,1.22,.36,1);z-index:-1}.segment:has(button:last-child[aria-pressed=true]):before{transform:translateX(100%)}.segment button[aria-pressed=true]{color:var(--ink);font-weight:600}.segment button{padding:4px;min-height:30px}
+#setup-copy{margin-top:-3px}#live{flex-wrap:wrap}#live:has(>button:not([hidden])) button{flex:1}#live:not(:has(>button:not([hidden]))){display:none}#direct-pause,#usb-box{background:#fff5e3;padding:10px;border-radius:10px;color:#835811}
+#scrcpy-panel,#reverse-panel{display:grid;gap:12px}fieldset{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;border:none;padding:0;margin:0}
+fieldset label,.row label,#setup-options-inner label{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12px}select{flex:1;color:var(--ink);font-size:13px}fieldset .row,fieldset>button{grid-column:1/-1}.row label,.row input{flex:1}
+#scrcpy-notice{grid-column:1/-1}#scrcpy-notice:empty{display:none}
+header :is(#scrcpy-start,#scrcpy-retry,#return-view,#bring-direct,#connect,#reverse-start,#wireless-pair){background:radial-gradient(120px circle at var(--x,50%) var(--y,-150px),#ffffff20,transparent),linear-gradient(#242428,#18181b);color:white;font-weight:600;box-shadow:inset 0 1px #ffffff20,0 2px 3px #0001;border-color:#18181b}
+#scrcpy-start,#scrcpy-stop,#reverse-start{min-height:40px}#disconnect,#scrcpy-stop{color:#b91c1c;border-color:#b91c1c33}
+details{border-top:1px solid var(--line);padding-top:8px}summary{display:flex;align-items:center;justify-content:space-between;list-style:none;min-height:24px}summary:after{content:'';width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin:0 5px 3px}details[open]>summary:after{transform:rotate(225deg);margin-top:6px}
+#wireless-box p,#wireless-form,#wireless-manual,#wireless-connect-form,#setup-options-inner{margin-top:8px}#wireless-form,#setup-options-inner{display:grid;gap:8px}#wireless-form input,#setup-options-inner label{width:100%}#wireless-code{font:16px Consolas,monospace;letter-spacing:.4em;text-align:center}#wireless-code::placeholder{font:13px 'Microsoft YaHei',sans-serif;letter-spacing:0}
+#setup-options-inner label{justify-content:space-between}#setup-options-inner select{flex:0 1 65%}#setup-options:not(:has(#quality:enabled)) label:not(#boss-choice-label){display:none}
+#reverse-qr{width:min(194px,100%);margin:auto;border-radius:10px;image-rendering:pixelated}#reverse-code{width:100%;text-overflow:ellipsis;font:12px Consolas,monospace}#reverse-tip{line-height:1.6}#reverse-start:has(+canvas:not([hidden])){display:none}#reverse-time{justify-self:center;color:#916008}
+footer{border-radius:0 0 18px 18px;padding:10px 18px;background:var(--light);box-shadow:0 6px 18px #16161407}#footer-meta{flex-wrap:wrap;gap:5px;justify-content:space-between}#notice,#numbers{width:100%}#boss-status.warn{color:#925d03}
+body[data-screen=viewer],#stage{overflow:hidden;background:#09090b}#stage{position:relative;width:100%;height:100%;touch-action:none;user-select:none;--bar:42px;--gap:8px}
+#picture,#touch-ink,#viewer-bar{position:absolute;display:block}#touch-ink{pointer-events:none;stroke:white;filter:drop-shadow(0 1px 2px #0006)}#touch-ring{fill:#ffffff32}#touch-path{opacity:.75}#touch-ink.pulse{animation:fade .19s ease-out both}@keyframes fade{to{opacity:0}}
+#viewer-bar{height:calc(var(--bar) + var(--gap));padding-top:var(--gap);left:0;bottom:0;width:100%;z-index:2}
+#nav-actions,.tools{display:flex;align-items:center;background:rgba(27,27,31,.92);box-shadow:inset 0 0 0 1px #ffffff18;border-radius:15px;overflow:hidden}
+#nav-actions{height:var(--bar)}#viewer-bar button{border:0;padding:0;background:transparent;color:#f4f4f6;height:100%;flex:1;min-height:0;border-radius:0;position:relative}#viewer-bar button:focus-visible{outline-offset:-3px}#viewer-bar button:hover:enabled{background:#ffffff14}#nav-actions button+button:before{content:'';position:absolute;left:0;height:16px;top:13px;border-left:1px solid #ffffff20}
+.tools{position:absolute;right:4px;bottom:100%;height:30px;width:64px;opacity:0;transition:opacity .2s;pointer-events:none;backdrop-filter:blur(24px) saturate(150%)}.tools svg{width:16px;height:16px}#stage.show-tools .tools,.tools:hover,.tools:focus-within,#stage:has(#picture[hidden]) .tools{opacity:1;pointer-events:auto}
+#hint{position:absolute;inset:0 0 50px;display:grid;place-items:center;pointer-events:none;padding:20px;text-align:center;color:#b9b8b6}#hint-title{display:block;font-size:17px;color:white;margin:10px 0 6px}#empty-state{max-width:300px}#empty-state svg{width:36px;height:36px}
+@media(max-width:360px){body[data-screen=setup]{padding:5px}header,footer{padding-inline:11px}#setup-heading{gap:4px}#setup-heading small{display:none}button,select{padding-inline:6px}}
+@media(prefers-reduced-motion:reduce){*,*:before{animation:none!important;transition:none!important}}
 </style>
-<body data-screen="setup"><header><p id="direct-pause" role="status" hidden style="flex-basis:100%;margin:0;color:#4e626f;font-size:.79rem"></p><strong id="setup-heading">轻投屏 0.10</strong><p id="setup-copy">选择局域网配对或无线直控。画面就绪后会切到投屏视图。</p><button id="return-view" type="button" hidden>回到手机画面</button><button id="bring-direct" type="button" hidden>回到直控窗口</button><div id="pair-switch" role="group" aria-label="连接方式"><button id="paste-mode" type="button" aria-pressed="true">输入配对码</button><button id="scan-mode" type="button" aria-pressed="false">扫码连接</button></div><form id="pair-form"><input id="pair" aria-label="手机配对码" placeholder="粘贴手机显示的配对码" autocomplete="off" spellcheck="false" type="password" required><button type="submit" id="connect">连接</button></form><section id="reverse-panel" aria-label="扫码连接" hidden>
-<label>专用网卡 <select id="reverse-address"><option value="">选择网卡</option></select></label>
+<body data-screen="setup"><header>
+<div id="setup-heading"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="17" height="12" rx="3"/><path d="M6 20h6m-3-4v4"/><rect x="13" y="9" width="9" height="13" rx="2.5" fill="white"/><path d="M16.5 19h2"/></svg>轻投屏 <small>0.10</small><span id="status">未连接</span>
+<button id="hide-setup" type="button" title="隐藏" aria-label="隐藏" disabled><svg viewBox="0 0 20 20"><path d="M4 13h12"/></svg></button><button id="quit" type="button" title="退出" aria-label="退出"><svg viewBox="0 0 20 20"><path d="M5 5l10 10M5 15 15 5"/></svg></button></div>
+<div id="pair-switch" role="group" aria-label="连接方式"><button type="button" id="scrcpy-toggle" aria-controls="scrcpy-panel" aria-pressed="true">手机直控</button><button type="button" id="lan-mode" aria-pressed="false">局域网投屏</button></div>
+<p id="setup-copy">锁屏时暂停，解锁后自动恢复原设备。</p>
+<p id="direct-pause" role="status" hidden></p>
+<div id="live"><button id="return-view" type="button" hidden>回到手机画面</button><button id="bring-direct" type="button" hidden>回到直控窗口</button><button id="disconnect" type="button" hidden>断开</button></div>
+<div class="segment" id="lan-switch" role="group" aria-label="局域网连接方式" hidden><button id="scan-mode" type="button" aria-pressed="true">扫码连接</button><button id="paste-mode" type="button" aria-pressed="false">粘贴配对码</button></div>
+<form class="row" id="pair-form" hidden><input id="pair" aria-label="手机配对码" placeholder="粘贴手机显示的配对码" autocomplete="off" spellcheck="false" type="password" required><button type="submit" id="connect">连接</button></form><section id="reverse-panel" aria-label="扫码连接" hidden>
+<div class="row"><label>专用网卡 <select id="reverse-address"><option value="">选择网卡</option></select></label><button id="refresh-nic" type="button">刷新</button></div>
 <button id="reverse-start" type="button" disabled>生成电脑配对码</button>
-<canvas id="reverse-qr" role="img" aria-label="手机配对二维码" hidden></canvas><input id="reverse-code" aria-label="电脑配对码" readonly hidden>
+<canvas id="reverse-qr" role="img" aria-label="手机配对二维码" hidden></canvas><span id="reverse-time" hidden></span><div class="row"><input id="reverse-code" aria-label="电脑配对码" readonly hidden>
 <button id="reverse-copy" type="button" hidden>复制</button>
-<button id="reverse-cancel" type="button" hidden>取消等待</button>
+<button id="reverse-cancel" type="button" hidden>取消等待</button></div>
 <small id="reverse-tip">电脑显示二维码，使用安卓轻投屏扫码。请选择手机所在局域网的网卡，不要选 VPN。</small>
-</section><div id="setup-actions"><button id="disconnect" type="button" hidden>断开</button><button id="scrcpy-toggle" type="button" aria-controls="scrcpy-panel" aria-expanded="false">无线控制</button><button id="hide-setup" type="button" disabled>隐藏</button><button id="quit" type="button">退出</button></div><details id="setup-options"><summary>更多设置</summary><div id="setup-options-inner"><label class="label">画质 <select id="quality" disabled><option value="native">原生</option><option value="4k">4K</option><option value="2k">2K（1440p）</option><option value="1080p">1080p</option><option value="720p">720p</option></select></label><label class="label">目标帧率 <select id="fps" disabled><option>120</option><option>60</option><option>30</option></select></label><label class="label" id="boss-choice-label">隐藏快捷键 <select id="boss-choice" disabled><option value="AUTO">自动</option><option value="ALT">Alt+W</option><option value="ALT_SHIFT">Alt+Shift+W</option></select></label></div></details><section id="scrcpy-panel" aria-labelledby="scrcpy-heading" hidden>
-<strong id="scrcpy-heading">无线直控 · scrcpy</strong>
-<div id="direct-mode" role="group" aria-label="直控连接方式"><button type="button" id="direct-wireless" aria-pressed="true">同网无线</button><button type="button" id="direct-usb" aria-pressed="false">USB 备用</button></div>
-<div id="wireless-box">
-<p id="wireless-help">Android 12 及以上。手机和电脑连同一局域网，在手机「开发者选项 → 无线调试」点「使用配对码配对」。系统的 6 位码不是轻投屏的配对码。</p>
-<form id="wireless-form"><input id="wireless-pair-endpoint" aria-label="手机的临时配对 IP 和端口" placeholder="临时配对 IP:端口" required autocomplete="off" maxlength="21" spellcheck="false"><input id="wireless-code" aria-label="手机显示的 6 位系统配对码" placeholder="6 位码" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required autocomplete="off"><button type="submit" id="wireless-pair">配对</button></form>
-<p id="wireless-note" role="status"></p>
-<details id="wireless-manual" hidden><summary>配对后还找不到设备？手动连接</summary><p>这里要填「无线调试」主页面顶部的 IP:端口，不是刚才弹窗里的临时配对端口。</p><form id="wireless-connect-form"><input id="wireless-connect-endpoint" aria-label="无线调试主页面的 IP 和端口" placeholder="主页面 IP:端口" required autocomplete="off" maxlength="21" spellcheck="false"><button id="wireless-connect" type="submit">连接</button></form></details>
-</div>
-<p id="usb-box" hidden>USB 仅备用。用数据线连接，解锁后在手机上确认对本电脑的 USB 调试授权。不会自动从无线切换到 USB。</p>
+</section><section id="scrcpy-panel" aria-labelledby="scrcpy-heading">
+<strong id="scrcpy-heading">手机直控</strong>
+<div class="segment" id="direct-mode" role="group" aria-label="直控连接方式"><button type="button" id="direct-wireless" aria-pressed="true">同网无线</button><button type="button" id="direct-usb" aria-pressed="false">USB 备用</button></div>
+<p id="usb-box" hidden>Android 12+ · 用数据线连接，解锁后在手机上确认对本电脑的 USB 调试授权。不会自动从无线切换到 USB。</p>
 <fieldset aria-label="scrcpy 设置">
-<label>设备 <select id="scrcpy-device" aria-label="scrcpy 设备"><option value="">自动选择</option></select></label>
+<div class="row"><label>设备 <select id="scrcpy-device" aria-label="scrcpy 设备"><option value="">自动选择</option></select></label><button id="scrcpy-refresh" type="button">刷新设备</button></div>
 <label>画质 <select id="scrcpy-res" aria-label="scrcpy 画质"><option value="native">原生</option><option value="4k">4K</option><option value="2k">2K</option><option value="1080p">1080p</option><option value="720p">720p</option></select></label>
 <label>帧率上限 <select id="scrcpy-fps" aria-label="scrcpy 目标帧率"><option>120</option><option>60</option><option>30</option></select></label>
-<button id="scrcpy-start" type="button" disabled>打开控制窗口</button>
-<button id="scrcpy-stop" type="button" disabled>结束直控</button><button id="scrcpy-retry" type="button" hidden>恢复连接</button>
-<button id="scrcpy-refresh" type="button">刷新设备</button>
-</fieldset><p id="scrcpy-notice" role="status">正在检查 scrcpy。</p><p>若偶尔画面跟不上，可保持原生画质，把帧率上限临时调到 60 对比；默认低延迟不变。</p>
-</section></header>
-<main id="stage"><canvas id="picture" aria-label="手机画面" hidden></canvas><svg id="touch-ink" aria-hidden="true" hidden><polyline id="touch-path"/><circle id="touch-ring" r="9"/></svg><div id="hint"><div id="empty-state"><svg viewBox="0 0 28 28" aria-hidden="true"><rect x="2.5" y="5" width="17" height="12" rx="2"/><path d="M6 21h10m-5-4v4"/><rect x="17" y="10" width="8.5" height="14" rx="2"/><path d="M20.5 21.5h1.5"/></svg><strong id="hint-title">连接手机</strong><span id="hint-copy">选择输入配对码或扫码连接，投屏画面会显示在这里。</span></div></div><aside id="viewer-rail" aria-label="投屏工具"><button id="viewer-menu" type="button" title="连接与设置" aria-label="连接与设置"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5h12M4 10h12M4 15h12"/><circle cx="8" cy="5" r="1.8" fill="#202d3a"/><circle cx="13" cy="10" r="1.8" fill="#202d3a"/><circle cx="7" cy="15" r="1.8" fill="#202d3a"/></svg></button><nav hidden id="nav-actions" aria-label="手机导航"><button id="nav-recents" type="button" aria-label="最近任务" title="最近任务" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4.5" y="4.5" width="11" height="11" rx="2"/></svg></button><button id="nav-home" type="button" aria-label="桌面" title="桌面" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6"/></svg></button><button id="nav-back" type="button" aria-label="返回" title="返回" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M15 4 5 10l10 6z"/></svg></button></nav><button id="viewer-hide" type="button" title="隐藏轻投屏" aria-label="隐藏轻投屏" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 14h12M6 6h8"/></svg></button></aside></main>
-<footer><div id="footer-meta"><span id="notice" role="status">仅限已授权的局域网连接。</span><span id="numbers"></span><span id="boss-status" title="只隐藏轻投屏窗口">正在检测隐藏快捷键</span><span id="gesture-help" title="滑动越过触控阈值后会实时跟手；鼠标保持静止才触发长按。">拖动：实时滑动 · 静止按住：长按</span></div></footer>
+<button id="scrcpy-start" type="button" disabled>开始直控</button>
+<button id="scrcpy-stop" type="button" hidden>结束直控</button><button id="scrcpy-retry" type="button" hidden>恢复连接</button>
+<p id="scrcpy-notice" role="status">正在查找已授权的设备…</p></fieldset>
+<details id="wireless-box"><summary>首次配对或手动连接</summary>
+<p id="wireless-help">Android 12+ · 手机和电脑连接同一局域网。首次在手机「开发者选项 → 无线调试」选择「使用配对码配对」。</p>
+<form id="wireless-form"><input id="wireless-pair-endpoint" aria-label="手机的临时配对 IP 和端口" placeholder="临时配对 IP:端口" required autocomplete="off" maxlength="21" spellcheck="false"><div class="row"><input id="wireless-code" aria-label="手机显示的 6 位系统配对码" placeholder="6 位码" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required autocomplete="off"><button type="button" id="peek" aria-label="显示配对码">显示</button><button type="submit" id="wireless-pair">配对</button></div></form>
+<p id="wireless-note" role="status"></p>
+<details id="wireless-manual"><summary>配对后还找不到设备？手动连接</summary><p>这里要填「无线调试」主页面顶部的 IP:端口，不是刚才弹窗里的临时配对端口。</p><form class="row" id="wireless-connect-form"><input id="wireless-connect-endpoint" aria-label="无线调试主页面的 IP 和端口" placeholder="主页面 IP:端口" required autocomplete="off" maxlength="21" spellcheck="false"><button id="wireless-connect" type="submit">连接</button></form></details>
+</details>
+</section>
+<details id="setup-options"><summary>更多设置</summary><div id="setup-options-inner"><label class="label">画质 <select id="quality" disabled><option value="native">原生</option><option value="4k">4K</option><option value="2k">2K（1440p）</option><option value="1080p">1080p</option><option value="720p">720p</option></select></label><label class="label">目标帧率 <select id="fps" disabled><option>120</option><option>60</option><option>30</option></select></label><label class="label" id="boss-choice-label">隐藏快捷键 <select id="boss-choice" disabled><option value="AUTO">自动</option><option value="ALT">Alt+W</option><option value="ALT_SHIFT">Alt+Shift+W</option></select></label></div></details></header>
+<main id="stage"><canvas id="picture" aria-label="手机画面" hidden></canvas><svg id="touch-ink" aria-hidden="true" hidden><polyline id="touch-path"/><circle id="touch-ring" r="9"/></svg><div id="hint"><div id="empty-state"><svg viewBox="0 0 28 28" aria-hidden="true"><rect x="2.5" y="5" width="17" height="12" rx="2"/><path d="M6 21h10m-5-4v4"/><rect x="17" y="10" width="8.5" height="14" rx="2"/><path d="M20.5 21.5h1.5"/></svg><strong id="hint-title">连接手机</strong><span id="hint-copy">选择输入配对码或扫码连接，投屏画面会显示在这里。</span></div></div><aside id="viewer-bar" aria-label="投屏工具"><nav hidden id="nav-actions" aria-label="手机导航"><button id="nav-recents" type="button" aria-label="最近任务" title="最近任务" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4.5" y="4.5" width="11" height="11" rx="2"/></svg></button><button id="nav-home" type="button" aria-label="桌面" title="桌面" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6"/></svg></button><button id="nav-back" type="button" aria-label="返回" title="返回" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M15 4 5 10l10 6z"/></svg></button></nav><div class="tools"><button id="viewer-menu" type="button" title="连接与设置" aria-label="连接与设置"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5h12M4 10h12M4 15h12"/><circle cx="8" cy="5" r="1.8" fill="#202d3a"/><circle cx="13" cy="10" r="1.8" fill="#202d3a"/><circle cx="7" cy="15" r="1.8" fill="#202d3a"/></svg></button><button id="viewer-hide" type="button" title="隐藏轻投屏" aria-label="隐藏轻投屏" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 14h12M6 6h8"/></svg></button></div></aside></main>
+<footer><div id="footer-meta"><span id="notice" role="status"></span><span id="numbers"></span><span id="boss-status" title="只隐藏轻投屏窗口">正在检测隐藏快捷键</span><span>本地直连</span><span id="gesture-help" title="滑动越过触控阈值后会实时跟手；鼠标保持静止才触发长按。">拖动：实时滑动 · 静止按住：长按</span></div></footer>
 <script nonce="__CP_KEY__" src="/qrcode.js"></script>
 <script nonce="__CP_KEY__">
 'use strict';
@@ -166,15 +85,41 @@ let started=false,connected=false,quitting=false,videoIssue='',videoRetry=0,vide
 let pendingDecoder=null,decoderMode='';const hardwareFailed=new Set();
 let abort=null,revision=0,pointer=null,wireCount=0,presentCount=0,lastPTS=-1,lastShown=-1,fpsStamp=performance.now(),rate=[0,0],waiting=true,lastSync=0,waitingRate=false;
 
-function hint(s){$('hint-copy').textContent=s;$('hint-title').textContent=connected?'正在接收画面':'连接手机';$('hint').hidden=!s;}
+function hint(s){$('hint-copy').textContent=s;$('hint-title').textContent=phoneLocked?'已暂停投屏':grantRequired?'屏幕共享已结束':connected?'正在接收画面':'连接手机';$('hint').hidden=!s;}
 function say(s){$('notice').textContent=s;$('notice').title=s;}
 async function request(route,value){
  const withBody=value!==undefined;
  const resp=await fetch(route,{method:withBody?'POST':'GET',headers:withBody?{...headers,'Content-Type':'application/json'}:headers,body:withBody?JSON.stringify(value):undefined});
  const d=await resp.json();if(!resp.ok)throw Error(d.error||'请求失败。');return d;
 }
-let interfacesLoading=false,pairMode='paste',reverseWaiting=false,reverseTimer=0,navAllowed=false,viewEpoch=0,viewDeadline=0,viewSent=0,viewBusy=false,viewGeneration=0,controlDeadline=0;
+let interfacesLoading=false,pairMode='direct',reverseWaiting=false,reverseTimer=0,navAllowed=false,viewEpoch=0,viewDeadline=0,viewSent=0,viewBusy=false,viewGeneration=0,controlDeadline=0;
 function isViewer(){return document.body.dataset.screen==='viewer';}
+// Only the dedicated app window is sized. Never resize a regular browser tab.
+let sizeTimer,lastSize='';
+function scheduleSize(){
+ if(!document.title.includes(' · ')||remoteHidden||quitting)return;
+ clearTimeout(sizeTimer);
+ sizeTimer=setTimeout(()=>{
+  if(remoteHidden||quitting)return;
+  const dx=Math.max(0,outerWidth-innerWidth),dy=Math.max(0,outerHeight-innerHeight);
+  let w=420,h;
+  if(isViewer()){
+   if(!geom)return;
+   const bar=$('viewer-bar').offsetHeight;
+   const ratio=Math.min((screen.availHeight-dy-bar-8)/geom.h,(screen.availWidth-dx-8)/geom.w);
+   w=geom.w*ratio;h=geom.h*ratio+bar;
+  }else{
+   const style=getComputedStyle(document.body);
+   h=document.querySelector('header').offsetHeight+document.querySelector('footer').offsetHeight+parseFloat(style.paddingTop)+parseFloat(style.paddingBottom)+2;
+  }
+  const width=Math.round(Math.min(screen.availWidth,w+dx)*devicePixelRatio);
+  const height=Math.round(Math.min(screen.availHeight,h+dy)*devicePixelRatio);
+  const stamp=[isViewer(),width,height].join('/');if(stamp===lastSize)return;
+  lastSize=stamp;request('/api/window/size',{width,height}).catch(()=>{lastSize='';});
+ },75);
+}
+const contentObserver=new ResizeObserver(()=>{if(!isViewer())scheduleSize();});
+for(const node of document.querySelectorAll('header,footer'))contentObserver.observe(node);
 function showSurface(view){
  if(view==='viewer'&&!connected)return;
  if(isViewer()===(view==='viewer'))return;
@@ -182,7 +127,7 @@ function showSurface(view){
  document.body.dataset.screen=view;
  const stamp=++surfaceGeneration;surfaceReady=false;
  request('/viewer-mode',{mode:view,version:stamp}).then(r=>{if(stamp===surfaceGeneration&&r.ok)surfaceReady=true;}).catch(()=>{}).finally(()=>{if(stamp===surfaceGeneration){updateNav();if(isViewer())publishView();}});
- fit();refreshControls();
+ fit();refreshControls();scheduleSize();
 }
 function navReady(){return isViewer()&&surfaceReady&&!remoteHidden&&connected&&canTouch&&navAllowed&&videoLive&&!canvas.hidden&&!waitingRate&&epoch>0&&viewEpoch===epoch&&performance.now()<Math.min(viewDeadline,controlDeadline);}
 function updateNav(){for(const a of ['back','home','recents'])$('nav-'+a).disabled=!navReady();}
@@ -211,10 +156,12 @@ function drawQR(value){
  }catch{c.width=c.height=0;c.hidden=true;}
 }
 function showReverse(waiting,expiresAt){
- clearTimeout(reverseTimer);
+ clearInterval(reverseTimer);$('reverse-time').hidden=true;
  reverseWaiting=waiting;
  if(waiting&&Number.isFinite(expiresAt)){
-  reverseTimer=setTimeout(()=>{$('reverse-code').value='';$('reverse-copy').hidden=true;drawQR('');},Math.max(0,expiresAt-Date.now()+250));
+  const tick=()=>{const left=Math.max(0,Math.ceil((expiresAt-Date.now())/1000));$('reverse-time').hidden=false;$('reverse-time').textContent=left?'配对码剩余 '+Math.floor(left/60)+':'+String(left%60).padStart(2,'0'):'配对码已过期';
+   if(!left){clearInterval(reverseTimer);$('reverse-code').value='';$('reverse-copy').hidden=true;drawQR('');}};
+  reverseTimer=setInterval(tick,1000);tick();
  }
  for(const id of ['reverse-code','reverse-copy','reverse-cancel'])$(id).hidden=!waiting;
  if(!waiting)$('reverse-code').value='';
@@ -223,7 +170,14 @@ function showReverse(waiting,expiresAt){
 }
 function refreshControls(){
  updateNav();
- $('pair-switch').hidden=connected;$('paste-mode').disabled=started||reverseWaiting;$('scan-mode').disabled=started||reverseWaiting;
+ const direct=pairMode==='direct'&&!connected;
+ $('scrcpy-panel').hidden=!direct;
+ $('scrcpy-toggle').disabled=started||reverseWaiting;
+ $('scrcpy-toggle').setAttribute('aria-pressed',String(direct));
+ $('setup-copy').textContent=direct?'Android 12+ · 锁屏时暂停，解锁后自动恢复原设备。':'使用轻投屏 App。若系统在锁屏时结束共享，需重新授权。';
+ $('lan-mode').setAttribute('aria-pressed',String(!direct));$('lan-mode').disabled=started||reverseWaiting||scrcpyBusy||wirelessBusy;
+ $('lan-switch').hidden=direct||connected;$('refresh-nic').disabled=started||reverseWaiting||interfacesLoading;
+ $('pair-switch').hidden=connected||!!scrcpyState?.running;$('paste-mode').disabled=started||reverseWaiting;$('scan-mode').disabled=started||reverseWaiting;
  $('paste-mode').setAttribute('aria-pressed',String(pairMode==='paste'));$('scan-mode').setAttribute('aria-pressed',String(pairMode==='scan'));
  $('pair-form').hidden=connected||reverseWaiting||pairMode!=='paste';$('reverse-panel').hidden=connected||pairMode!=='scan';$('reverse-address').disabled=started||reverseWaiting||interfacesLoading;$('reverse-start').disabled=started||reverseWaiting||interfacesLoading||!$('reverse-address').value;$('disconnect').hidden=!connected;
  $('quality').disabled=!connected;$('fps').disabled=!connected;$('connect').disabled=started;
@@ -237,25 +191,51 @@ function discard(){
  waiting=true;
 }
 function stop(message='已断开。'){
+ clearTimeout(resumeTimer);clearTimeout(retryTimer);
  cancelPointer();invalidateView();revision++;connected=false;phoneLocked=false;grantRequired=false;videoIssue='';videoRetry=0;videoLive=false;canTouch=false;navAllowed=false;started=false;cfg=null;geom=null;epoch=0;waitingRate=false;
- if(abort){abort.abort();abort=null;}
+ if(abort){abort.abort();abort=null;}reading=false;pauseVersion=null;
  discard();canvas.hidden=true;$('nav-actions').hidden=true;hint('选择输入配对码或扫码连接，投屏画面会显示在这里。');
  preferViewer=true;showSurface('setup');say(message);refreshControls();
 }
 function fit(){
- if(!geom)return;
- const w=Math.max(1,stage.clientWidth-$('viewer-rail').offsetWidth),h=Math.max(1,stage.clientHeight),s=Math.min(w/geom.w,h/geom.h);
+ if(!geom||!isViewer())return;
+ const w=Math.max(1,stage.clientWidth),h=Math.max(1,stage.clientHeight-$('viewer-bar').offsetHeight),s=Math.min(w/geom.w,h/geom.h);
  sizing={w:s*geom.w,h:s*geom.h,x:(w-s*geom.w)/2,y:(h-s*geom.h)/2};
  canvas.style.left=sizing.x+'px';canvas.style.top=sizing.y+'px';canvas.style.width=sizing.w+'px';canvas.style.height=sizing.h+'px';
+ const bar=$('viewer-bar');bar.style.left=canvas.style.left;bar.style.width=canvas.style.width;bar.style.bottom=sizing.y+'px';
  const ink=$('touch-ink');for(const k of ['left','top','width','height'])ink.style[k]=canvas.style[k];
  ink.setAttribute('viewBox','0 0 '+sizing.w+' '+sizing.h);if(pointer)cancelPointer();
 }
 new ResizeObserver(fit).observe(stage);
+let resumeTimer,retryTimer,reading=false,pauseVersion=null;
+function resumeVideo(){
+ clearTimeout(retryTimer);clearTimeout(resumeTimer);
+ lastPTS=lastShown=-1;videoRetry=0;videoIssue='';lastSync=-Infinity;waitingRate=false;
+ if(!reading&&abort)void read(abort,revision);
+ sync();
+ const rev=revision;
+ resumeTimer=setTimeout(()=>{
+  if(revision!==rev||phoneLocked||grantRequired||videoLive||!connected)return;
+  // Some phones keep the old socket open without sending a new key frame.
+  // Replace only the video channel. Preserve the paired control connection.
+  clearTimeout(retryTimer);abort?.abort();abort=new AbortController();
+  discard();cfg=null;void read(abort,rev);sync();
+ },2500);
+}
 function controlStatus(s){
+ const missedPause=pauseVersion!==null&&s.pauseVersion!==undefined&&pauseVersion!==s.pauseVersion;
+ pauseVersion=s.pauseVersion??null;
  const wasPaused=phoneLocked||grantRequired;phoneLocked=s.locked===true;grantRequired=s.grantRequired===true;
- if((phoneLocked||grantRequired)&&!wasPaused){cancelPointer();discard();canvas.hidden=true;videoLive=false;$('nav-actions').hidden=true;invalidateView();hint('手机已锁屏。保持连接，解锁后恢复画面。');}
- if(phoneLocked||grantRequired){canTouch=false;navAllowed=false;updateNav();const paused=grantRequired?'连接已保留。解锁后请在手机轻投屏点「重新授权屏幕」，不用再输配对码。':'手机已锁屏。保持连接，解锁后恢复画面。';hint(paused);say(paused);return;}
- if(wasPaused){hint('已解锁，等待新画面。');sync();}
+ if((phoneLocked||grantRequired||missedPause)&&!wasPaused){
+  clearTimeout(resumeTimer);clearTimeout(retryTimer);cancelPointer();discard();canvas.hidden=true;videoLive=false;
+  $('nav-actions').hidden=true;invalidateView();$('numbers').textContent='';
+ }
+ if(phoneLocked||grantRequired){
+  canTouch=false;navAllowed=false;updateNav();
+  const paused=phoneLocked?'手机已锁屏，连接已保留。':'Android 已停止共享。请在手机点「重新授权屏幕」。下次选择「手机直控」即可解锁续用。';
+  hint(paused);say(paused);return;
+ }
+ if(wasPaused||missedPause){hint('已解锁，正在恢复画面。');resumeVideo();}
  canTouch=s.touch===true&&s.connected===true&&s.locked!==true;tapSupported=s.tap===true;strokeSupported=s.stroke===true;liveDrag=s.liveDrag===true;
  nativeSlop=Math.min(150,Math.max(2,Number(s.touchSlopPx)||12));nativeLong=Math.min(1500,Math.max(300,Number(s.longPressMs)||500));
  if(!canTouch)cancelPointer();
@@ -323,7 +303,7 @@ function packet(body){
   const n=JSON.parse(new TextDecoder().decode(payload));
   for(const x of [n.sourceW,n.sourceH,n.width,n.height])if(!Number.isInteger(x)||x<1||x>8192)throw Error('手机返回了无效的画面尺寸。');
   cancelPointer();discard();canvas.hidden=true;$('nav-actions').hidden=true;videoLive=false;invalidateView();epoch=gen;cfg=n;waitingRate=false;wireCount=presentCount=0;lastPTS=-1;lastShown=-1;rate=[0,0];fpsStamp=performance.now();
-  if(!geom||geom.w!==n.sourceW||geom.h!==n.sourceH){geom={w:n.sourceW,h:n.sourceH};fit();}
+  if(!geom||geom.w!==n.sourceW||geom.h!==n.sourceH){geom={w:n.sourceW,h:n.sourceH};fit();scheduleSize();}
   if(canvas.width!==n.width||canvas.height!==n.height){canvas.width=n.width;canvas.height=n.height;}
   const oq=$('quality').querySelector('[value="4k"]');
   const sw=Math.min(n.sourceW,n.sourceH),sh=Math.max(n.sourceW,n.sourceH);
@@ -350,6 +330,8 @@ function videoLost(message){
  hint('画面暂不可用，正在重新连接。');say(message);
 }
 async function read(ab, rev){
+ if(ab.signal.aborted||phoneLocked||grantRequired||rev!==revision)return;
+ reading=true;
  const attempt=new AbortController();
  const signal=AbortSignal.any([attempt.signal,ab.signal]);
  let timedOut='',lastPacket=0,noFrameSince=performance.now();
@@ -368,6 +350,7 @@ async function read(ab, rev){
   const rd=r.body.getReader();let carry=new Uint8Array(0);lastPacket=performance.now();
   while(rev===revision&&!signal.aborted){
    const m=await rd.read();
+   if(signal.aborted||rev!==revision)break;
    if(m.done)throw Error('[CP-VIDEO-EOF] 画面通道已关闭。');
    let b;
    if(carry.length){b=new Uint8Array(carry.length+m.value.length);b.set(carry);b.set(m.value,carry.length);}else b=m.value;
@@ -382,13 +365,14 @@ async function read(ab, rev){
   }
   if(timedOut)throw Error(timedOut);
  }catch(e){
-  if(!ab.signal.aborted&&rev===revision)videoLost(timedOut||e.message);
+  if(!ab.signal.aborted&&rev===revision&&!phoneLocked&&!grantRequired)videoLost(timedOut||e.message);
  }finally{
+  if(ab===abort)reading=false;
   clearInterval(watch);attempt.abort();
  }
- if(!ab.signal.aborted&&rev===revision&&connected){
+ if(!ab.signal.aborted&&rev===revision&&connected&&!phoneLocked&&!grantRequired){
   const delay=Math.min(8000,550*2**Math.min(4,videoRetry++));
-  setTimeout(()=>{if(rev===revision&&connected)read(ab,rev);},delay);
+  retryTimer=setTimeout(()=>{if(rev===revision&&connected)read(ab,rev);},delay);
  }
 }
 function frame(now){
@@ -399,7 +383,7 @@ function frame(now){
   }
   item.frame.close();
  }
- if(now-fpsStamp>=1000&&cfg){
+ if(now-fpsStamp>=1000&&cfg&&videoLive){
   const factor=1000/(now-fpsStamp);rate=[Math.round(wireCount*factor),Math.round(presentCount*factor)];
   wireCount=presentCount=0;fpsStamp=now;
   $('numbers').textContent=cfg.width+' × '+cfg.height+'｜目标 '+cfg.requested+'｜编码上限 '+cfg.chosen+'｜接收 '+rate[0]+'｜绘制 '+rate[1]+' fps'+(decoderMode==='prefer-software'?'｜软件解码':'');
@@ -496,7 +480,7 @@ function sample(e,g){
  return p;
 }
 stage.addEventListener('pointerdown',e=>{
- if(e.button!==0||!e.isPrimary||pointer||!touchReady()||touchQueue.length>6)return;
+ if(e.target.closest('#viewer-bar')||e.button!==0||!e.isPrimary||pointer||!touchReady()||touchQueue.length>6)return;
  const p=point(e,false);if(!p)return;
  const g={id:e.pointerId,origin:p,latest:p,epoch,rev:revision,points:[p],drag:false,incipient:false,committed:null};
  pointer=g;e.preventDefault();stage.setPointerCapture(e.pointerId);showInk([],p);
@@ -555,6 +539,19 @@ async function refreshInterfaces(){
   if(id===interfaceRevision){el.replaceChildren(new Option('读取失败',''));if(pairMode==='scan')say(e.message);}
  }finally{if(id===interfaceRevision){interfacesLoading=false;refreshControls();}}
 }
+$('lan-mode').addEventListener('click',()=>{if(pairMode==='direct'&&!scrcpyState?.running&&!scrcpyBusy&&!wirelessBusy){say('');$('scan-mode').click();}});
+$('refresh-nic').addEventListener('click',refreshInterfaces);
+function revealCode(show){$('wireless-code').type=show?'text':'password';$('peek').textContent=show?'隐藏':'显示';$('peek').setAttribute('aria-label',$('peek').textContent+'配对码');}
+$('peek').addEventListener('click',()=>revealCode($('wireless-code').type==='password'));
+$('wireless-box').addEventListener('toggle',()=>{if(!$('wireless-box').open){revealCode(false);$('wireless-code').value='';}});
+let hideTools;
+stage.addEventListener('pointermove',e=>{
+ if(e.buttons||pointer)return;
+ const b=$('viewer-bar').getBoundingClientRect();
+ if(e.clientX<b.right-86||e.clientY<b.top-44)return;
+ stage.classList.add('show-tools');clearTimeout(hideTools);hideTools=setTimeout(()=>stage.classList.remove('show-tools'),1600);
+});
+for(const b of document.querySelectorAll('header button'))b.addEventListener('pointermove',e=>{b.style.setProperty('--x',e.offsetX+'px');b.style.setProperty('--y',e.offsetY+'px');});
 $('paste-mode').addEventListener('click',()=>{pairMode='paste';refreshControls();});
 $('scan-mode').addEventListener('click',()=>{pairMode='scan';refreshControls();refreshInterfaces();});
 $('reverse-address').addEventListener('change',refreshControls);
@@ -603,7 +600,7 @@ function deviceInMode(d){return directMode==='wireless'?String(d?.mode||'').star
 function switchDirect(mode){
  if(scrcpyBusy||wirelessBusy||scrcpyState?.running)return;
  directMode=mode;$('direct-wireless').setAttribute('aria-pressed',String(mode==='wireless'));$('direct-usb').setAttribute('aria-pressed',String(mode==='usb'));
- $('wireless-box').hidden=mode!=='wireless';$('usb-box').hidden=mode!=='usb';$('scrcpy-device').value='';$('wireless-code').value='';
+ $('wireless-box').hidden=mode!=='wireless';$('usb-box').hidden=mode!=='usb';$('scrcpy-device').value='';$('wireless-code').value='';revealCode(false);
  renderScrcpy(scrcpyState);updateScrcpy();
 }
 $('direct-wireless').addEventListener('click',()=>switchDirect('wireless'));
@@ -613,31 +610,38 @@ function renderScrcpy(s,extra=''){
  const el=$('scrcpy-device'),old=el.value;
  const devices=Array.isArray(s?.devices)?s.devices:[];
  const usable=devices.filter(d=>deviceInMode(d)&&(d?.state==='device'||d?.state==='ready'));
- const entries=[new Option('自动选择','')];
+ const entries=usable.length===1?[]:[new Option(usable.length?'请选择设备':'未发现已授权设备','')];
  for(const d of usable)if(typeof d.serial==='string')entries.push(new Option([d.model||'安卓设备',d.mode||'',usable.length>1?d.serial.slice(-10):''].filter(Boolean).join(' · '),d.serial));
  if(JSON.stringify(Array.from(el.options,x=>[x.value,x.text]))!==JSON.stringify(entries.map(x=>[x.value,x.text]))){
   el.replaceChildren(...entries);if(entries.some(x=>x.value===old))el.value=old;
  }
  $('scrcpy-start').disabled=remoteHidden||scrcpyBusy||wirelessBusy||s?.available!==true||!usable.length||Boolean(s?.running)||(!el.value&&usable.length>1);
  for(const id of ['wireless-pair','wireless-connect','direct-wireless','direct-usb'])$(id).disabled=remoteHidden||scrcpyBusy||wirelessBusy||!!s?.running;
- $('scrcpy-stop').disabled=scrcpyBusy||!s?.running;
+ $('scrcpy-stop').hidden=!s?.running;$('scrcpy-stop').disabled=scrcpyBusy;
+ $('scrcpy-start').hidden=!!s?.running;
+ $('scrcpy-refresh').hidden=!!s?.canRetry;
+ $('pair-switch').hidden=connected||!!s?.running;
+ for(const id of ['scrcpy-res','scrcpy-fps'])$(id).disabled=scrcpyBusy||!!s?.running;
+ $('lan-mode').disabled=started||reverseWaiting||scrcpyBusy||wirelessBusy;
+ $('wireless-box').hidden=directMode!=='wireless'||!!s?.running;
+ $('usb-box').hidden=directMode!=='usb'||!!s?.running;
  $('bring-direct').hidden=!s?.frameReady;
  $('scrcpy-retry').hidden=s?.canRetry!==true;$('scrcpy-retry').disabled=scrcpyBusy;
  $('scrcpy-device').disabled=scrcpyBusy||Boolean(s?.running);
  const runtime=s?.running&&Number.isInteger(s?.actualFps)?'当前显示 '+s.actualFps+' 帧/秒。静止画面可能没有新帧。':'';
- $('scrcpy-notice').textContent=extra||s?.error||runtime||(s?.running?s.notice:usable.length>1&&!el.value?'检测到多个同类型的已授权设备，请选择一台。':usable.length?'已找到这类连接的设备。':s?.available?(directMode==='wireless'?'还没有已连接的无线调试设备。':'还没有已授权的 USB 设备。'):s?.notice||'本机尚不能启动 scrcpy。');
+ const unauthorized=devices.some(d=>deviceInMode(d)&&d.state==='unauthorized');
+ $('scrcpy-notice').textContent=extra||s?.error||runtime||(s?.running?s.notice:usable.length>1&&!el.value?'检测到多个同类型的已授权设备，请选择一台。':usable.length?'':unauthorized?'请在手机确认调试授权。':s?.available?(directMode==='wireless'?'请打开手机的无线调试。首次使用请展开下方配对。':'还没有已授权的 USB 设备。'):s?.notice||'本机尚不能启动 scrcpy。');
 }
 async function updateScrcpy(){
- if(scrcpyPolling||scrcpyBusy||$('scrcpy-panel').hidden)return;
+ if(scrcpyPolling||scrcpyBusy||wirelessBusy||$('scrcpy-panel').hidden)return;
  scrcpyPolling=true;
  try{renderScrcpy(await request('/api/scrcpy/status'));}
  catch(e){renderScrcpy(null,e.message);}
  finally{scrcpyPolling=false;}
 }
 $('scrcpy-toggle').addEventListener('click',()=>{
- const el=$('scrcpy-panel');el.hidden=!el.hidden;
- $('scrcpy-toggle').setAttribute('aria-expanded',String(!el.hidden));
- if(!el.hidden)updateScrcpy();
+ if(started||reverseWaiting)return;
+ pairMode='direct';say('');refreshControls();updateScrcpy();
 });
 $('scrcpy-device').addEventListener('change',()=>renderScrcpy(scrcpyState));
 $('scrcpy-refresh').addEventListener('click',updateScrcpy);
@@ -664,7 +668,7 @@ async function wirelessAction(kind){
  if(wirelessBusy||scrcpyBusy||remoteHidden||scrcpyState?.running)return;
  const code=$('wireless-code'), pair=kind==='pair';
  const body={endpoint:$(pair?'wireless-pair-endpoint':'wireless-connect-endpoint').value.trim()};
- if(pair){body.code=code.value;code.value='';$('wireless-manual').hidden=true;$('wireless-manual').open=false;}
+ if(pair){body.code=code.value;code.value='';revealCode(false);$('wireless-manual').open=false;}
  wirelessBusy=true;renderScrcpy(scrcpyState);$('wireless-note').textContent=pair?'正在系统配对…':'正在连接设备…';
  try{
   const result=await request('/api/scrcpy/wireless/'+kind,body);
@@ -685,15 +689,18 @@ setInterval(updateScrcpy,2300);
 let polling=false;
 function poll(){
  if(quitting||polling)return;
- polling=true;
+ polling=true;const rev=revision;
  request('/state').then(s=>{
- const pause=$('direct-pause');pause.hidden=s.directSession?.paused!==true;if(!pause.hidden)pause.textContent='无线直控：'+(s.directSession.notice||'已暂停，正在等待原手机。');
+ if(rev!==revision||quitting)return;
+ const status=$('status'),pending=s.locked||s.grantRequired||s.directSession?.paused,live=s.connected||s.directSession?.running;
+ status.dataset.led=pending?'wait':live?'on':'';status.textContent=pending?'已暂停':live?'已连接':reverseWaiting?'等待扫码':'未连接';
+ const pause=$('direct-pause');pause.hidden=s.directSession?.paused!==true;if(!pause.hidden)pause.textContent='直控：'+(s.directSession.notice||'已暂停，正在等待原手机。');
  const wasHidden=remoteHidden;remoteHidden=s.bossHidden===true;bossAvailable=s.bossAvailable===true;
  const badge=$('boss-status');badge.classList.toggle('warn',!!s.bossWarning||['conflict','unmatched','not-available'].includes(s.bossStatus));
  badge.textContent={ready:s.bossKey?s.bossKey+' 隐藏 / 恢复':'可手动隐藏，重开程序可恢复',conflict:'两个快捷键都被占用，可手动隐藏；重开程序可恢复',unmatched:'未找到窗口，未执行隐藏',starting:'快捷键启动中','waiting-release':'松开鼠标后隐藏','not-available':'快捷键服务不可用'}[s.bossStatus]||'正在检测隐藏快捷键';
  if(s.bossWarning)badge.textContent=s.bossWarning+' 已被占用'+(s.bossKey?'；当前仍是 '+s.bossKey:'；可手动隐藏');
  $('boss-choice').disabled=!bossAvailable;$('hide-setup').disabled=!bossAvailable;$('viewer-hide').disabled=!bossAvailable;
- if(wasHidden!==remoteHidden){cancelPointer();invalidateView();renderScrcpy(scrcpyState);}
+ if(wasHidden!==remoteHidden){cancelPointer();invalidateView();renderScrcpy(scrcpyState);if(!remoteHidden){lastSize='';scheduleSize();}}
  if(reverseWaiting&&s.connected&&s.reverse==='connected'){
   connected=true;showReverse(false);controlStatus(s);
   revision++;abort=new AbortController();read(abort,revision);setConfig();
@@ -706,7 +713,7 @@ function poll(){
 setInterval(()=>{poll();updateNav();},950);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll();});
 poll();
-refreshControls();requestAnimationFrame(frame);
+refreshControls();updateScrcpy();requestAnimationFrame(frame);
 </script>
 </body>
 </html>

@@ -46,7 +46,7 @@ function createScrcpy(root,opt={}){
  const available=windows&&[exe,adb,launcher,path.join(directory,'scrcpy-server')].every(have);
  let adbInfo=null,adbInfoTask=null,closing=false,active=null,standby=null,recoveryTimer=null,recovering=false,starting=false,hidden=false,generation=0,notice='',error='',cached=[],cacheAt=0,listTask=null;
  const stateTarget=opt.target||(()=>{}),firstFrame=opt.firstFrame||(()=>{}),desktopSettings=opt.settings||(()=>{}),viewEnded=opt.viewEnded||(()=>{}),baseInterfaces=opt.interfaces||os.networkInterfaces;
- const resumeEvery=opt.resumeEvery||1650,fastBudget=opt.resumeBudget||120000,slowProbe=opt.slowProbe||7500,now=opt.now||Date.now;
+ const resumeEvery=opt.resumeEvery||850,fastBudget=opt.resumeBudget||120000,slowProbe=opt.slowProbe||3500,now=opt.now||Date.now;
  const identitySalt=randomBytes(32),fingerprint=s=>s?createHmac('sha256',identitySalt).update(s).digest('base64url'):'';
  const privateDaemon=opt.privateDaemon??(process.platform==='win32'&&!opt.run);
  const safeEnv=()=>{
@@ -113,7 +113,12 @@ function createScrcpy(root,opt={}){
   return {hardware:fingerprint(hardware),guidHash:fingerprint(guid),opaque:fingerprint(androidId),guid,prefix};
  }
  function sameTarget(plan,device,id){
-  for(const key of ['guidHash','hardware','opaque'])if(plan.identity[key]&&id[key])return plan.identity[key]===id[key];
+  let matched=false;
+  for(const key of ['guidHash','hardware','opaque'])if(plan.identity[key]&&id[key]){
+   if(plan.identity[key]!==id[key])return false;
+   matched=true;
+  }
+  if(matched)return true;
   return plan.serial===device.serial&&!!plan.transportId&&plan.transportId===device.transportId&&adbInfo?.port===plan.adbPort;
  }
  function selectPreviouslyAuthorized(plan,all){
@@ -144,20 +149,26 @@ function createScrcpy(root,opt={}){
   try{
    // Passive after the brief fast window: ask only our local official ADB which
    // already-authorized transports exist. Don't dial arbitrary / stale IPs.
-   plan.nextProbe=now()+(now()>plan.fastUntil?slowProbe:resumeEvery);
+   plan.nextProbe=now()+(plan.reason==='offline'&&now()>plan.fastUntil?slowProbe:resumeEvery);
    const all=await list(true).catch(()=>[]);if(standby!==plan)return {ok:false};
    const device=selectPreviouslyAuthorized(plan,all);
    if(device?.state==='unauthorized'){clearStandby();notice='手机已撤销调试授权，请主动重新授权。';return {ok:false};}
-   if(!device||device.state!=='device'){plan.attempts=0;plan.reason='offline';notice='会话已保留，等待手机的无线调试重新出现。请不要结束会话。';return {ok:false};}
+   if(!device||device.state!=='device'){plan.attempts=0;plan.reason='offline';notice='会话已保留，等待原设备重新上线。';return {ok:false};}
    const state=await phoneState(device.serial);
    if(standby!==plan||closing||hidden)return {ok:false};
    if(state!=='unlocked'){
     plan.attempts=0;plan.reason=state==='locked'?'locked':'offline';
     notice=state==='locked'?'手机锁屏，已暂停画面和触控。解锁后恢复，不用重新配对。':'会话已保留，暂时无法确认手机状态。';return {ok:false};
    }
-   if(!sameTarget(plan,device,await deviceIdentity(device.serial))){plan.manualOnly=true;plan.reason='identity';notice='未能确认是原来授权的手机，已安全暂停。';return {ok:false};}
+   const identity=await deviceIdentity(device.serial);
    if(standby!==plan||hidden||closing)return {ok:false};
-   if(++plan.attempts>3){plan.manualOnly=true;plan.reason='receiver';notice='已连到原设备，但没恢复画面。可点「恢复连接」再试。';return {ok:false};}
+   if(!sameTarget(plan,device,identity)){
+    const conflict=['hardware','guidHash','opaque'].some(k=>plan.identity[k]&&identity[k]&&plan.identity[k]!==identity[k]);
+    plan.manualOnly=conflict;plan.reason='identity';notice=conflict?'设备身份不符，已暂停自动恢复。':'正在等待原设备的身份确认。';return {ok:false};
+   }
+   // A newly unlocked phone may expose ADB before its encoder is ready.
+   // Retry with bounded backoff, retaining the original selection and quality.
+   plan.attempts++;plan.nextProbe=now()+Math.min(30000,resumeEvery*2**Math.min(6,plan.attempts-1));
    try{return await start({...plan.options,serial:device.serial},plan);}catch{if(standby===plan){error='';plan.reason='receiver';notice='原设备已经解锁，正在等待新画面。';}return {ok:false};}
   }finally{recovering=false;}
  }
@@ -180,9 +191,9 @@ function createScrcpy(root,opt={}){
  function armDock(s){
   if(s.dock||s.stopping||!s.texture||!Number.isInteger(s.child.pid))return;
   try{
-   const h=spawnProcess(launcher,['--scrcpy-dock',String(s.child.pid),s.title],{windowsHide:true,cwd:root,stdio:['pipe','pipe','ignore']});s.dock=h;
+   const h=spawnProcess(path.join(root,'PhoneWindow.exe'),[String(s.child.pid),s.title],{windowsHide:true,cwd:root,stdio:['pipe','pipe','ignore']});s.dock=h;
    if(h.stdin)h.stdin.on('error',()=>{});
-   h.on('error',()=>{});textLines(h.stdout,l=>{const a=l.trim();if(a==='settings'){if(active===s&&!s.stopping&&!hidden)desktopSettings();}else void nav(s,a);});
+   h.on('error',()=>{if(active===s&&!s.stopping)error='未能打开底栏，请检查 PhoneWindow.exe。';});textLines(h.stdout,l=>{const a=l.trim();if(a==='settings'){if(active===s&&!s.stopping&&!hidden)desktopSettings();}else void nav(s,a);});
   }catch{}
  }
  async function start(d,resuming=null){
@@ -212,6 +223,7 @@ function createScrcpy(root,opt={}){
    notice='正在打开独立控制窗口…';if(Number.isInteger(child.pid))stateTarget({pid:child.pid,title});
    const line=str=>{
     if(active!==s||s.stopping)return;
+    if(/unauthorized|offline|device not found|no devices|device disconnected|connection (?:reset|closed)/i.test(str))s.transportLost=true;
     const why=explain(str);if(why){s.reported=why;error=why;}
     const fps=str.match(/:\s*(\d{1,4})\s+fps(?:[ 	(]|$)/i);
     if(fps)s.actualFps=Number(fps[1]);
@@ -229,9 +241,10 @@ function createScrcpy(root,opt={}){
    function ended(code){
     clearTimeout(s.boot);clearInterval(s.watch);killChild(s.dock);
     if(active!==s)return;active=null;stateTarget(null);
-    if(code===2&&!s.stopping&&s.texture)holdPlan(s,'unavailable');
+    if(!s.stopping&&s.texture&&(code===2||code===1&&s.transportLost))holdPlan(s,'offline');
     viewEnded(standby?.reason||'');
-    if(code===2&&!s.stopping&&s.texture)return;
+    if(!s.stopping&&s.texture&&standby)return;
+    if(code===0&&!s.stopping&&s.resuming&&standby===s.resuming)clearStandby();
     if(s.resuming&&standby===s.resuming){error='';notice='原设备尚未恢复画面，等待再次尝试。';return;}
     if(code!==0&&!s.stopping)error=s.reported||'scrcpy 没能建立画面或设备已断开。请查看手机上的调试授权并重试。';
     notice=s.stopping?notice:'直控窗口已关闭。';
@@ -242,7 +255,7 @@ function createScrcpy(root,opt={}){
     if(active!==s||s.stopping||s.checking)return;s.checking=true;
     const state=await phoneState(s.serial);s.checking=false;
     if(active===s&&!s.stopping&&state!=='unlocked'){s.unlocked=false;void suspend(s,state);}
-   },1250);s.watch.unref();
+   },opt.watchEvery||950);s.watch.unref();
    return {ok:true};
   }catch(e){notice='未启动直控窗口。';error=e.message;throw e;}
   finally{starting=false;}
