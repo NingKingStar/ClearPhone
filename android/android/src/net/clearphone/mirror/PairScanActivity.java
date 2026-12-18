@@ -71,6 +71,7 @@ public final class PairScanActivity extends Activity implements SurfaceHolder.Ca
     private Button permissionButton;
     private LinearLayout scanPanel;
     private LinearLayout pastePanel;
+    private LinearLayout panels;
     private int width,height,generation,cameraId=-1;
     private boolean running;
     private boolean scanMode=true;
@@ -120,49 +121,48 @@ public final class PairScanActivity extends Activity implements SurfaceHolder.Ca
         TextView title=text("扫描或粘贴配对码",17,INK,true);
         title.setGravity(Gravity.CENTER);
         heading.addView(title,new LinearLayout.LayoutParams(0,dp(44),1));
-        View balance=new View(this);
-        heading.addView(balance,new LinearLayout.LayoutParams(dp(64),dp(44)));
+        flashButton=outlineButton("手电");
+        flashButton.setTextSize(11);
+        flashButton.setOnClickListener(v->toggleTorch());
+        flashButton.setVisibility(View.GONE);
+        heading.addView(flashButton,new LinearLayout.LayoutParams(dp(52),dp(40)));
         top.addView(heading,new LinearLayout.LayoutParams(-1,-2));
-        TextView hint=text("只接受电脑端轻投屏生成的完整 CP03R 二维码",12,MUTED,false);
-        hint.setGravity(Gravity.CENTER);
-        top.addView(hint,new LinearLayout.LayoutParams(-1,dp(28)));
 
         LinearLayout tabs=new LinearLayout(this);
-        tabs.setPadding(dp(3),dp(3),dp(3),dp(3));
-        tabs.setBackground(round(PANEL,14,HAIR));
+        tabs.setPadding(dp(4),dp(4),dp(4),dp(4));
+        tabs.setBackground(round(0xCC242428,99,HAIR));
         scanTab=tabButton("扫描电脑二维码");
         pasteTab=tabButton("粘贴配对码");
         scanTab.setOnClickListener(v->setMode(true));
         pasteTab.setOnClickListener(v->setMode(false));
         tabs.addView(scanTab,new LinearLayout.LayoutParams(0,dp(42),1));
         tabs.addView(pasteTab,new LinearLayout.LayoutParams(0,dp(42),1));
-        top.addView(tabs,new LinearLayout.LayoutParams(-1,dp(50)));
+        FrameLayout.LayoutParams tabsParams=new FrameLayout.LayoutParams(-1,dp(50),Gravity.BOTTOM);
+        tabsParams.leftMargin=dp(22);
+        tabsParams.rightMargin=dp(22);
+        tabsParams.bottomMargin=dp(14);
 
         FrameLayout.LayoutParams panelParams=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);
         panelParams.leftMargin=dp(14);
         panelParams.rightMargin=dp(14);
-        panelParams.bottomMargin=dp(14);
-        LinearLayout panels=new LinearLayout(this);
+        panelParams.bottomMargin=dp(78);
+        panels=new LinearLayout(this);
         panels.setOrientation(LinearLayout.VERTICAL);
-        panels.setPadding(dp(16),dp(14),dp(16),dp(16));
-        panels.setBackground(round(PANEL,20,HAIR));
+        panels.setPadding(dp(18),dp(18),dp(18),dp(18));
         shell.addView(panels,panelParams);
+        shell.addView(tabs,tabsParams);
 
         scanPanel=new LinearLayout(this);
         scanPanel.setOrientation(LinearLayout.VERTICAL);
-        status=text("将二维码完整放入取景框",14,INK,true);
+        status=text("将二维码完整放入取景框",13,INK,true);
         status.setGravity(Gravity.CENTER);
         scanPanel.addView(status,new LinearLayout.LayoutParams(-1,-2));
-        TextView privacy=text("画面只在本机识别，不保存、不上传",11,MUTED,false);
+        TextView privacy=text("画面只在本机识别，不保存、不上传",11,FAINT,false);
         privacy.setGravity(Gravity.CENTER);
         privacy.setPadding(0,dp(5),0,dp(5));
         scanPanel.addView(privacy,new LinearLayout.LayoutParams(-1,-2));
         LinearLayout scanActions=new LinearLayout(this);
         scanActions.setGravity(Gravity.CENTER);
-        flashButton=outlineButton("打开手电筒");
-        flashButton.setOnClickListener(v->toggleTorch());
-        flashButton.setVisibility(View.GONE);
-        scanActions.addView(flashButton,new LinearLayout.LayoutParams(dp(144),dp(40)));
         permissionButton=outlineButton("允许使用相机");
         permissionButton.setOnClickListener(v->requestCamera());
         permissionButton.setVisibility(View.GONE);
@@ -175,12 +175,15 @@ public final class PairScanActivity extends Activity implements SurfaceHolder.Ca
         pastePanel=new LinearLayout(this);
         pastePanel.setOrientation(LinearLayout.VERTICAL);
         pastePanel.setVisibility(View.GONE);
-        TextView pasteLabel=text("电脑配对码",13,INK,true);
+        TextView pasteLabel=text("粘贴电脑配对码",17,0xFF161614,true);
         pastePanel.addView(pasteLabel,new LinearLayout.LayoutParams(-1,-2));
+        TextView pasteHint=text("在 Windows 轻投屏点「扫码连接 → 复制码」，再粘贴到下方。",12,0xFF52514D,false);
+        pasteHint.setPadding(0,dp(7),0,dp(3));
+        pastePanel.addView(pasteHint,new LinearLayout.LayoutParams(-1,-2));
         pasteField=new EditText(this);
         pasteField.setTextSize(12);
-        pasteField.setTextColor(INK);
-        pasteField.setHintTextColor(FAINT);
+        pasteField.setTextColor(0xFF161614);
+        pasteField.setHintTextColor(0xFF8A8882);
         pasteField.setHint("以 CP03R| 开头的完整配对码");
         pasteField.setTypeface(Typeface.create("monospace",Typeface.NORMAL));
         pasteField.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
@@ -188,21 +191,23 @@ public final class PairScanActivity extends Activity implements SurfaceHolder.Ca
         pasteField.setImeOptions(EditorInfo.IME_ACTION_DONE);
         pasteField.setGravity(Gravity.TOP|Gravity.START);
         pasteField.setPadding(dp(12),dp(10),dp(12),dp(10));
-        pasteField.setMinHeight(dp(72));
+        pasteField.setMinHeight(dp(104));
         pasteField.setMaxLines(3);
-        pasteField.setBackground(round(0xFF242428,12,HAIR));
-        pastePanel.addView(pasteField,new LinearLayout.LayoutParams(-1,dp(78)));
-        pasteError=text("",11,0xFFFF8A80,false);
+        pasteField.setBackground(round(0xFFFFFFFF,14,0x26161614));
+        pastePanel.addView(pasteField,new LinearLayout.LayoutParams(-1,dp(108)));
+        pasteError=text("",11,0xFFB42318,false);
         pasteError.setPadding(dp(2),dp(5),dp(2),dp(2));
         pasteError.setVisibility(View.INVISIBLE);
         pastePanel.addView(pasteError,new LinearLayout.LayoutParams(-1,-2));
         LinearLayout pasteActions=new LinearLayout(this);
         Button pasteButton=outlineButton("从剪贴板粘贴");
+        pasteButton.setTextColor(0xFF161614);
+        pasteButton.setBackground(round(0xFFFFFFFF,13,0x26161614));
         pasteButton.setOnClickListener(v->pasteFromClipboard());
-        pasteActions.addView(pasteButton,new LinearLayout.LayoutParams(0,dp(44),1));
-        Button connect=primaryButton("验证并连接");
+        pasteActions.addView(pasteButton,new LinearLayout.LayoutParams(0,dp(48),1));
+        Button connect=primaryButton("核验指纹并连接");
         connect.setOnClickListener(v->acceptPasted());
-        LinearLayout.LayoutParams connectParams=new LinearLayout.LayoutParams(0,dp(44),1);
+        LinearLayout.LayoutParams connectParams=new LinearLayout.LayoutParams(0,dp(48),1);
         connectParams.leftMargin=dp(8);
         pasteActions.addView(connect,connectParams);
         pastePanel.addView(pasteActions,new LinearLayout.LayoutParams(-1,dp(44)));
@@ -247,10 +252,12 @@ public final class PairScanActivity extends Activity implements SurfaceHolder.Ca
         surfaceView.setVisibility(scanning?View.VISIBLE:View.GONE);
         scanPanel.setVisibility(scanning?View.VISIBLE:View.GONE);
         pastePanel.setVisibility(scanning?View.GONE:View.VISIBLE);
-        scanTab.setTextColor(scanning?INK:MUTED);
-        scanTab.setBackground(round(scanning?0xFF2A2A2E:DARK,11,scanning?0x38FFFFFF:Color.TRANSPARENT));
-        pasteTab.setTextColor(scanning?MUTED:INK);
-        pasteTab.setBackground(round(!scanning?0xFF2A2A2E:DARK,11,!scanning?0x38FFFFFF:Color.TRANSPARENT));
+        panels.setBackground(scanning?null:round(0xFFF5F4F0,26,HAIR));
+        panels.setPadding(dp(18),dp(18),dp(18),dp(18));
+        scanTab.setTextColor(scanning?0xFF09090B:0xB8FFFFFF);
+        scanTab.setBackground(round(scanning?0xFFFFFFFF:Color.TRANSPARENT,99,0));
+        pasteTab.setTextColor(!scanning?0xFF09090B:0xB8FFFFFF);
+        pasteTab.setBackground(round(!scanning?0xFFFFFFFF:Color.TRANSPARENT,99,0));
         if(scanning){
             start();
         }else{
@@ -268,11 +275,11 @@ public final class PairScanActivity extends Activity implements SurfaceHolder.Ca
             torch=!torch;
             parameters.setFlashMode(torch?Camera.Parameters.FLASH_MODE_TORCH:Camera.Parameters.FLASH_MODE_OFF);
             camera.setParameters(parameters);
-            flashButton.setText(torch?"关闭手电筒":"打开手电筒");
+            flashButton.setText(torch?"关灯":"手电");
             flashButton.setContentDescription(torch?"关闭相机手电筒":"打开相机手电筒");
         }catch(RuntimeException e){
             torch=false;
-            flashButton.setText("打开手电筒");
+            flashButton.setText("手电");
         }
     }
 
@@ -491,7 +498,10 @@ public final class PairScanActivity extends Activity implements SurfaceHolder.Ca
     private Button primaryButton(String label){
         Button button=outlineButton(label);
         button.setTextColor(Color.WHITE);
-        button.setBackground(round(GREEN,12,GREEN));
+        GradientDrawable fill=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xFF242428,0xFF18181B});
+        fill.setCornerRadius(dp(14));
+        button.setBackground(fill);
         return button;
     }
 
@@ -501,12 +511,12 @@ public final class PairScanActivity extends Activity implements SurfaceHolder.Ca
         private final Paint corners=new Paint(Paint.ANTI_ALIAS_FLAG);
         ScanOverlay(Context context){
             super(context);
-            veil.setColor(0x78000000);
+            veil.setColor(0x52000000);
             frame.setStyle(Paint.Style.STROKE);
             frame.setStrokeWidth(dp(1));
             frame.setColor(0x55FFFFFF);
             corners.setStyle(Paint.Style.STROKE);
-            corners.setStrokeWidth(dp(3));
+            corners.setStrokeWidth(dp(2.2f));
             corners.setStrokeCap(Paint.Cap.ROUND);
             corners.setColor(0xE6F5F4F0);
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -514,7 +524,7 @@ public final class PairScanActivity extends Activity implements SurfaceHolder.Ca
         @Override protected void onDraw(Canvas canvas){
             super.onDraw(canvas);
             float w=getWidth(),h=getHeight();
-            float side=Math.min(w-dp(44),dp(286));
+            float side=Math.min(w-dp(48),dp(232));
             float top=Math.max(dp(164),h*0.22f);
             top=Math.min(top,Math.max(dp(164),h-side-dp(190)));
             RectF hole=new RectF((w-side)/2,top,(w+side)/2,top+side);
@@ -524,7 +534,7 @@ public final class PairScanActivity extends Activity implements SurfaceHolder.Ca
             shade.addRoundRect(hole,dp(24),dp(24),Path.Direction.CCW);
             canvas.drawPath(shade,veil);
             canvas.drawRoundRect(hole,dp(24),dp(24),frame);
-            float length=dp(28),r=dp(24);
+            float length=dp(22),r=dp(28);
             Path marks=new Path();
             marks.moveTo(hole.left,hole.top+r+length);marks.lineTo(hole.left,hole.top+r);
             marks.quadTo(hole.left,hole.top,hole.left+r,hole.top);marks.lineTo(hole.left+r+length,hole.top);

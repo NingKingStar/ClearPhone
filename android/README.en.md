@@ -1,8 +1,8 @@
-# ClearPhone Android 0.11 preview source
+# ClearPhone Android 0.11.1 preview source
 
 [中文](README.md)
 
-This directory contains the Android project for ClearPhone 0.11-dev, including the native UI, pairing, screen sharing, resume logic and build scripts. It does not contain the private key that signed the original 0.10 APK, so a public build cannot update that APK in place.
+This directory contains the Android project for ClearPhone 0.11.1-dev, including the native UI, pairing, screen sharing, resume logic and build scripts. It does not contain the private key that signed the original 0.10 APK, so a public build cannot update that APK in place.
 
 ## Changes in this build
 
@@ -18,7 +18,7 @@ This directory contains the Android project for ClearPhone 0.11-dev, including t
 
 Android Studio can open this Gradle project and sign a debug build with a new local key.
 
-- The default application ID in `build.gradle` is `net.clearphone.mirror.preview`, with version `0.11-dev` and `versionCode 11`.
+- The default application ID in `build.gradle` is `net.clearphone.mirror.preview`, with version `0.11.1-dev` and `versionCode 12`.
 - Pass `-PclearPhoneApplicationId=net.clearphone.mirror.next` to build a side-by-side application.
 - Updating an installed 0.10 APK in place requires its original application ID and the publisher’s original private signing key. Public source and a new debug key cannot satisfy that requirement.
 
@@ -33,12 +33,12 @@ Without Gradle, use Android SDK Build-Tools, ECJ and ZXing Core 3.5.4:
   -Keystore "$HOME\.android\debug.keystore" `
   -KeyAlias androiddebugkey -StorePass android `
   -PackageId net.clearphone.mirror.next `
-  -Output .\out\ClearPhone-Android-0.11-dev-preview.apk
+  -Output .\out\ClearPhone-Android-0.11.1-dev-preview.apk
 ```
 
 The script changes only the application ID in a temporary manifest. It runs `aapt2` compilation and linking, ECJ compilation, D8, ZIP alignment, APK v3 signing and signature verification, then deletes its build directory. Use signing material you are authorized to use and never commit a private key.
 
-`build-android.sh` provides the Linux build workflow. It outputs the current 0.11 project and generates an ephemeral self-signed certificate unless publisher signing material is supplied.
+`build-android.sh` provides the Linux build workflow. It outputs the current 0.11.1 project and generates an ephemeral self-signed certificate unless publisher signing material is supplied.
 
 ## Layout
 

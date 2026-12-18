@@ -1,6 +1,6 @@
 # ClearPhone
 
-[Download for Windows x64](https://github.com/NingKingStar/ClearPhone/releases/download/v0.10.2/ClearPhone-Windows-x64-0.10.2.zip) · [Download Android 0.11 preview](https://github.com/NingKingStar/ClearPhone/releases/download/v0.11-dev/ClearPhone-Android-0.11-dev-preview.apk) · [中文](README.md) · [All releases](https://github.com/NingKingStar/ClearPhone/releases)
+[Download for Windows x64](https://github.com/NingKingStar/ClearPhone/releases/download/v0.10.2/ClearPhone-Windows-x64-0.10.2.zip) · [Download Android 0.11.1 preview](https://github.com/NingKingStar/ClearPhone/releases/download/v0.11.1-dev/ClearPhone-Android-0.11.1-dev-preview.apk) · [中文](README.md) · [All releases](https://github.com/NingKingStar/ClearPhone/releases)
 
 View and control your Android phone on Windows. The centered setup window appears in the foreground when launched. It keeps a fixed size and scrolls inside, so changing connection methods or opening options does not move the window. Recents, Home and Back follow the bottom edge of the picture. For automatic resume after unlock, use **direct control**. This mode needs no phone app.
 
@@ -18,7 +18,7 @@ Locking pauses video and input. With debugging still authorized, the PC checks t
 
 ## LAN sharing
 
-To use LAN sharing without enabling debugging, install the [0.11-dev preview APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.11-dev/ClearPhone-Android-0.11-dev-preview.apk) on Android 10 or later. The preview uses a separate application ID, `net.clearphone.mirror.next`, and a new local test signature. It can be installed alongside 0.10 but cannot update it in place. Connect both devices to a trusted LAN that allows peer traffic. Select 局域网投屏 on the PC. Scan or paste the complete pairing code, then approve sharing on the phone. Keep pairing codes and QR codes private. Viewing needs no accessibility service. Touch control requires enabling the accessibility service and the in-app control switch. Press Esc or move to the lower right of the picture for settings.
+To use LAN sharing without enabling debugging, install the [0.11.1-dev preview APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.11.1-dev/ClearPhone-Android-0.11.1-dev-preview.apk) on Android 10 or later. The preview uses a separate application ID, `net.clearphone.mirror.next`, and a new local test signature. It can be installed alongside 0.10 but cannot update it in place. Connect both devices to a trusted LAN that allows peer traffic. Select 局域网投屏 on the PC. Scan or paste the complete pairing code, then approve sharing on the phone. Keep pairing codes and QR codes private. Viewing needs no accessibility service. Touch control requires enabling the accessibility service and the in-app control switch. Press Esc or move to the lower right of the picture for settings.
 
 Video resumes automatically after unlock while the control connection and sharing permission remain valid. If [Android stops screen sharing on lock](https://developer.android.com/media/grow/media-projection), approve sharing again on the phone. A live control connection does not require a new pairing code.
 
@@ -26,6 +26,7 @@ Video resumes automatically after unlock while the control connection and sharin
 
 | Version | Contents |
 | --- | --- |
+| [v0.11.1-dev](https://github.com/NingKingStar/ClearPhone/releases/tag/v0.11.1-dev) | Rebuilds the native Android interface to follow the approved design, including the sculptural home page, primary scanner entry, paired two-column actions, bottom scan switcher, warm paste sheet and sharing instrument panel. |
 | [v0.11-dev](https://github.com/NingKingStar/ClearPhone/releases/tag/v0.11-dev) | Native Android interface redesign, real scanner and torch, strict pairing validation, session details, automatic lock-recovery path and an independently signed preview APK. Includes the complete Android project. |
 | [v0.10.2](https://github.com/NingKingStar/ClearPhone/releases/tag/v0.10.2) | Fixes the hidden-on-launch and upper-left placement failures. The setup page now uses a fixed window with internal scrolling, so switching modes does not change its position or size. Uses the unmodified Android 0.10-dev build. |
 | [v0.10.1](https://github.com/NingKingStar/ClearPhone/releases/tag/v0.10.1) | Windows revision with compact setup, bottom navigation and improved resume. The app still displays 0.10 and uses the original Android 0.10-dev build. |
@@ -38,7 +39,7 @@ Each release includes `SHA256SUMS.txt`. Run `Get-FileHash .\ClearPhone-Windows-x
 
 `clear-phone.cjs` starts the local service. `index.html` implements setup and the LAN viewer. `scrcpy.cjs` and `wireless-adb.cjs` manage devices and direct control sessions. `phone-tls.cjs` and `reverse-lan.cjs` handle the two LAN connection directions. `PhoneWindow.cs` shows and centers the setup window on launch, preserves its bounds across viewer transitions and sizes the viewer, and positions the direct control navigation bar. The setup header and footer stay fixed while only the main content scrolls, so option changes do not request window resizing.
 
-The Android 0.11 project is in [`android`](android/README.en.md). It includes the native Java UI, scanner, sharing service, recovery logic, side-by-side build script and bilingual documentation. The preview is signed with a new key. Updating an original 0.10 APK in place still requires the publisher’s original private key and application ID. Android decides whether to retain the media-projection grant across lock. If it does, video resumes automatically after unlock. If the system revokes the grant, Android requires sharing confirmation again. The app retains the original pairing, so no new pairing code is needed.
+The Android 0.11.1 project is in [`android`](android/README.en.md). It includes the native Java UI, scanner, sharing service, recovery logic, side-by-side build script and bilingual documentation. The preview is signed with a new key. Updating an original 0.10 APK in place still requires the publisher’s original private key and application ID. Android decides whether to retain the media-projection grant across lock. If it does, video resumes automatically after unlock. If the system revokes the grant, Android requires sharing confirmation again. The app retains the original pairing, so no new pairing code is needed.
 
 Use Node.js 24. The first command tests locking, network loss, identity changes and cancellation using simulated devices. Physical device compatibility remains unverified. The second starts a local development server. Open the printed loopback URL in a browser to preview the UI.
 
@@ -59,7 +60,7 @@ The [connection notes](docs/history/CONNECTIONS.md) and [wireless design](docs/h
 
 ## Project layout
 
-- `android/` contains the Android 0.11 source, tests and build scripts.
+- `android/` contains the Android 0.11.1 source, tests and build scripts.
 - `checks/` contains the desktop automated tests.
 - `docs/history/` contains historical design records.
 - `dist/` contains current locally built release assets and is excluded from Git.
