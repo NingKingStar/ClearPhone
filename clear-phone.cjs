@@ -32,8 +32,15 @@ function bossEvent(event){
  }
 }
 function startBoss(chromium){
- windowSizer=cp.spawn(path.join(__dirname,'PhoneWindow.exe'),['0',bossTitle],{windowsHide:true,stdio:['pipe','ignore','ignore']});
+ windowSizer=cp.spawn(path.join(__dirname,'PhoneWindow.exe'),['0',bossTitle],{windowsHide:true,stdio:['pipe','pipe','ignore']});
+ let status='';
+ windowSizer.stdout.setEncoding('utf8').on('data',chunk=>{
+  status=(status+chunk).slice(-32);
+  if(status.trim()==='CLOSED'&&!bossHidden&&!phone&&!reverse&&!scrcpy.isActive())shutdown(0);
+ });
  windowSizer.stdin.on('error',()=>{});
+ // Chromium may open minimized. Do not wait for a page animation frame to show it.
+ windowSizer.stdin.write('OPEN\n');
  windowSizer.on('error',()=>{windowSizer=null;});
  windowSizer.on('exit',()=>{windowSizer=null;});
  try {
@@ -182,12 +189,14 @@ async function serve(req,res){
   if(!['viewer','setup'].includes(d.mode)||!Number.isInteger(d.version)||d.version<1||d.version>100000){reply(res,400,{error:'无效的视图。'});return;}
   if(d.version<viewerVersion){reply(res,409,{error:'已切换到更新的视图。'});return;}
   viewerVersion=d.version;viewerSuspended=d.mode==='setup';if(viewerSuspended){cancelHeld();viewEpoch=viewSeen=0;}
-  if(!windowSizer&&!bossHidden)commandBoss(viewerSuspended?'WINDOW COMPACT':'WINDOW VIEWER');
+  if(windowSizer?.stdin?.writable&&viewerSuspended)windowSizer.stdin.write('SETUP\n');
+  else if(!windowSizer&&!bossHidden)commandBoss(viewerSuspended?'WINDOW COMPACT':'WINDOW VIEWER');
   reply(res,200,{ok:true});return;
  }
  if(req.url==='/api/window/size'){
   if(![d.width,d.height].every(n=>Number.isInteger(n)&&n>0&&n<=32768))return reply(res,400,{error:'窗口尺寸无效。'});
-  if(windowSizer?.stdin?.writable&&!bossHidden)windowSizer.stdin.write(`${d.width} ${d.height}\n`);
+  if(windowSizer?.stdin?.writable&&!bossHidden&&!viewerSuspended&&d.version===viewerVersion&&viewerVersion>0)
+   windowSizer.stdin.write(`VIEW ${d.width} ${d.height}\n`);
   return reply(res,200,{ok:true});
  }
  if(req.url==='/api/scrcpy/retry'){reply(res,200,await scrcpy.retry());return;}
@@ -269,7 +278,7 @@ srv.listen(0,LOCAL,()=>{
   const browser=candidates.find(p=>fs.existsSync(p));
   if(!browser){if(!managed)console.error('没有找到已安装的 Edge 或 Chrome。');shutdown(21);return;}
   try {
-   const child=cp.spawn(browser,['--app='+base,'--window-size=434,540'],{windowsHide:true,detached:true,stdio:'ignore'});
+   const child=cp.spawn(browser,['--app='+base,'--window-size=434,544'],{detached:true,stdio:'ignore'});
    child.on('error',()=>shutdown(22));child.unref();startBoss(browser);
   }catch{shutdown(22);}
  }

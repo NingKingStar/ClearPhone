@@ -17,8 +17,11 @@ sealed class PhoneWindow : Form {
     [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr w,out Rect r);
     [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr w,ref Point p);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr w);
+    [DllImport("user32.dll")] static extern bool IsWindow(IntPtr w);
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr w);
     [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr w);
+    [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr w,int command);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr w);
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr w, IntPtr z, int x,int y,int width,int height,uint flags);
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr ctx);
     [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr w);
@@ -28,6 +31,8 @@ sealed class PhoneWindow : Form {
     readonly string title;
     readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer();
     IntPtr target;
+    bool opened,viewing;
+    Rectangle setupBounds;
     string pending;
     volatile bool done;
     int hover=-1, lastWidth,lastHeight;
@@ -52,28 +57,67 @@ sealed class PhoneWindow : Form {
         string t=text.ToString();return t==title||(pid==0&&t.StartsWith(title+" - ",StringComparison.Ordinal));
     }
     static int Clamp(int x,int lo,int hi){return Math.Max(lo,Math.Min(x,hi));}
+    void PlaceApp(){
+        string command=Volatile.Read(ref pending);
+        if(command==null)return;
+        if(!opened){
+            if(IsIconic(target)||IsZoomed(target)||!IsWindowVisible(target)){
+                ShowWindowAsync(target,9); // SW_RESTORE, only during initial launch
+                return;
+            }
+        }else if(!IsWindowVisible(target)||IsIconic(target))return;
+        Rect r;if(!GetWindowRect(target,out r))return;
+        if(Interlocked.CompareExchange(ref pending,null,command)!=command)return;
+        if(opened&&(IsZoomed(target)||command=="OPEN"))return;
+        var area=Screen.FromHandle(target).WorkingArea;
+        double dpi=Math.Max(1,GetDpiForWindow(target)/96.0);
+        int width=(int)Math.Round(434*dpi),height=(int)Math.Round(544*dpi);
+        int cx=area.Left+area.Width/2,cy=area.Top+area.Height/2;
+        if(command.StartsWith("VIEW ",StringComparison.Ordinal)){
+            var parts=command.Split(' ');
+            if(parts.Length!=3||!int.TryParse(parts[1],out width)||!int.TryParse(parts[2],out height))return;
+            if(!viewing&&opened)setupBounds=Rectangle.FromLTRB(r.L,r.T,r.R,r.B);
+            viewing=true;
+            cx=(r.L+r.R)/2;cy=(r.T+r.B)/2;
+        }else if(opened){
+            if(!viewing||command!="SETUP")return;
+            viewing=false;
+            if(!setupBounds.IsEmpty){
+                area=Screen.FromRectangle(setupBounds).WorkingArea;
+                width=setupBounds.Width;height=setupBounds.Height;
+                cx=setupBounds.Left+width/2;cy=setupBounds.Top+height/2;
+            }
+        }
+        width=Clamp(width,200,area.Width);height=Clamp(height,180,area.Height);
+        int x=Clamp(cx-width/2,area.Left,area.Right-width),y=Clamp(cy-height/2,area.Top,area.Bottom-height);
+        // Raise once on launch. Later size changes must preserve focus and Z order.
+        if(opened){SetWindowPos(target,IntPtr.Zero,x,y,width,height,0x14);return;}
+        // Windows may deny keyboard focus to a process launched by a background
+        // service. Raise this window once and immediately restore normal Z order.
+        if(!SetWindowPos(target,new IntPtr(-1),x,y,width,height,0x40))return;
+        try{SetForegroundWindow(target);}
+        finally{SetWindowPos(target,new IntPtr(-2),0,0,0,0,0x13);}
+        opened=true;timer.Interval=180;
+    }
     void Tick(object sender,EventArgs e){
         if(done){timer.Stop();Close();Application.ExitThread();return;}
-        if(pid==0&&Volatile.Read(ref pending)==null)return;
+        if(pid==0&&opened){
+            // A minimized, hidden or reloading Chromium window still has an HWND.
+            if(!IsWindow(target)){timer.Stop();Console.WriteLine("CLOSED");Application.ExitThread();return;}
+            if(Volatile.Read(ref pending)==null||!Match(target))return;
+        }
         if(!Match(target)){
             target=IntPtr.Zero;
             EnumWindows(delegate(IntPtr win,IntPtr unused){if(!Match(win))return true;target=win;return false;},IntPtr.Zero);
             if(target!=IntPtr.Zero&&pid!=0)SetOwner(Handle,-8,target);
         }
+        if(pid==0){if(target!=IntPtr.Zero)PlaceApp();return;}
         if(target==IntPtr.Zero||!IsWindowVisible(target)||IsIconic(target)) {if(Visible)Hide();return;}
         Rect r,c;if(!GetWindowRect(target,out r)||!GetClientRect(target,out c)||c.R<1||c.B<1)return;
         var area=Screen.FromHandle(target).WorkingArea;
         scale=GetDpiForWindow(target)/96.0;
         int bar=(int)Math.Round(42*scale),gap=(int)Math.Round(8*scale),reserve=bar+gap;
         int w=r.R-r.L,h=r.B-r.T;
-        if(pid==0){
-            string size=Interlocked.Exchange(ref pending,null);if(size==null||IsZoomed(target))return;
-            var parts=size.Split(' '); int width,height;
-            if(parts.Length!=2||!int.TryParse(parts[0],out width)||!int.TryParse(parts[1],out height))return;
-            width=Clamp(width,200,area.Width);height=Clamp(height,180,area.Height);
-            SetWindowPos(target,IntPtr.Zero,Clamp(r.L,area.Left,area.Right-width),Clamp(r.T,area.Top,area.Bottom-height),width,height,0x14);
-            return;
-        }
         string dim=Interlocked.Exchange(ref pending,null);
         if(dim!=null){
             var pair=dim.Split(' ');int x,y;

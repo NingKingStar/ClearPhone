@@ -1,8 +1,8 @@
 # ClearPhone
 
-[Download for Windows x64](https://github.com/NingKingStar/ClearPhone/releases/download/v0.10.1/ClearPhone-Windows-x64-0.10.1.zip) · [中文](README.md) · [All releases](https://github.com/NingKingStar/ClearPhone/releases)
+[Download for Windows x64](https://github.com/NingKingStar/ClearPhone/releases/download/v0.10.2/ClearPhone-Windows-x64-0.10.2.zip) · [中文](README.md) · [All releases](https://github.com/NingKingStar/ClearPhone/releases)
 
-View and control your Android phone on Windows. The setup window fits its contents. Recents, Home and Back follow the bottom edge of the picture. For automatic resume after unlock, use **direct control**. This mode needs no phone app.
+View and control your Android phone on Windows. The centered setup window appears in the foreground when launched. It keeps a fixed size and scrolls inside, so changing connection methods or opening options does not move the window. Recents, Home and Back follow the bottom edge of the picture. For automatic resume after unlock, use **direct control**. This mode needs no phone app.
 
 ## Quick start
 
@@ -26,15 +26,16 @@ Video resumes automatically after unlock while the control connection and sharin
 
 | Version | Contents |
 | --- | --- |
+| [v0.10.2](https://github.com/NingKingStar/ClearPhone/releases/tag/v0.10.2) | Fixes the hidden-on-launch and upper-left placement failures. The setup page now uses a fixed window with internal scrolling, so switching modes does not change its position or size. Uses the unmodified Android 0.10-dev build. |
 | [v0.10.1](https://github.com/NingKingStar/ClearPhone/releases/tag/v0.10.1) | Windows revision with compact setup, bottom navigation and improved resume. The app still displays 0.10 and uses the original Android 0.10-dev build. |
 | [v0.10-dev](https://github.com/NingKingStar/ClearPhone/releases/tag/v0.10-dev) | Complete original Windows package and matching APK before the desktop changes. |
 | [v0.2-dev](https://github.com/NingKingStar/ClearPhone/releases/tag/v0.2-dev) | Archived launcher and APK. The launcher cannot run alone because the matching scripts and runtime are missing. |
 
-Each release includes `SHA256SUMS.txt`. Run `Get-FileHash .\ClearPhone-Windows-x64-0.10.1.zip` in PowerShell and compare the SHA-256 with the corresponding entry.
+Each release includes `SHA256SUMS.txt`. Run `Get-FileHash .\ClearPhone-Windows-x64-0.10.2.zip` in PowerShell and compare the SHA-256 with the corresponding entry.
 
 ## Source and development
 
-`clear-phone.cjs` starts the local service. `index.html` implements setup and the LAN viewer. `scrcpy.cjs` and `wireless-adb.cjs` manage devices and direct control sessions. `phone-tls.cjs` and `reverse-lan.cjs` handle the two LAN connection directions. `PhoneWindow.cs` handles Windows sizing and the direct control navigation bar.
+`clear-phone.cjs` starts the local service. `index.html` implements setup and the LAN viewer. `scrcpy.cjs` and `wireless-adb.cjs` manage devices and direct control sessions. `phone-tls.cjs` and `reverse-lan.cjs` handle the two LAN connection directions. `PhoneWindow.cs` shows and centers the setup window on launch, preserves its bounds across viewer transitions and sizes the viewer, and positions the direct control navigation bar. The setup header and footer stay fixed while only the main content scrolls, so option changes do not request window resizing.
 
 Use Node.js 24. The first command tests locking, network loss, identity changes and cancellation using simulated devices. Physical device compatibility remains unverified. The second starts a local development server. Open the printed loopback URL in a browser to preview the UI.
 

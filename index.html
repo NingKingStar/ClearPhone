@@ -10,7 +10,15 @@ p{margin:0}small,p,#footer-meta,#setup-options{color:var(--muted);font-size:12px
 body[data-screen=setup]{display:flex;flex-direction:column;align-items:center;justify-content:safe center;padding:10px;overflow:auto}
 body[data-screen=setup] #stage,body[data-screen=viewer]>:is(header,footer){display:none}
 header,footer{flex:none;width:min(100%,400px);border:1px solid var(--line);background:white}
-header{border-radius:18px 18px 0 0;border-bottom:none;padding:14px 18px 10px;display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+header{border-radius:18px 18px 0 0;border-bottom:none;padding:14px 18px 0;display:flex;flex-direction:column;gap:10px;flex:0 1 440px;min-height:190px}
+#setup-content{flex:1;min-height:0;display:flex;flex-direction:column;gap:11px;overflow:auto;overflow-anchor:none;scrollbar-width:thin;scrollbar-gutter:stable both-edges;margin-inline:-16px;padding:3px 6px 10px;scroll-padding-block:10px}
+#setup-content>*{flex:none}#setup-options{margin-top:auto}#scrcpy-panel,#reverse-panel{grid-template-columns:minmax(0,1fr)}
+#setup-copy{min-height:18px}#reverse-panel .row:has(#reverse-code[hidden]){display:none}
+#reverse-panel:has(#reverse-cancel:not([hidden]))>:is(.row:first-child,#reverse-start,#reverse-tip){display:none}
+#reverse-panel:has(#reverse-cancel:not([hidden])){gap:6px}#reverse-qr{max-width:clamp(136px,calc(100dvh - 352px),194px)}
+.guide{margin:0;list-style:none;padding:12px;background:var(--light);border-radius:11px;display:grid;gap:10px;counter-reset:step;color:#52514d;font-size:12px}
+.guide li{display:flex;align-items:baseline;gap:9px}.guide li:before{counter-increment:step;content:counter(step);flex:none;font:12px/20px Consolas,monospace;background:#ebe9e2;width:20px;text-align:center;border-radius:50%}
+#pair-form[hidden]+.guide{display:none}
 #setup-heading,.row,#live,#footer-meta{display:flex;align-items:center;gap:8px}#setup-heading{font-size:16px;font-weight:650}#setup-heading small{font:11px Consolas,monospace}#setup-heading>svg{width:25px;height:25px}
 #setup-heading button{border:none;min-height:28px;width:28px;line-height:1;padding:4px;color:#52514d}#quit:hover:enabled{background:#fceaea;color:#be2323}
 #status{font-size:12px;font-weight:400;margin-left:auto;color:#52514d;white-space:nowrap}#status:before{content:'';width:7px;height:7px;display:inline-block;background:#aeaba4;border-radius:50%;margin:0 6px 1px 0}#status[data-led=on]:before{background:#16a34a}#status[data-led=wait]:before{background:#c27803}
@@ -43,17 +51,20 @@ body[data-screen=viewer],#stage{overflow:hidden;background:#09090b}#stage{positi
 <div id="setup-heading"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="17" height="12" rx="3"/><path d="M6 20h6m-3-4v4"/><rect x="13" y="9" width="9" height="13" rx="2.5" fill="white"/><path d="M16.5 19h2"/></svg>轻投屏 <small>0.10</small><span id="status">未连接</span>
 <button id="hide-setup" type="button" title="隐藏" aria-label="隐藏" disabled><svg viewBox="0 0 20 20"><path d="M4 13h12"/></svg></button><button id="quit" type="button" title="退出" aria-label="退出"><svg viewBox="0 0 20 20"><path d="M5 5l10 10M5 15 15 5"/></svg></button></div>
 <div id="pair-switch" role="group" aria-label="连接方式"><button type="button" id="scrcpy-toggle" aria-controls="scrcpy-panel" aria-pressed="true">手机直控</button><button type="button" id="lan-mode" aria-pressed="false">局域网投屏</button></div>
+<div id="setup-content">
 <p id="setup-copy">锁屏时暂停，解锁后自动恢复原设备。</p>
 <p id="direct-pause" role="status" hidden></p>
 <div id="live"><button id="return-view" type="button" hidden>回到手机画面</button><button id="bring-direct" type="button" hidden>回到直控窗口</button><button id="disconnect" type="button" hidden>断开</button></div>
 <div class="segment" id="lan-switch" role="group" aria-label="局域网连接方式" hidden><button id="scan-mode" type="button" aria-pressed="true">扫码连接</button><button id="paste-mode" type="button" aria-pressed="false">粘贴配对码</button></div>
-<form class="row" id="pair-form" hidden><input id="pair" aria-label="手机配对码" placeholder="粘贴手机显示的配对码" autocomplete="off" spellcheck="false" type="password" required><button type="submit" id="connect">连接</button></form><section id="reverse-panel" aria-label="扫码连接" hidden>
+<form class="row" id="pair-form" hidden><input id="pair" aria-label="手机配对码" placeholder="粘贴手机显示的配对码" autocomplete="off" spellcheck="false" type="password" required><button type="submit" id="connect">连接</button></form>
+<ol class="guide"><li>手机和电脑接入同一个可信局域网。</li><li>打开手机轻投屏，复制完整的 CP02 配对码。</li><li>粘贴后点击连接，在手机上确认屏幕共享。</li></ol>
+<section id="reverse-panel" aria-label="扫码连接" hidden>
 <div class="row"><label>专用网卡 <select id="reverse-address"><option value="">选择网卡</option></select></label><button id="refresh-nic" type="button">刷新</button></div>
 <button id="reverse-start" type="button" disabled>生成电脑配对码</button>
 <canvas id="reverse-qr" role="img" aria-label="手机配对二维码" hidden></canvas><span id="reverse-time" hidden></span><div class="row"><input id="reverse-code" aria-label="电脑配对码" readonly hidden>
 <button id="reverse-copy" type="button" hidden>复制</button>
 <button id="reverse-cancel" type="button" hidden>取消等待</button></div>
-<small id="reverse-tip">电脑显示二维码，使用安卓轻投屏扫码。请选择手机所在局域网的网卡，不要选 VPN。</small>
+<ol class="guide" id="reverse-tip"><li>选择与手机同网的网卡，避开 VPN。</li><li>生成二维码后，用手机轻投屏扫码并确认共享。</li></ol>
 </section><section id="scrcpy-panel" aria-labelledby="scrcpy-heading">
 <strong id="scrcpy-heading">手机直控</strong>
 <div class="segment" id="direct-mode" role="group" aria-label="直控连接方式"><button type="button" id="direct-wireless" aria-pressed="true">同网无线</button><button type="button" id="direct-usb" aria-pressed="false">USB 备用</button></div>
@@ -72,7 +83,7 @@ body[data-screen=viewer],#stage{overflow:hidden;background:#09090b}#stage{positi
 <details id="wireless-manual"><summary>配对后还找不到设备？手动连接</summary><p>这里要填「无线调试」主页面顶部的 IP:端口，不是刚才弹窗里的临时配对端口。</p><form class="row" id="wireless-connect-form"><input id="wireless-connect-endpoint" aria-label="无线调试主页面的 IP 和端口" placeholder="主页面 IP:端口" required autocomplete="off" maxlength="21" spellcheck="false"><button id="wireless-connect" type="submit">连接</button></form></details>
 </details>
 </section>
-<details id="setup-options"><summary>更多设置</summary><div id="setup-options-inner"><label class="label">画质 <select id="quality" disabled><option value="native">原生</option><option value="4k">4K</option><option value="2k">2K（1440p）</option><option value="1080p">1080p</option><option value="720p">720p</option></select></label><label class="label">目标帧率 <select id="fps" disabled><option>120</option><option>60</option><option>30</option></select></label><label class="label" id="boss-choice-label">隐藏快捷键 <select id="boss-choice" disabled><option value="AUTO">自动</option><option value="ALT">Alt+W</option><option value="ALT_SHIFT">Alt+Shift+W</option></select></label></div></details></header>
+<details id="setup-options"><summary>更多设置</summary><div id="setup-options-inner"><label class="label">画质 <select id="quality" disabled><option value="native">原生</option><option value="4k">4K</option><option value="2k">2K（1440p）</option><option value="1080p">1080p</option><option value="720p">720p</option></select></label><label class="label">目标帧率 <select id="fps" disabled><option>120</option><option>60</option><option>30</option></select></label><label class="label" id="boss-choice-label">隐藏快捷键 <select id="boss-choice" disabled><option value="AUTO">自动</option><option value="ALT">Alt+W</option><option value="ALT_SHIFT">Alt+Shift+W</option></select></label></div></details></div></header>
 <main id="stage"><canvas id="picture" aria-label="手机画面" hidden></canvas><svg id="touch-ink" aria-hidden="true" hidden><polyline id="touch-path"/><circle id="touch-ring" r="9"/></svg><div id="hint"><div id="empty-state"><svg viewBox="0 0 28 28" aria-hidden="true"><rect x="2.5" y="5" width="17" height="12" rx="2"/><path d="M6 21h10m-5-4v4"/><rect x="17" y="10" width="8.5" height="14" rx="2"/><path d="M20.5 21.5h1.5"/></svg><strong id="hint-title">连接手机</strong><span id="hint-copy">选择输入配对码或扫码连接，投屏画面会显示在这里。</span></div></div><aside id="viewer-bar" aria-label="投屏工具"><nav hidden id="nav-actions" aria-label="手机导航"><button id="nav-recents" type="button" aria-label="最近任务" title="最近任务" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4.5" y="4.5" width="11" height="11" rx="2"/></svg></button><button id="nav-home" type="button" aria-label="桌面" title="桌面" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6"/></svg></button><button id="nav-back" type="button" aria-label="返回" title="返回" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M15 4 5 10l10 6z"/></svg></button></nav><div class="tools"><button id="viewer-menu" type="button" title="连接与设置" aria-label="连接与设置"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5h12M4 10h12M4 15h12"/><circle cx="8" cy="5" r="1.8" fill="#202d3a"/><circle cx="13" cy="10" r="1.8" fill="#202d3a"/><circle cx="7" cy="15" r="1.8" fill="#202d3a"/></svg></button><button id="viewer-hide" type="button" title="隐藏轻投屏" aria-label="隐藏轻投屏" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 14h12M6 6h8"/></svg></button></div></aside></main>
 <footer><div id="footer-meta"><span id="notice" role="status"></span><span id="numbers"></span><span id="boss-status" title="只隐藏轻投屏窗口">正在检测隐藏快捷键</span><span>本地直连</span><span id="gesture-help" title="滑动越过触控阈值后会实时跟手；鼠标保持静止才触发长按。">拖动：实时滑动 · 静止按住：长按</span></div></footer>
 <script nonce="__CP_KEY__" src="/qrcode.js"></script>
@@ -97,37 +108,30 @@ function isViewer(){return document.body.dataset.screen==='viewer';}
 // Only the dedicated app window is sized. Never resize a regular browser tab.
 let sizeTimer,lastSize='';
 function scheduleSize(){
- if(!document.title.includes(' · ')||remoteHidden||quitting)return;
  clearTimeout(sizeTimer);
+ if(!isViewer()||!surfaceReady||!geom||!document.title.includes(' · ')||remoteHidden||quitting)return;
  sizeTimer=setTimeout(()=>{
-  if(remoteHidden||quitting)return;
+  if(!isViewer()||!surfaceReady||!geom||remoteHidden||quitting)return;
   const dx=Math.max(0,outerWidth-innerWidth),dy=Math.max(0,outerHeight-innerHeight);
-  let w=420,h;
-  if(isViewer()){
-   if(!geom)return;
-   const bar=$('viewer-bar').offsetHeight;
-   const ratio=Math.min((screen.availHeight-dy-bar-8)/geom.h,(screen.availWidth-dx-8)/geom.w);
-   w=geom.w*ratio;h=geom.h*ratio+bar;
-  }else{
-   const style=getComputedStyle(document.body);
-   h=document.querySelector('header').offsetHeight+document.querySelector('footer').offsetHeight+parseFloat(style.paddingTop)+parseFloat(style.paddingBottom)+2;
-  }
+  const bar=$('viewer-bar').offsetHeight;
+  const ratio=Math.min((screen.availHeight-dy-bar-8)/geom.h,(screen.availWidth-dx-8)/geom.w);
+  const w=geom.w*ratio,h=geom.h*ratio+bar;
   const width=Math.round(Math.min(screen.availWidth,w+dx)*devicePixelRatio);
   const height=Math.round(Math.min(screen.availHeight,h+dy)*devicePixelRatio);
-  const stamp=[isViewer(),width,height].join('/');if(stamp===lastSize)return;
-  lastSize=stamp;request('/api/window/size',{width,height}).catch(()=>{lastSize='';});
+  const stamp=[surfaceGeneration,width,height].join('/');if(stamp===lastSize)return;
+  lastSize=stamp;request('/api/window/size',{width,height,version:surfaceGeneration}).catch(()=>{lastSize='';});
  },75);
 }
-const contentObserver=new ResizeObserver(()=>{if(!isViewer())scheduleSize();});
-for(const node of document.querySelectorAll('header,footer'))contentObserver.observe(node);
 function showSurface(view){
  if(view==='viewer'&&!connected)return;
  if(isViewer()===(view==='viewer'))return;
+ // Changing between the setup view and the picture must keep the live session.
+ // Only the input lease is reset. The video reader and paired control stay alive.
  cancelPointer();invalidateView();
  document.body.dataset.screen=view;
  const stamp=++surfaceGeneration;surfaceReady=false;
- request('/viewer-mode',{mode:view,version:stamp}).then(r=>{if(stamp===surfaceGeneration&&r.ok)surfaceReady=true;}).catch(()=>{}).finally(()=>{if(stamp===surfaceGeneration){updateNav();if(isViewer())publishView();}});
- fit();refreshControls();scheduleSize();
+ request('/viewer-mode',{mode:view,version:stamp}).then(r=>{if(stamp===surfaceGeneration&&r.ok){surfaceReady=true;scheduleSize();}}).catch(()=>{}).finally(()=>{if(stamp===surfaceGeneration){updateNav();if(isViewer())publishView();}});
+ fit();refreshControls();
 }
 function navReady(){return isViewer()&&surfaceReady&&!remoteHidden&&connected&&canTouch&&navAllowed&&videoLive&&!canvas.hidden&&!waitingRate&&epoch>0&&viewEpoch===epoch&&performance.now()<Math.min(viewDeadline,controlDeadline);}
 function updateNav(){for(const a of ['back','home','recents'])$('nav-'+a).disabled=!navReady();}
@@ -174,7 +178,7 @@ function refreshControls(){
  $('scrcpy-panel').hidden=!direct;
  $('scrcpy-toggle').disabled=started||reverseWaiting;
  $('scrcpy-toggle').setAttribute('aria-pressed',String(direct));
- $('setup-copy').textContent=direct?'Android 12+ · 锁屏时暂停，解锁后自动恢复原设备。':'使用轻投屏 App。若系统在锁屏时结束共享，需重新授权。';
+ $('setup-copy').textContent=direct?'Android 12+ · 锁屏时暂停，解锁后自动恢复原设备。':'手机端需安装轻投屏。系统停止共享后需重新授权。';
  $('lan-mode').setAttribute('aria-pressed',String(!direct));$('lan-mode').disabled=started||reverseWaiting||scrcpyBusy||wirelessBusy;
  $('lan-switch').hidden=direct||connected;$('refresh-nic').disabled=started||reverseWaiting||interfacesLoading;
  $('pair-switch').hidden=connected||!!scrcpyState?.running;$('paste-mode').disabled=started||reverseWaiting;$('scan-mode').disabled=started||reverseWaiting;
@@ -552,8 +556,17 @@ stage.addEventListener('pointermove',e=>{
  stage.classList.add('show-tools');clearTimeout(hideTools);hideTools=setTimeout(()=>stage.classList.remove('show-tools'),1600);
 });
 for(const b of document.querySelectorAll('header button'))b.addEventListener('pointermove',e=>{b.style.setProperty('--x',e.offsetX+'px');b.style.setProperty('--y',e.offsetY+'px');});
-$('paste-mode').addEventListener('click',()=>{pairMode='paste';refreshControls();});
-$('scan-mode').addEventListener('click',()=>{pairMode='scan';refreshControls();refreshInterfaces();});
+for(const id of ['scrcpy-toggle','lan-mode','direct-wireless','direct-usb','scan-mode','paste-mode']){
+ $(id).addEventListener('click',()=>{$('setup-content').scrollTop=0;});
+}
+for(const box of document.querySelectorAll('#setup-content details')){
+ box.addEventListener('toggle',()=>{
+  if(box.open)box.scrollIntoView({block:'nearest'});
+  else if(!box.parentElement.closest('details'))$('setup-content').scrollTop=0;
+ });
+}
+$('paste-mode').addEventListener('click',()=>{pairMode='paste';say('');refreshControls();});
+$('scan-mode').addEventListener('click',()=>{pairMode='scan';say('');refreshControls();refreshInterfaces();});
 $('reverse-address').addEventListener('change',refreshControls);
 $('reverse-start').addEventListener('click',async()=>{
  if(started||connected||reverseWaiting||interfacesLoading)return;

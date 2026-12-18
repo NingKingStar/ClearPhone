@@ -1,8 +1,8 @@
 # ClearPhone 轻投屏
 
-[下载 Windows x64 便携包](https://github.com/NingKingStar/ClearPhone/releases/download/v0.10.1/ClearPhone-Windows-x64-0.10.1.zip) · [English](README.en.md) · [全部版本](https://github.com/NingKingStar/ClearPhone/releases)
+[下载 Windows x64 便携包](https://github.com/NingKingStar/ClearPhone/releases/download/v0.10.2/ClearPhone-Windows-x64-0.10.2.zip) · [English](README.en.md) · [全部版本](https://github.com/NingKingStar/ClearPhone/releases)
 
-在 Windows 上查看和操作自己的 Android 手机。连接页会随内容调整大小，最近任务、桌面和返回键跟随画面下边缘。要在解锁后继续操作，推荐使用**手机直控**。此模式无需安装手机应用。
+在 Windows 上查看和操作自己的 Android 手机。启动后，居中的连接窗口会直接显示在前台。连接页保持固定大小，在窗口内滚动，切换连接方式或展开选项不会移动窗口。最近任务、桌面和返回键跟随画面下边缘。要在解锁后继续操作，推荐使用**手机直控**。此模式无需安装手机应用。
 
 ## 快速开始
 
@@ -26,15 +26,16 @@
 
 | 版本 | 内容 |
 | --- | --- |
+| [v0.10.2](https://github.com/NingKingStar/ClearPhone/releases/tag/v0.10.2) | 修复启动后未显示和窗口偏左上，连接页采用固定窗口与内部滚动，切换模式不再改变窗口位置或大小。沿用未修改的 Android 0.10-dev。 |
 | [v0.10.1](https://github.com/NingKingStar/ClearPhone/releases/tag/v0.10.1) | Windows 桌面修订版，改进连接页、底栏和解锁恢复。程序内仍显示 0.10，沿用原版 Android 0.10-dev。 |
 | [v0.10-dev](https://github.com/NingKingStar/ClearPhone/releases/tag/v0.10-dev) | 优化前的完整 Windows 原包和配套 APK。 |
 | [v0.2-dev](https://github.com/NingKingStar/ClearPhone/releases/tag/v0.2-dev) | 历史启动器和 APK。缺少对应脚本及运行环境，启动器无法单独运行。 |
 
-每个版本附 `SHA256SUMS.txt`。在 PowerShell 运行 `Get-FileHash .\ClearPhone-Windows-x64-0.10.1.zip`，将 SHA-256 与清单中的对应行比对。
+每个版本附 `SHA256SUMS.txt`。在 PowerShell 运行 `Get-FileHash .\ClearPhone-Windows-x64-0.10.2.zip`，将 SHA-256 与清单中的对应行比对。
 
 ## 源码与开发
 
-`clear-phone.cjs` 启动本地服务，`index.html` 包含连接页和局域网投屏界面。`scrcpy.cjs` 和 `wireless-adb.cjs` 管理设备与直控会话，`phone-tls.cjs` 和 `reverse-lan.cjs` 负责两种局域网连接方向。`PhoneWindow.cs` 管理 Windows 窗口尺寸和直控底栏。
+`clear-phone.cjs` 启动本地服务，`index.html` 包含连接页和局域网投屏界面。`scrcpy.cjs` 和 `wireless-adb.cjs` 管理设备与直控会话，`phone-tls.cjs` 和 `reverse-lan.cjs` 负责两种局域网连接方向。`PhoneWindow.cs` 负责启动时显示与居中连接窗口、保存连接页位置、为投屏调整窗口，以及定位直控底栏。连接页的页眉和页脚固定，只有主要内容滚动，页面不会根据选项内容请求修改窗口大小。
 
 使用 Node.js 24 运行以下命令。第一条运行模拟设备测试，覆盖锁屏、网络中断、设备变化和取消恢复。测试不代表真机兼容性。第二条启动本地调试服务，在浏览器打开终端打印的回环地址即可预览界面。
 
