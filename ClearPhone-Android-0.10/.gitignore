@@ -1,0 +1,15 @@
+.gradle/
+.idea/
+*.iml
+local.properties
+build/
+build-android.*/
+out/
+*.apk
+*.aab
+*.jks
+*.keystore
+*.p12
+*.pass
+.env
+.env.*

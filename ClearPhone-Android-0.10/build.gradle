@@ -1,0 +1,38 @@
+plugins {
+    id 'com.android.application' version '8.7.3'
+}
+
+def clearPhoneApplicationId =
+        project.findProperty('clearPhoneApplicationId') ?: 'net.clearphone.mirror.preview'
+
+android {
+    namespace 'net.clearphone.mirror.preview'
+    compileSdk 35
+    buildToolsVersion '35.0.0'
+
+    defaultConfig {
+        applicationId clearPhoneApplicationId
+        minSdk 29
+        targetSdk 35
+        versionCode 11
+        versionName '0.11-dev'
+    }
+
+    sourceSets {
+        main {
+            manifest.srcFile 'studio/AndroidManifest.xml'
+            java.srcDirs = ['android/src']
+            res.srcDirs = ['android/res']
+            assets.srcDirs = ['android/assets']
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
+
+dependencies {
+    implementation 'com.google.zxing:core:3.5.4'
+}
