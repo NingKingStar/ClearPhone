@@ -38,7 +38,7 @@ Without Gradle, use Android SDK Build-Tools, ECJ and ZXing Core 3.5.4:
 
 The script changes only the application ID in a temporary manifest. It runs `aapt2` compilation and linking, ECJ compilation, D8, ZIP alignment, APK v3 signing and signature verification, then deletes its build directory. Use signing material you are authorized to use and never commit a private key.
 
-`build-android.sh` preserves the original Linux workflow for 0.10. It generates an ephemeral self-signed certificate unless publisher signing material is supplied.
+`build-android.sh` provides the Linux build workflow. It outputs the current 0.11 project and generates an ephemeral self-signed certificate unless publisher signing material is supplied.
 
 ## Layout
 

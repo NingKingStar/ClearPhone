@@ -38,7 +38,7 @@ Each release includes `SHA256SUMS.txt`. Run `Get-FileHash .\ClearPhone-Windows-x
 
 `clear-phone.cjs` starts the local service. `index.html` implements setup and the LAN viewer. `scrcpy.cjs` and `wireless-adb.cjs` manage devices and direct control sessions. `phone-tls.cjs` and `reverse-lan.cjs` handle the two LAN connection directions. `PhoneWindow.cs` shows and centers the setup window on launch, preserves its bounds across viewer transitions and sizes the viewer, and positions the direct control navigation bar. The setup header and footer stay fixed while only the main content scrolls, so option changes do not request window resizing.
 
-The Android 0.11 project is in [`ClearPhone-Android-0.10`](ClearPhone-Android-0.10/README.en.md). It includes the native Java UI, scanner, sharing service, recovery logic, side-by-side build script and bilingual documentation. The preview is signed with a new key. Updating an original 0.10 APK in place still requires the publisher’s original private key and application ID. Android decides whether to retain the media-projection grant across lock. If it does, video resumes automatically after unlock. If the system revokes the grant, Android requires sharing confirmation again. The app retains the original pairing, so no new pairing code is needed.
+The Android 0.11 project is in [`android`](android/README.en.md). It includes the native Java UI, scanner, sharing service, recovery logic, side-by-side build script and bilingual documentation. The preview is signed with a new key. Updating an original 0.10 APK in place still requires the publisher’s original private key and application ID. Android decides whether to retain the media-projection grant across lock. If it does, video resumes automatically after unlock. If the system revokes the grant, Android requires sharing confirmation again. The app retains the original pairing, so no new pairing code is needed.
 
 Use Node.js 24. The first command tests locking, network loss, identity changes and cancellation using simulated devices. Physical device compatibility remains unverified. The second starts a local development server. Open the printed loopback URL in a browser to preview the UI.
 
@@ -55,4 +55,13 @@ Full desktop features require the matching Windows portable release. Extract it 
 
 The [MIT license](LICENSE) covers the project’s own published source code, including the Windows scripts, window helper and Android 0.11 project. The Go launcher `ClearPhone.exe` remains a binary release without source in this repository. Third-party terms apply separately to [Node.js](NODE-LICENSE.txt), [Go](GO-LICENSE.txt), the [QR library](QRCODE-LICENSE.txt) and [scrcpy](scrcpy/LICENSE.txt). The portable package uses [scrcpy 5.1](https://github.com/Genymobile/scrcpy/releases/tag/v5.1).
 
-The [connection notes](CONNECTIONS.md) and [wireless design](WIRELESS-DESIGN.md) preserve historical design records in Chinese from 0.8. Use this page for current instructions.
+The [connection notes](docs/history/CONNECTIONS.md) and [wireless design](docs/history/WIRELESS-DESIGN.md) preserve historical design records in Chinese from 0.8. Use this page for current instructions.
+
+## Project layout
+
+- `android/` contains the Android 0.11 source, tests and build scripts.
+- `checks/` contains the desktop automated tests.
+- `docs/history/` contains historical design records.
+- `dist/` contains current locally built release assets and is excluded from Git.
+- `archive/android-0.10/` contains the original 0.10 APK and source archive supplied by the user and is excluded from Git.
+- Windows runtime files stay in the project root, preserving the portable launch entry and runtime paths.

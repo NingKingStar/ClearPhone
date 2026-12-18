@@ -38,7 +38,7 @@
 
 `clear-phone.cjs` 启动本地服务，`index.html` 包含连接页和局域网投屏界面。`scrcpy.cjs` 和 `wireless-adb.cjs` 管理设备与直控会话，`phone-tls.cjs` 和 `reverse-lan.cjs` 负责两种局域网连接方向。`PhoneWindow.cs` 负责启动时显示与居中连接窗口、保存连接页位置、为投屏调整窗口，以及定位直控底栏。连接页的页眉和页脚固定，只有主要内容滚动，页面不会根据选项内容请求修改窗口大小。
 
-Android 0.11 工程位于 [`ClearPhone-Android-0.10`](ClearPhone-Android-0.10/README.md)。它包含原生 Java 界面、扫码页、共享服务、恢复逻辑、独立包名构建脚本和双语文档。可并排安装的预览包重新签名。要覆盖更新原 0.10 APK，发布者仍须使用原签名私钥和原包名。锁屏后是否保留媒体投影授权由 Android 决定。保留时解锁会自动恢复。系统撤销授权时，安卓强制重新确认共享，应用保留原配对，无需重新输码。
+Android 0.11 工程位于 [`android`](android/README.md)。它包含原生 Java 界面、扫码页、共享服务、恢复逻辑、独立包名构建脚本和双语文档。可并排安装的预览包重新签名。要覆盖更新原 0.10 APK，发布者仍须使用原签名私钥和原包名。锁屏后是否保留媒体投影授权由 Android 决定。保留时解锁会自动恢复。系统撤销授权时，安卓强制重新确认共享，应用保留原配对，无需重新输码。
 
 使用 Node.js 24 运行以下命令。第一条运行模拟设备测试，覆盖锁屏、网络中断、设备变化和取消恢复。测试不代表真机兼容性。第二条启动本地调试服务，在浏览器打开终端打印的回环地址即可预览界面。
 
@@ -55,4 +55,13 @@ node clear-phone.cjs --no-browser
 
 [MIT 许可](LICENSE)适用于本仓库公开的项目自有源码，包括 Windows 脚本、窗口助手和 Android 0.11 工程。Go 启动器 `ClearPhone.exe` 仍为二进制文件，仓库没有它的源码。第三方组件沿用各自许可，见 [Node.js](NODE-LICENSE.txt)、[Go](GO-LICENSE.txt)、[二维码库](QRCODE-LICENSE.txt) 和 [scrcpy](scrcpy/LICENSE.txt)。便携包使用 [scrcpy 5.1](https://github.com/Genymobile/scrcpy/releases/tag/v5.1)。
 
-[早期连接说明](CONNECTIONS.md)和[无线方案记录](WIRELESS-DESIGN.md)保留了 0.8 时期的中文设计记录。当前操作步骤见本页。
+[早期连接说明](docs/history/CONNECTIONS.md)和[无线方案记录](docs/history/WIRELESS-DESIGN.md)保留了 0.8 时期的中文设计记录。当前操作步骤见本页。
+
+## 项目目录
+
+- `android/` 存放 Android 0.11 源码、测试和构建脚本。
+- `checks/` 存放桌面端自动测试。
+- `docs/history/` 存放早期设计记录。
+- `dist/` 存放当前本地构建的发行附件，不纳入 Git。
+- `archive/android-0.10/` 存放用户提供的原 0.10 APK 和源码压缩包，不纳入 Git。
+- Windows 运行文件保留在项目根目录，便携包启动入口和运行路径不变。
