@@ -1,0 +1,66 @@
+name: ClearPhone 0.12.0 preview
+on:
+  push:
+    branches: ['release/0.12.0-preview']
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Test and package preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          node --test checks/*.test.cjs
+          mkdir dist
+          gh release download v0.10.2 -p ClearPhone-Windows-x64-0.10.2.zip -O /tmp/windows.zip
+          echo '46fbf134077953c448b209c2e71937df643d887fdc46088f073e44ab55f7ea22  /tmp/windows.zip' | sha256sum -c -
+          unzip -q /tmp/windows.zip -d /tmp/windows
+          win=$(dirname "$(find /tmp/windows -iname ClearPhone.exe -print -quit)")
+          test -f "$win/ClearPhone.exe" && test -f "$win/node.exe"
+          cp clear-phone.cjs reverse-lan.cjs index.html "$win/"
+          out="$PWD/dist"
+          (cd "$win" && zip -qr "$out/ClearPhone-Windows-x64-0.12.0-preview.zip" .)
+          unzip -tq dist/*.zip
+          cd android
+          bash gradlew --no-daemon -PclearPhoneApplicationId=net.clearphone.mirror.nearby assembleDebug
+          apk="$out/ClearPhone-Android-0.12.0-preview.apk"
+          cp build/outputs/apk/debug/*.apk "$apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$apk"
+          cd "$out"
+          sha256sum *.apk *.zip > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview
+          path: dist/
+          if-no-files-found: error
+  publish:
+    needs: preview
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: preview
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha256sum -c SHA256SUMS.txt
+          gh release create v0.12.0-preview --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title '轻投屏 0.12.0 预览版 · 附近连接' --notes '电脑打开局域网投屏，在手机首页选择附近电脑。核对两端标识，电脑允许后在手机确认共享。保留扫码和配对码。Android 为独立包名、临时调试签名，可与旧版并存。Windows 沿用 0.10.2 运行环境。尚未完成真机联调，仅供可信局域网测试。
+
+          Open LAN sharing on Windows, select the PC on Android, compare identifiers and approve on both devices. QR and code fallback remain available. Separate Android package with temporary debug signature. Uses the Windows 0.10.2 runtime. Physical device testing pending. Test on trusted LANs only.' *.apk *.zip SHA256SUMS.txt
