@@ -13,8 +13,8 @@ header,footer{flex:none;width:min(100%,400px);border:1px solid var(--line);backg
 header{border-radius:18px 18px 0 0;border-bottom:none;padding:14px 18px 0;display:flex;flex-direction:column;gap:10px;flex:0 1 440px;min-height:190px}
 #setup-content{flex:1;min-height:0;display:flex;flex-direction:column;gap:11px;overflow:auto;overflow-anchor:none;scrollbar-width:thin;scrollbar-gutter:stable both-edges;margin-inline:-16px;padding:3px 6px 10px;scroll-padding-block:10px}
 #setup-content>*{flex:none}#setup-options{margin-top:auto}#scrcpy-panel,#reverse-panel{grid-template-columns:minmax(0,1fr)}
-#setup-copy{min-height:18px}#reverse-panel .row:has(#reverse-code[hidden]){display:none}
-#reverse-panel:has(#reverse-cancel:not([hidden]))>:is(.row:first-child,#reverse-start,#reverse-tip){display:none}
+#setup-copy{min-height:18px}#reverse-panel .qr-row:has(#reverse-code[hidden]){display:none}
+#reverse-panel:has(#reverse-cancel:not([hidden]))>:is(.nic-row,#reverse-start,#reverse-tip){display:none}
 #reverse-panel:has(#reverse-cancel:not([hidden])){gap:6px}#reverse-qr{max-width:clamp(136px,calc(100dvh - 352px),194px)}
 .guide{margin:0;list-style:none;padding:12px;background:var(--light);border-radius:11px;display:grid;gap:10px;counter-reset:step;color:#52514d;font-size:12px}
 .guide li{display:flex;align-items:baseline;gap:9px}.guide li:before{counter-increment:step;content:counter(step);flex:none;font:12px/20px Consolas,monospace;background:#ebe9e2;width:20px;text-align:center;border-radius:50%}
@@ -35,7 +35,15 @@ header :is(#scrcpy-start,#scrcpy-retry,#return-view,#bring-direct,#connect,#reve
 details{border-top:1px solid var(--line);padding-top:8px}summary{display:flex;align-items:center;justify-content:space-between;list-style:none;min-height:24px}summary:after{content:'';width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin:0 5px 3px}details[open]>summary:after{transform:rotate(225deg);margin-top:6px}
 #wireless-box p,#wireless-form,#wireless-manual,#wireless-connect-form,#setup-options-inner{margin-top:8px}#wireless-form,#setup-options-inner{display:grid;gap:8px}#wireless-form input,#setup-options-inner label{width:100%}#wireless-code{font:16px Consolas,monospace;letter-spacing:.4em;text-align:center}#wireless-code::placeholder{font:13px 'Microsoft YaHei',sans-serif;letter-spacing:0}
 #setup-options-inner label{justify-content:space-between}#setup-options-inner select{flex:0 1 65%}#setup-options:not(:has(#quality:enabled)) label:not(#boss-choice-label){display:none}
-#reverse-qr{width:min(194px,100%);margin:auto;border-radius:10px;image-rendering:pixelated}#reverse-code{width:100%;text-overflow:ellipsis;font:12px Consolas,monospace}#reverse-tip{line-height:1.6}#reverse-start:has(+canvas:not([hidden])){display:none}#reverse-time{justify-self:center;color:#916008}
+#reverse-qr{width:min(194px,100%);margin:auto;border-radius:10px;image-rendering:pixelated}#reverse-code{width:100%;text-overflow:ellipsis;font:12px Consolas,monospace}#reverse-tip{line-height:1.6}#reverse-start[hidden]{display:none}#reverse-time{justify-self:center;color:#916008}
+#nearby-card{display:grid;gap:8px;padding:13px;background:#f5f7f3;border:1px solid #dce7da;border-radius:13px}
+#nearby-card strong{font-size:15px;overflow-wrap:anywhere}#nearby-card p{color:#4e6252}
+#nearby-card .nearby-status{display:flex;align-items:center;gap:7px;font-size:11px;font-weight:650;color:#247b43}
+#nearby-card .nearby-status:before{content:'';width:8px;height:8px;border-radius:50%;background:#16a34a;box-shadow:0 0 0 4px #16a34a18}
+#nearby-request{display:grid;gap:9px;padding:11px;border:1px solid #e2c990;border-radius:10px;background:#fff8e8}
+#nearby-check{font:600 16px Consolas,monospace;letter-spacing:.06em;color:#463213}
+#nearby-request .row button{flex:1}#nearby-allow{background:#173c2c;color:white;border-color:#173c2c}
+#nearby-allow:hover:enabled{background:#245b42}#qr-backup{margin-top:3px}#qr-backup[open]{display:grid;gap:9px}#reverse-cancel{color:#9b352b}
 footer{border-radius:0 0 18px 18px;padding:10px 18px;background:var(--light);box-shadow:0 6px 18px #16161407}#footer-meta{flex-wrap:wrap;gap:5px;justify-content:space-between}#notice,#numbers{width:100%}#boss-status.warn{color:#925d03}
 body[data-screen=viewer],#stage{overflow:hidden;background:#09090b}#stage{position:relative;width:100%;height:100%;touch-action:none;user-select:none;--bar:42px;--gap:8px}
 #picture,#touch-ink,#viewer-bar{position:absolute;display:block}#touch-ink{pointer-events:none;stroke:white;filter:drop-shadow(0 1px 2px #0006)}#touch-ring{fill:#ffffff32}#touch-path{opacity:.75}#touch-ink.pulse{animation:fade .19s ease-out both}@keyframes fade{to{opacity:0}}
@@ -55,16 +63,29 @@ body[data-screen=viewer],#stage{overflow:hidden;background:#09090b}#stage{positi
 <p id="setup-copy">锁屏时暂停，解锁后自动恢复原设备。</p>
 <p id="direct-pause" role="status" hidden></p>
 <div id="live"><button id="return-view" type="button" hidden>回到手机画面</button><button id="bring-direct" type="button" hidden>回到直控窗口</button><button id="disconnect" type="button" hidden>断开</button></div>
-<div class="segment" id="lan-switch" role="group" aria-label="局域网连接方式" hidden><button id="scan-mode" type="button" aria-pressed="true">扫码连接</button><button id="paste-mode" type="button" aria-pressed="false">粘贴配对码</button></div>
+<div class="segment" id="lan-switch" role="group" aria-label="局域网连接方式" hidden><button id="scan-mode" type="button" aria-pressed="true">附近连接</button><button id="paste-mode" type="button" aria-pressed="false">粘贴配对码</button></div>
 <form class="row" id="pair-form" hidden><input id="pair" aria-label="手机配对码" placeholder="粘贴手机显示的配对码" autocomplete="off" spellcheck="false" type="password" required><button type="submit" id="connect">连接</button></form>
 <ol class="guide"><li>手机和电脑接入同一个可信局域网。</li><li>打开手机轻投屏，复制完整的 CP02 配对码。</li><li>粘贴后点击连接，在手机上确认屏幕共享。</li></ol>
-<section id="reverse-panel" aria-label="扫码连接" hidden>
-<div class="row"><label>专用网卡 <select id="reverse-address"><option value="">选择网卡</option></select></label><button id="refresh-nic" type="button">刷新</button></div>
-<button id="reverse-start" type="button" disabled>生成电脑配对码</button>
-<canvas id="reverse-qr" role="img" aria-label="手机配对二维码" hidden></canvas><span id="reverse-time" hidden></span><div class="row"><input id="reverse-code" aria-label="电脑配对码" readonly hidden>
-<button id="reverse-copy" type="button" hidden>复制</button>
-<button id="reverse-cancel" type="button" hidden>取消等待</button></div>
-<ol class="guide" id="reverse-tip"><li>选择与手机同网的网卡，避开 VPN。</li><li>生成二维码后，用手机轻投屏扫码并确认共享。</li></ol>
+<section id="reverse-panel" aria-label="附近连接" hidden>
+<div class="row nic-row"><label>专用网卡 <select id="reverse-address"><option value="">选择网卡</option></select></label><button id="refresh-nic" type="button">刷新</button></div>
+<button id="reverse-start" type="button" disabled>开启附近连接</button>
+<div id="nearby-card" hidden>
+ <span class="nearby-status" id="nearby-status">等待手机发现</span>
+ <strong id="nearby-name">这台电脑</strong>
+ <p id="nearby-detail" role="status">打开手机轻投屏，选择这台电脑即可。</p>
+ <div id="nearby-request" hidden>
+  <strong id="nearby-phone"></strong>
+  <p>仅在手机显示相同确认标识时允许连接。</p><span id="nearby-check"></span>
+  <div class="row"><button id="nearby-deny" type="button">拒绝</button><button id="nearby-allow" type="button">允许连接</button></div>
+ </div>
+ <span id="reverse-time" hidden></span>
+</div>
+<details id="qr-backup" hidden><summary>备用：二维码或电脑配对码</summary>
+<canvas id="reverse-qr" role="img" aria-label="手机配对二维码" hidden></canvas>
+<div class="row qr-row"><input id="reverse-code" aria-label="电脑配对码" readonly hidden><button id="reverse-copy" type="button" hidden>复制</button></div>
+</details>
+<button id="reverse-cancel" type="button" hidden>停止等待</button>
+<ol class="guide" id="reverse-tip"><li>让手机和电脑连接同一个可信 Wi-Fi 或局域网。</li><li>开启附近连接后，手机会自动找到这台电脑，无需扫码或输入配对码。</li></ol>
 </section><section id="scrcpy-panel" aria-labelledby="scrcpy-heading">
 <strong id="scrcpy-heading">手机直控</strong>
 <div class="segment" id="direct-mode" role="group" aria-label="直控连接方式"><button type="button" id="direct-wireless" aria-pressed="true">同网无线</button><button type="button" id="direct-usb" aria-pressed="false">USB 备用</button></div>
@@ -84,7 +105,7 @@ body[data-screen=viewer],#stage{overflow:hidden;background:#09090b}#stage{positi
 </details>
 </section>
 <details id="setup-options"><summary>更多设置</summary><div id="setup-options-inner"><label class="label">画质 <select id="quality" disabled><option value="native">原生</option><option value="4k">4K</option><option value="2k">2K（1440p）</option><option value="1080p">1080p</option><option value="720p">720p</option></select></label><label class="label">目标帧率 <select id="fps" disabled><option>120</option><option>60</option><option>30</option></select></label><label class="label" id="boss-choice-label">隐藏快捷键 <select id="boss-choice" disabled><option value="AUTO">自动</option><option value="ALT">Alt+W</option><option value="ALT_SHIFT">Alt+Shift+W</option></select></label></div></details></div></header>
-<main id="stage"><canvas id="picture" aria-label="手机画面" hidden></canvas><svg id="touch-ink" aria-hidden="true" hidden><polyline id="touch-path"/><circle id="touch-ring" r="9"/></svg><div id="hint"><div id="empty-state"><svg viewBox="0 0 28 28" aria-hidden="true"><rect x="2.5" y="5" width="17" height="12" rx="2"/><path d="M6 21h10m-5-4v4"/><rect x="17" y="10" width="8.5" height="14" rx="2"/><path d="M20.5 21.5h1.5"/></svg><strong id="hint-title">连接手机</strong><span id="hint-copy">选择输入配对码或扫码连接，投屏画面会显示在这里。</span></div></div><aside id="viewer-bar" aria-label="投屏工具"><nav hidden id="nav-actions" aria-label="手机导航"><button id="nav-recents" type="button" aria-label="最近任务" title="最近任务" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4.5" y="4.5" width="11" height="11" rx="2"/></svg></button><button id="nav-home" type="button" aria-label="桌面" title="桌面" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6"/></svg></button><button id="nav-back" type="button" aria-label="返回" title="返回" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M15 4 5 10l10 6z"/></svg></button></nav><div class="tools"><button id="viewer-menu" type="button" title="连接与设置" aria-label="连接与设置"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5h12M4 10h12M4 15h12"/><circle cx="8" cy="5" r="1.8" fill="#202d3a"/><circle cx="13" cy="10" r="1.8" fill="#202d3a"/><circle cx="7" cy="15" r="1.8" fill="#202d3a"/></svg></button><button id="viewer-hide" type="button" title="隐藏轻投屏" aria-label="隐藏轻投屏" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 14h12M6 6h8"/></svg></button></div></aside></main>
+<main id="stage"><canvas id="picture" aria-label="手机画面" hidden></canvas><svg id="touch-ink" aria-hidden="true" hidden><polyline id="touch-path"/><circle id="touch-ring" r="9"/></svg><div id="hint"><div id="empty-state"><svg viewBox="0 0 28 28" aria-hidden="true"><rect x="2.5" y="5" width="17" height="12" rx="2"/><path d="M6 21h10m-5-4v4"/><rect x="17" y="10" width="8.5" height="14" rx="2"/><path d="M20.5 21.5h1.5"/></svg><strong id="hint-title">连接手机</strong><span id="hint-copy">选择附近连接或备用配对方式，投屏画面会显示在这里。</span></div></div><aside id="viewer-bar" aria-label="投屏工具"><nav hidden id="nav-actions" aria-label="手机导航"><button id="nav-recents" type="button" aria-label="最近任务" title="最近任务" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4.5" y="4.5" width="11" height="11" rx="2"/></svg></button><button id="nav-home" type="button" aria-label="桌面" title="桌面" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6"/></svg></button><button id="nav-back" type="button" aria-label="返回" title="返回" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M15 4 5 10l10 6z"/></svg></button></nav><div class="tools"><button id="viewer-menu" type="button" title="连接与设置" aria-label="连接与设置"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5h12M4 10h12M4 15h12"/><circle cx="8" cy="5" r="1.8" fill="#202d3a"/><circle cx="13" cy="10" r="1.8" fill="#202d3a"/><circle cx="7" cy="15" r="1.8" fill="#202d3a"/></svg></button><button id="viewer-hide" type="button" title="隐藏轻投屏" aria-label="隐藏轻投屏" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 14h12M6 6h8"/></svg></button></div></aside></main>
 <footer><div id="footer-meta"><span id="notice" role="status"></span><span id="numbers"></span><span id="boss-status" title="只隐藏轻投屏窗口">正在检测隐藏快捷键</span><span>本地直连</span><span id="gesture-help" title="滑动越过触控阈值后会实时跟手；鼠标保持静止才触发长按。">拖动：实时滑动 · 静止按住：长按</span></div></footer>
 <script nonce="__CP_KEY__" src="/qrcode.js"></script>
 <script nonce="__CP_KEY__">
@@ -103,6 +124,7 @@ async function request(route,value){
  const resp=await fetch(route,{method:withBody?'POST':'GET',headers:withBody?{...headers,'Content-Type':'application/json'}:headers,body:withBody?JSON.stringify(value):undefined});
  const d=await resp.json();if(!resp.ok)throw Error(d.error||'请求失败。');return d;
 }
+let nearbyRequestId='',nearbyAnswering=false;
 let interfacesLoading=false,pairMode='direct',reverseWaiting=false,reverseTimer=0,navAllowed=false,viewEpoch=0,viewDeadline=0,viewSent=0,viewBusy=false,viewGeneration=0,controlDeadline=0;
 function isViewer(){return document.body.dataset.screen==='viewer';}
 // Only the dedicated app window is sized. Never resize a regular browser tab.
@@ -159,11 +181,23 @@ function drawQR(value){
   c.hidden=false;
  }catch{c.width=c.height=0;c.hidden=true;}
 }
+function renderNearby(discovery){
+ const d=discovery||{},r=d.request;
+ $('nearby-name').textContent=d.computer||'这台电脑';
+ $('nearby-status').textContent=d.approved?'等待手机共享':r?'收到连接请求':d.available?'等待手机发现':'附近发现不可用';
+ $('nearby-detail').textContent=d.approved?'请在手机上同意系统屏幕共享。':r?'核对手机与确认标识后再允许。':d.available?'打开手机轻投屏，在附近电脑列表选择这台电脑。':'可能是防火墙或 UDP 端口受限，请展开备用二维码。';
+ $('nearby-request').hidden=!r;
+ nearbyRequestId=r?.id||'';
+ $('nearby-phone').textContent=r?r.name+' · '+r.peer:'';
+ $('nearby-check').textContent=r?.check||'';
+ $('nearby-allow').disabled=$('nearby-deny').disabled=nearbyAnswering||!r||remoteHidden;
+ $('qr-backup').hidden=!reverseWaiting||!!d.approved;
+}
 function showReverse(waiting,expiresAt){
  clearInterval(reverseTimer);$('reverse-time').hidden=true;
- reverseWaiting=waiting;
+ reverseWaiting=waiting;$('nearby-card').hidden=!waiting;$('qr-backup').hidden=!waiting;if(!waiting){$('qr-backup').open=false;renderNearby(null);}
  if(waiting&&Number.isFinite(expiresAt)){
-  const tick=()=>{const left=Math.max(0,Math.ceil((expiresAt-Date.now())/1000));$('reverse-time').hidden=false;$('reverse-time').textContent=left?'配对码剩余 '+Math.floor(left/60)+':'+String(left%60).padStart(2,'0'):'配对码已过期';
+  const tick=()=>{const left=Math.max(0,Math.ceil((expiresAt-Date.now())/1000));$('reverse-time').hidden=false;$('reverse-time').textContent=left?'连接窗口剩余 '+Math.floor(left/60)+':'+String(left%60).padStart(2,'0'):'等待已结束';
    if(!left){clearInterval(reverseTimer);$('reverse-code').value='';$('reverse-copy').hidden=true;drawQR('');}};
   reverseTimer=setInterval(tick,1000);tick();
  }
@@ -198,7 +232,7 @@ function stop(message='已断开。'){
  clearTimeout(resumeTimer);clearTimeout(retryTimer);
  cancelPointer();invalidateView();revision++;connected=false;phoneLocked=false;grantRequired=false;videoIssue='';videoRetry=0;videoLive=false;canTouch=false;navAllowed=false;started=false;cfg=null;geom=null;epoch=0;waitingRate=false;
  if(abort){abort.abort();abort=null;}reading=false;pauseVersion=null;
- discard();canvas.hidden=true;$('nav-actions').hidden=true;hint('选择输入配对码或扫码连接，投屏画面会显示在这里。');
+ discard();canvas.hidden=true;$('nav-actions').hidden=true;hint('选择附近连接或备用配对方式，投屏画面会显示在这里。');
  preferViewer=true;showSurface('setup');say(message);refreshControls();
 }
 function fit(){
@@ -523,12 +557,12 @@ $('pair-form').addEventListener('submit',async e=>{
   revision++;abort=new AbortController();read(abort,revision);
   await setConfig();
  }catch(e){
-  if(/CP-TCP-/.test(e.message)){stop(e.message+' 可以改试「扫码连接」。');}
+  if(/CP-TCP-/.test(e.message)){stop(e.message+' 可以改试「附近连接」或备用二维码。');}
   else stop(e.message);
  }
 });
 let interfaceRevision=0;
-async function refreshInterfaces(){
+async function refreshInterfaces(auto=false){
  if(pairMode!=='scan'||reverseWaiting)return;
  const el=$('reverse-address'),selected=el.value,id=++interfaceRevision;
  interfacesLoading=true;el.replaceChildren(new Option('正在读取网卡…',''));refreshControls();
@@ -537,7 +571,8 @@ async function refreshInterfaces(){
   if(id!==interfaceRevision)return;
   el.replaceChildren(new Option('选择网卡',''));
   for(const i of d.interfaces)el.add(new Option(i.name+' · '+i.address,i.address));
-  if(selected&&d.interfaces.some(x=>x.address===selected))el.value=selected;
+  if(selected&&d.interfaces.some(x=>x.address===selected))el.value=selected;else if(d.interfaces.length===1)el.value=d.interfaces[0].address;
+  if(auto===true&&pairMode==='scan'&&d.interfaces.length===1)queueMicrotask(()=>{if(pairMode==='scan'&&!reverseWaiting&&!started)$('reverse-start').click();});
   if(pairMode==='scan'&&!d.interfaces.length)say('没有找到可用的专用 IPv4 网卡。');
  }catch(e){
   if(id===interfaceRevision){el.replaceChildren(new Option('读取失败',''));if(pairMode==='scan')say(e.message);}
@@ -566,20 +601,27 @@ for(const box of document.querySelectorAll('#setup-content details')){
  });
 }
 $('paste-mode').addEventListener('click',()=>{pairMode='paste';say('');refreshControls();});
-$('scan-mode').addEventListener('click',()=>{pairMode='scan';say('');refreshControls();refreshInterfaces();});
+$('scan-mode').addEventListener('click',()=>{pairMode='scan';say('');refreshControls();refreshInterfaces(true);});
 $('reverse-address').addEventListener('change',refreshControls);
 $('reverse-start').addEventListener('click',async()=>{
  if(started||connected||reverseWaiting||interfacesLoading)return;
  if(typeof VideoDecoder!=='function'){say('请用支持 WebCodecs 的 Edge 或 Chrome。');return;}
- if(!confirm('确认所选网卡是你信任的专用网络，并且手机与电脑在同一网络？'))return;
- started=true;refreshControls();
+ started=true;revision++;refreshControls();
  try{
-  const d=await request('/reverse',{address:$('reverse-address').value});
-  $('reverse-code').value=d.code;showReverse(true,d.expiresAt);
-  say('等待手机连接。请在手机扫码或粘贴电脑配对码；配对码 2 分钟后失效。');
+  const d=await request('/reverse',{address:$('reverse-address').value,discover:true});
+  $('reverse-code').value=d.code;showReverse(true,d.expiresAt);renderNearby(d.discovery);
+  say(d.discovery?.available?'附近连接已开启 · 请只确认自己的手机。':'附近发现不可用，可使用备用二维码。');
  }catch(e){say(e.message);}
  finally{started=false;refreshControls();}
 });
+async function answerNearby(allow){
+ if(nearbyAnswering||!nearbyRequestId)return;
+ const id=nearbyRequestId;nearbyAnswering=true;$('nearby-allow').disabled=$('nearby-deny').disabled=true;
+ try{await request('/reverse/answer',{id,allow});say(allow?'已允许，等待手机确认屏幕共享。':'已拒绝连接请求。');}
+ catch(e){say(e.message);}finally{nearbyAnswering=false;poll();}
+}
+$('nearby-allow').addEventListener('click',()=>answerNearby(true));
+$('nearby-deny').addEventListener('click',()=>answerNearby(false));
 $('reverse-cancel').addEventListener('click',async()=>{showReverse(false);stop();try{await request('/disconnect',{});}catch(e){say(e.message);}});
 $('reverse-copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('reverse-code').value);}catch{$('reverse-code').select();say('请手动复制选中的配对码。');}});
 async function setConfig(){
@@ -701,12 +743,12 @@ $('scrcpy-retry').addEventListener('click',()=>scrcpyCommand('retry'));
 setInterval(updateScrcpy,2300);
 let polling=false;
 function poll(){
- if(quitting||polling)return;
+ if(quitting||polling||(started&&!connected))return;
  polling=true;const rev=revision;
  request('/state').then(s=>{
  if(rev!==revision||quitting)return;
  const status=$('status'),pending=s.locked||s.grantRequired||s.directSession?.paused,live=s.connected||s.directSession?.running;
- status.dataset.led=pending?'wait':live?'on':'';status.textContent=pending?'已暂停':live?'已连接':reverseWaiting?'等待扫码':'未连接';
+ status.dataset.led=pending?'wait':live?'on':'';status.textContent=pending?'已暂停':live?'已连接':reverseWaiting?'等待连接':'未连接';
  const pause=$('direct-pause');pause.hidden=s.directSession?.paused!==true;if(!pause.hidden)pause.textContent='直控：'+(s.directSession.notice||'已暂停，正在等待原手机。');
  const wasHidden=remoteHidden;remoteHidden=s.bossHidden===true;bossAvailable=s.bossAvailable===true;
  const badge=$('boss-status');badge.classList.toggle('warn',!!s.bossWarning||['conflict','unmatched','not-available'].includes(s.bossStatus));
@@ -714,6 +756,7 @@ function poll(){
  if(s.bossWarning)badge.textContent=s.bossWarning+' 已被占用'+(s.bossKey?'；当前仍是 '+s.bossKey:'；可手动隐藏');
  $('boss-choice').disabled=!bossAvailable;$('hide-setup').disabled=!bossAvailable;$('viewer-hide').disabled=!bossAvailable;
  if(wasHidden!==remoteHidden){cancelPointer();invalidateView();renderScrcpy(scrcpyState);if(!remoteHidden){lastSize='';scheduleSize();}}
+ if(reverseWaiting&&s.reverse==='waiting')renderNearby(s.discovery);
  if(reverseWaiting&&s.connected&&s.reverse==='connected'){
   connected=true;showReverse(false);controlStatus(s);
   revision++;abort=new AbortController();read(abort,revision);setConfig();

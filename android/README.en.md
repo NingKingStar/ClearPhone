@@ -4,6 +4,12 @@
 
 This directory contains the Android project for ClearPhone 0.11.1-dev, including the native UI, pairing, screen sharing, resume logic and build scripts. It does not contain the private key that signed the original 0.10 APK, so a public build cannot update that APK in place.
 
+## Nearby connection in development
+
+While the updated PC waits on its LAN sharing page, the phone automatically discovers computers within the same Wi-Fi subnet; tap a name to request connection. Compare the confirmation identifier on both screens, approve on the PC, and then approve Android's system screen-sharing prompt on the phone. No pairing-code entry or QR scanning is required. Discovery runs only while the phone app is in the foreground and not sharing. If no PC appears, refresh, check the network and firewall permissions, or use the original QR/code fallback.
+
+The feature requires updated source on both devices. Desktop TLS/UDP loopback tests cover discovery and approval; the Android APK still needs to be built and the real Windows + Android LAN flow validated before release.
+
 ## Changes in this build
 
 - A native warm-alabaster and graphite interface with no third-party UI library.
@@ -47,6 +53,7 @@ The script changes only the application ID in a temporary manifest. It runs `aap
 - `MirrorService.java` handles TLS, outbound pairing, LAN listen and reverse connections, capture and lock recovery.
 - `TouchService.java` and `StrokePlan.java` implement user-authorized touch and gesture planning.
 - `ReversePair.java` strictly parses pairing codes and pins certificates.
+- `LanDiscovery.java` handles foreground same-subnet UDP discovery and temporary authorization after explicit approval.
 - `android/res` and `android/assets` contain the accessibility declaration and ZXing notice.
 - `android/checks` and `checks` contain selected JVM and simulated checks. They do not establish compatibility with every physical phone.
 

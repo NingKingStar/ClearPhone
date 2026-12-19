@@ -1,6 +1,7 @@
 package net.clearphone.mirror;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -47,6 +48,8 @@ import android.widget.Switch;
 import android.widget.TextView;
 
 import java.util.Locale;
+import java.util.List;
+import java.util.ArrayList;
 
 /**
  * Local-only ClearPhone control surface. The UI deliberately uses platform
@@ -112,6 +115,15 @@ public final class MainActivity extends Activity {
     private TextView ipView;
     private Button resumeCapture;
     private Button scanButton;
+    private LinearLayout nearbyList;
+    private TextView nearbyStatus;
+    private Button nearbyRefresh;
+    private boolean findingNearby;
+    private boolean wasSharing;
+    private int nearbyGeneration;
+    private LanDiscovery.Request nearbyRequest;
+    private AlertDialog nearbyDialog;
+    private final Runnable nearbyRefreshTask = () -> refreshNearby();
     private Button pasteButton;
     private Button createButton;
     private Button connectButton;
@@ -211,8 +223,23 @@ public final class MainActivity extends Activity {
         sculpture.addView(sculptureArt, new LinearLayout.LayoutParams(dp(74), dp(74)));
         add(homeView, sculpture, 13, 0);
 
-        scanButton = actionButton("扫描电脑二维码", "对准 Windows 轻投屏二维码连接",
-                BUTTON_PRIMARY, 0);
+        LinearLayout nearby = card(15, SURFACE, HAIR, 18);
+        LinearLayout nearbyHeader = new LinearLayout(this);
+        nearbyHeader.setGravity(Gravity.CENTER_VERTICAL);
+        nearbyHeader.addView(text("附近电脑", 17, INK, true), new LinearLayout.LayoutParams(0,-2,1));
+        nearbyRefresh = button("刷新", BUTTON_SECONDARY);
+        nearbyRefresh.setOnClickListener(view -> refreshNearby());
+        nearbyHeader.addView(nearbyRefresh, new LinearLayout.LayoutParams(dp(64),dp(38)));
+        add(nearby, nearbyHeader, 0, 0);
+        nearbyStatus = text("正在查找同一 Wi-Fi 下的电脑…", 12, MUTED, false);
+        add(nearby, nearbyStatus, 7, 0);
+        nearbyList = new LinearLayout(this);
+        nearbyList.setOrientation(LinearLayout.VERTICAL);
+        add(nearby, nearbyList, 4, 0);
+        add(homeView, nearby, 13, 0);
+
+        scanButton = actionButton("扫描电脑二维码", "附近连接不可用时使用",
+                BUTTON_SECONDARY, 0);
         scanButton.setOnClickListener(view -> {
             if (!MirrorService.active) startActivityForResult(new Intent(this, PairScanActivity.class), SCAN_PC);
         });
@@ -220,7 +247,8 @@ public final class MainActivity extends Activity {
         scanButton.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         scanButton.setPadding(dp(18), dp(10), dp(16), dp(10));
         scanButton.setMinHeight(dp(76));
-        scanParams.height = dp(76);
+        scanParams.height = dp(60);
+        scanButton.setMinHeight(dp(60));
 
         LinearLayout paired = new LinearLayout(this);
         paired.setOrientation(LinearLayout.HORIZONTAL);
@@ -900,6 +928,84 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void refreshNearby() {
+        ui.removeCallbacks(nearbyRefreshTask);
+        if (!refreshing || MirrorService.active || preparing || invitation != null || nearbyRequest != null
+                || pendingCode != null || findingNearby) return;
+        findingNearby = true;
+        final int generation = ++nearbyGeneration;
+        nearbyStatus.setText("正在查找附近电脑…");
+        nearbyRefresh.setEnabled(false);
+        new Thread(() -> {
+            List<LanDiscovery.Device> devices;
+            try { devices = LanDiscovery.find(getApplicationContext()); }
+            catch (Exception e) { devices = new ArrayList<>(); }
+            final List<LanDiscovery.Device> found = devices;
+            ui.post(() -> {
+                if (generation != nearbyGeneration || isDestroyed()) return;
+                findingNearby = false;
+                nearbyRefresh.setEnabled(true);
+                if (!refreshing || MirrorService.active || preparing || nearbyRequest != null || pendingCode != null) return;
+                nearbyList.removeAllViews();
+                if(found.isEmpty()) {
+                    nearbyStatus.setText(MirrorService.currentLanAddress(this) == null
+                            ? "请先连接 Wi-Fi。"
+                            : "暂无电脑。请在电脑轻投屏选择「局域网投屏」，开启附近连接。");
+                } else {
+                    nearbyStatus.setText("点击电脑名称，无需扫码或输入配对码。");
+                    for(LanDiscovery.Device device : found) {
+                        Button b = actionButton(device.name, device.address + "  ·  点击连接", BUTTON_PRIMARY, 2);
+                        b.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+                        b.setPadding(dp(14),dp(10),dp(14),dp(10));
+                        b.setMinHeight(dp(64));
+                        b.setOnClickListener(v -> connectNearby(device));
+                        add(nearbyList,b,8,0);
+                    }
+                }
+                ui.postDelayed(nearbyRefreshTask, 6500);
+            });
+        }, "clearphone-discovery").start();
+    }
+
+    private void cancelNearby() {
+        LanDiscovery.Request r = nearbyRequest; nearbyRequest=null;
+        if(r!=null)r.cancel();
+        AlertDialog dialog=nearbyDialog;nearbyDialog=null;
+        if(dialog!=null)dialog.dismiss();
+        if(refreshing&&!isDestroyed())ui.post(nearbyRefreshTask);
+    }
+
+    private void connectNearby(LanDiscovery.Device device) {
+        if(MirrorService.active||preparing||invitation!=null||nearbyRequest!=null||pendingCode!=null)return;
+        ui.removeCallbacks(nearbyRefreshTask);
+        final String id=LanDiscovery.newRequestId();
+        final LanDiscovery.Request r=new LanDiscovery.Request();nearbyRequest=r;
+        nearbyDialog=new AlertDialog.Builder(this)
+                .setTitle("连接 " + device.name)
+                .setMessage("请核对电脑上显示的确认标识是否一致，再在电脑点「允许连接」。无需输入标识。\n\n"
+                        + LanDiscovery.check(device.pin,id) + "\n\n仅连接你信任的电脑。")
+                .setNegativeButton("取消",(dialog,which)->cancelNearby())
+                .setOnCancelListener(dialog->cancelNearby()).create();
+        nearbyDialog.show();draw();
+        new Thread(() -> {
+            String code;
+            try{code=r.pair(getApplicationContext(),device,id,Build.MODEL);}
+            catch(Exception e){code=null;}
+            final String result=code;
+            ui.post(()->{
+                if(nearbyRequest!=r||isDestroyed()||!refreshing)return;
+                nearbyRequest=null;
+                AlertDialog dialog=nearbyDialog;nearbyDialog=null;if(dialog!=null)dialog.dismiss();
+                if(result==null){
+                    nearbyStatus.setText("连接未获批准或已超时。请重试，也可使用备用扫码。");
+                    ui.postDelayed(nearbyRefreshTask,3500);draw();return;
+                }
+                // The existing Android MediaProjection consent remains mandatory.
+                begin(result);draw();
+            });
+        },"clearphone-nearby-pair").start();
+    }
+
     private void revealComputerCode() {
         if (MirrorService.active || preparing || invitation != null) return;
         inlineComputer = true;
@@ -1008,10 +1114,14 @@ public final class MainActivity extends Activity {
         refreshing = true;
         ui.removeCallbacks(refresh);
         ui.post(refresh);
+        ui.post(nearbyRefreshTask);
     }
 
     @Override protected void onPause() {
         refreshing = false;
+        nearbyGeneration++;findingNearby=false;
+        ui.removeCallbacks(nearbyRefreshTask);
+        if(nearbyRequest!=null)cancelNearby();
         ui.removeCallbacks(refresh);
         super.onPause();
     }
@@ -1019,6 +1129,8 @@ public final class MainActivity extends Activity {
     private void draw() {
         if (homeStatus == null || shareStatus == null) return;
         boolean active = MirrorService.active;
+        if(wasSharing&&!active&&refreshing)ui.post(nearbyRefreshTask);
+        wasSharing=active;
         homeView.setVisibility(active ? View.GONE : View.VISIBLE);
         shareView.setVisibility(active ? View.VISIBLE : View.GONE);
 
@@ -1038,7 +1150,8 @@ public final class MainActivity extends Activity {
                 + "\n证书指纹 " + fingerprint(MirrorService.tlsFingerprint));
         updateOptionButtons();
 
-        boolean inactive = !active && !preparing && invitation == null;
+        boolean inactive = !active && !preparing && invitation == null && nearbyRequest == null && pendingCode == null;
+        nearbyRefresh.setEnabled(inactive&&!findingNearby);
         scanButton.setEnabled(inactive);
         pasteButton.setEnabled(inactive);
         createButton.setEnabled(inactive);

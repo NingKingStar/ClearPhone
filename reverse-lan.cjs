@@ -1,5 +1,8 @@
 'use strict';
-const os=require('node:os'),tls=require('node:tls'),crypto=require('node:crypto');
+const os=require('node:os'),tls=require('node:tls'),crypto=require('node:crypto'),dgram=require('node:dgram');
+const DISCOVERY_PORT=47731;
+const safeName=value=>String(value||'ClearPhone').replace(/[\p{Cc}\p{Cf}]/gu,'').trim().slice(0,64)||'ClearPhone';
+const checkId=(pin,id)=>crypto.createHash('sha256').update(pin+':'+id).digest('hex').slice(0,12).toUpperCase().match(/.{4}/g).join(' ');
 const iv=s=>{if(typeof s!=='string'||!/^\d{1,3}(\.\d{1,3}){3}$/.test(s))return null;const n=s.split('.').map(Number);return n.every((x,i)=>x<256&&String(x)===s.split('.')[i])?n.reduce((a,b)=>(a*256+b)>>>0,0):null;};
 const privateIP=s=>{const n=iv(s);return n!==null&&((n>>>24)===10||(n>>>20)===0xac1||(n>>>16)===0xc0a8);};
 function interfaces(){
@@ -47,16 +50,30 @@ function hello(s){
   s.on('readable',read);s.once('close',fail);
  });
 }
-async function startReverse(address,{onControl,onClose,note,ttl=120000}){
- const iface=interfaces().find(i=>i.address===address);
+async function startReverse(address,{onControl,onClose,note,ttl=120000,discover=false,networkInterfaces=interfaces,isPrivate=privateIP}){
+ const iface=networkInterfaces().find(i=>i.address===address);
  if(!iface)throw Error('请选择当前有效的专用 IPv4 网卡。');
  const {key,cert,pin}=identity(), token=crypto.randomBytes(20).toString('hex'), expected=Buffer.from(token,'hex');
  const mask=iv(iface.netmask), subnet=iv(address)&mask;
  let control=null,pending=null,closed=false,port,expiry,watch,connected=false;
- const localPeer=s=>privateIP(s.remoteAddress)&&(iv(s.remoteAddress)&mask)===subnet;
+ let udp=null,available=false,request=null,grant=null,controlToken=null;
+ const computer=safeName(os.hostname());
+ function stopDiscovery(){available=false;if(udp){try{udp.close();}catch{}udp=null;}}
+ function answer(allow,id){
+  if(!request||request.id!==id||closed||control||grant)return false;
+  const r=request;request=null;clearTimeout(r.timer);
+  if(r.socket.destroyed)return false;
+  if(!allow){r.socket.end('{"event":"rejected"}\n');return true;}
+  // A new token is only delivered over the pinned TLS connection after local approval.
+  grant={token:crypto.randomBytes(20).toString('hex'),peer:r.peer};
+  r.socket.end(JSON.stringify({event:'approved',token:grant.token})+'\n');
+  stopDiscovery();
+  return true;
+ }
+ const localPeer=s=>isPrivate(s.remoteAddress)&&(iv(s.remoteAddress)&mask)===subnet;
  const peers=new Set();
  function dispose(stage){
-  if(closed)return;closed=true;clearTimeout(expiry);clearInterval(watch);server.close();
+  if(closed)return;closed=true;clearTimeout(expiry);clearInterval(watch);server.close();stopDiscovery();if(request){clearTimeout(request.timer);request.socket.destroy();request=null;}grant=null;controlToken=null;
   if(pending)pending.finish(null);for(const s of peers)s.destroy();expected.fill(0);
   onClose(stage);
  }
@@ -65,16 +82,29 @@ async function startReverse(address,{onControl,onClose,note,ttl=120000}){
   if(closed||!localPeer(s)){s.destroy();return;}
   try{
    const d=await hello(s);
-   if(closed||typeof d?.token!=='string'||!/^[a-f0-9]{40}$/.test(d.token)||!crypto.timingSafeEqual(expected,Buffer.from(d.token,'hex')))return s.destroy();
+   if(closed)return s.destroy();
+   if(d?.role==='discover'){
+    if(!available||control||request||grant||typeof d.id!=='string'||!/^[a-f0-9]{32}$/.test(d.id)||typeof d.name!=='string'||d.name.length>64)return s.end('{"event":"rejected"}\n');
+    const r={id:d.id,name:safeName(d.name),peer:s.remoteAddress,check:checkId(pin,d.id),socket:s};
+    request=r;r.timer=setTimeout(()=>answer(false,r.id),30000);
+    s.once('close',()=>{if(request===r){clearTimeout(r.timer);request=null;}});
+    // Do not keep reading unsolicited traffic while waiting for local confirmation.
+    s.once('readable',()=>s.destroy());
+    return;
+   }
+   if(typeof d?.token!=='string'||!/^[a-f0-9]{40}$/.test(d.token))return s.destroy();
+   const candidate=Buffer.from(d.token,'hex');
+   const valid=grant?grant.peer===s.remoteAddress&&crypto.timingSafeEqual(Buffer.from(grant.token,'hex'),candidate):crypto.timingSafeEqual(expected,candidate);
+   if(!valid)return s.destroy();
    if(d.role==='control'&&!control){
-    control=s;clearTimeout(expiry);
+    control=s;controlToken=d.token;clearTimeout(expiry);stopDiscovery();if(request){clearTimeout(request.timer);request.socket.destroy();request=null;}
     s.once('close',()=>dispose('closed'));
     note('control','CP-REVERSE-AUTH',port);
     const confirmation=onControl(s,port);
     s.write('{"event":"accepted"}\n');s.resume();
     await confirmation;connected=true;return;
    }
-   if(d.role==='video'&&connected&&control?.remoteAddress===s.remoteAddress&&pending){
+   if(d.role==='video'&&connected&&controlToken===d.token&&control?.remoteAddress===s.remoteAddress&&pending){
     s.write('{"event":"accepted"}\n');note('video','CP-REVERSE-AUTH',port);pending.finish(s);return;
    }
    s.destroy();
@@ -88,10 +118,29 @@ async function startReverse(address,{onControl,onClose,note,ttl=120000}){
  server.removeAllListeners('error');server.on('error',()=>dispose('closed'));
  port=server.address().port; const expiresAt=Date.now()+ttl;
  expiry=setTimeout(()=>dispose('expired'),ttl);expiry.unref();
- watch=setInterval(()=>{if(!interfaces().some(x=>x.name===iface.name&&x.address===address&&x.netmask===iface.netmask)){note('control','CP-REVERSE-NIC',port);dispose('interface-changed');}},2500);watch.unref();
+ watch=setInterval(()=>{if(!networkInterfaces().some(x=>x.name===iface.name&&x.address===address&&x.netmask===iface.netmask)){note('control','CP-REVERSE-NIC',port);dispose('interface-changed');}},2500);watch.unref();
+ if(discover){
+  // Broadcast reaches a wildcard UDP listener, but only peers on the selected
+  // private subnet receive a response. The listener never returns a token.
+  udp=dgram.createSocket('udp4');let budget=0,last=0;
+  udp.on('message',(msg,peer)=>{
+   if(!available||closed||control||request||grant||!localPeer({remoteAddress:peer.address})||peer.address===address||msg.length>64)return;
+   const m=/^CP-DISCOVER-1\|([a-f0-9]{32})$/.exec(msg.toString('ascii'));if(!m)return;
+   const now=Date.now();if(now-last>=1000){last=now;budget=0;}if(++budget>20)return;
+   const response=Buffer.from(JSON.stringify({type:'CP-OFFER-1',nonce:m[1],name:computer,address,port,pin}));
+   udp?.send(response,peer.port,peer.address,()=>{});
+  });
+  await new Promise(resolve=>{
+   const u=udp;
+   u.once('error',()=>{stopDiscovery();resolve();});
+   u.bind(DISCOVERY_PORT,'0.0.0.0',()=>{if(!closed&&udp===u)available=true;resolve();});
+  });
+ }
  note('control','CP-REVERSE-WAITING',port);
  return {code:['CP03R',address,port,pin,token].join('|'),expiresAt,
   close:()=>dispose('closed'),
+  discoveryState:()=>({available,computer,approved:!!grant,request:request?{id:request.id,name:request.name,peer:request.peer,check:request.check}:null}),
+  answer,
   video(send){
    if(!connected||closed||pending)return Promise.reject(Error('画面连接尚不可用。'));
    return new Promise((resolve,reject)=>{
@@ -101,4 +150,4 @@ async function startReverse(address,{onControl,onClose,note,ttl=120000}){
    });
   }};
 }
-module.exports={interfaces,startReverse,identity};
+module.exports={interfaces,startReverse,identity,DISCOVERY_PORT,checkId};
