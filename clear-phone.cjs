@@ -154,7 +154,7 @@ async function serve(req,res){
  if(!ct(req.headers['x-clear-phone'],localKey)||(req.headers.origin&&req.headers.origin!==base)){reply(res,403,{error:'未授权。'});return;}
  if(req.method==='GET'&&req.url==='/api/scrcpy/status'){lastWindow=Date.now();reply(res,200,await scrcpy.status());return;}
  if(req.method==='GET'&&req.url==='/interfaces'){reply(res,200,{interfaces:interfaces()});return;}
- if(req.method==='GET'&&req.url==='/state'){lastWindow=Date.now();reply(res,200,{...info,connected:!!phone&&!phone.destroyed,reverse:reverseState,directSession:scrcpy.sessionState(),bossHidden,bossStatus,bossKey,bossWarning,bossAvailable:!!boss?.stdin?.writable});return;}
+ if(req.method==='GET'&&req.url==='/state'){lastWindow=Date.now();reply(res,200,{...info,connected:!!phone&&!phone.destroyed,reverse:reverseState,discovery:reverse?.discoveryState(),directSession:scrcpy.sessionState(),bossHidden,bossStatus,bossKey,bossWarning,bossAvailable:!!boss?.stdin?.writable});return;}
  if(req.method==='GET'&&req.url==='/video'){
   if((!pair&&!reverse)||!phone){reply(res,409,{error:'尚未连接。'});return;}
   const rev=revision,p=pair,s=reverse?await reverse.video(()=>emitPhone({type:'video'})):await connectTLS(p,'video',note);
@@ -175,7 +175,7 @@ async function serve(req,res){
  if(req.method!=='POST'){reply(res,404,{error:'不存在的操作。'});return;}
  const d=await data(req);
  lastWindow=Date.now();
- if(bossHidden&&['/api/scrcpy/retry','/api/scrcpy/start','/api/scrcpy/wireless/pair','/api/scrcpy/wireless/connect','/reverse','/pair','/nav'].includes(req.url)){reply(res,409,{error:'窗口已隐藏，请先按 Alt+W 恢复。'});return;}
+ if(bossHidden&&['/api/scrcpy/retry','/api/scrcpy/start','/api/scrcpy/wireless/pair','/api/scrcpy/wireless/connect','/reverse','/reverse/answer','/pair','/nav'].includes(req.url)){reply(res,409,{error:'窗口已隐藏，请先按 Alt+W 恢复。'});return;}
  if(req.url==='/api/scrcpy/wireless/pair'||req.url==='/api/scrcpy/wireless/connect'){
   if(scrcpy.isActive()){reply(res,409,{error:'请先关闭正在运行的直控窗口。'});return;}
   reply(res,200,await scrcpy.wirelessCommand(req.url.endsWith('/pair')?'pair':'connect',d));return;
@@ -208,7 +208,7 @@ async function serve(req,res){
   let r;
   try{
    r=await startReverse(d.address,{
-    note,onControl:async(s,port)=>{
+    note,discover:d.discover===true,onControl:async(s,port)=>{
      if(rev!==revision)throw Error('连接已取消。');
      try{await confirm(s,{port},rev);reverseState='connected';}catch(e){if(rev===revision)disconnect();throw e;}
     },
@@ -216,7 +216,11 @@ async function serve(req,res){
    });
   }catch(e){if(rev===revision)disconnect();throw Error(e.code?'[CP-REVERSE-BIND] 无法监听所选网卡，请确认该地址仍在使用。':e.message);}
   if(rev!==revision||res.destroyed){r.close();throw Error('连接已取消。');}
-  reverse=r;const code=r.code;delete r.code;reply(res,200,{code,expiresAt:r.expiresAt});return;
+  reverse=r;const code=r.code;delete r.code;reply(res,200,{code,expiresAt:r.expiresAt,discovery:r.discoveryState()});return;
+ }
+ if(req.url==='/reverse/answer'){
+  if(typeof d.id!=='string'||typeof d.allow!=='boolean'||!reverse?.answer(d.allow,d.id)){reply(res,409,{error:'请求已失效，请在手机重新选择电脑。'});return;}
+  reply(res,200,{ok:true});return;
  }
  if(req.url==='/pair'){reply(res,200,{...await link(d.code),connected:true});return;}
  if(req.url==='/disconnect'){disconnect();reply(res,200,{ok:true});return;}

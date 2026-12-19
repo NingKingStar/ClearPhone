@@ -18,6 +18,17 @@ Locking pauses video and input. With debugging still authorized, the PC checks t
 
 ## LAN sharing
 
+### Nearby connection in development (updated source required on both devices)
+
+1. On the PC, open 局域网投屏 (LAN sharing). With a single eligible private IPv4 adapter, waiting starts automatically. With several adapters, select the one on the phone's LAN and click 开启附近连接 (enable nearby connection).
+2. Open ClearPhone on the phone. The home screen searches for waiting computers within the same Wi-Fi subnet. Tap a computer name; no QR scan or pairing-code entry is required.
+3. Compare the confirmation identifier on both screens. Only if it matches and the device is trusted, click 允许连接 (allow connection) on the PC, then approve Android's screen-sharing prompt on the phone.
+
+Discovery uses local UDP port 47731 on the PC and a temporary TLS port on the selected private IPv4 adapter. The discovery query and offer carry no authorization token. After PC approval, the one-session token is delivered to the requesting phone over certificate-pinned TLS. No devices are remembered or automatically trusted. Waiting lasts two minutes, with up to 30 seconds for PC approval per request. If enterprise Wi-Fi, guest isolation, VPNs or firewall rules block discovery, expand 备用：二维码或电脑配对码 (backup QR or computer code). Use trusted networks only; do not disable your firewall or forward these ports to the internet. Older Android builds can still use QR/code pairing. First-time wireless ADB pairing retains Android's separate authorization requirement.
+
+The published downloads below are older builds and do not yet include nearby connection.
+
+
 To use LAN sharing without enabling debugging, install the [0.11.1-dev preview APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.11.1-dev/ClearPhone-Android-0.11.1-dev-preview.apk) on Android 10 or later. The preview uses a separate application ID, `net.clearphone.mirror.next`, and a new local test signature. It can be installed alongside 0.10 but cannot update it in place. Connect both devices to a trusted LAN that allows peer traffic. Select 局域网投屏 on the PC. Scan or paste the complete pairing code, then approve sharing on the phone. Keep pairing codes and QR codes private. Viewing needs no accessibility service. Touch control requires enabling the accessibility service and the in-app control switch. Press Esc or move to the lower right of the picture for settings.
 
 Video resumes automatically after unlock while the control connection and sharing permission remain valid. If [Android stops screen sharing on lock](https://developer.android.com/media/grow/media-projection), approve sharing again on the phone. A live control connection does not require a new pairing code.
@@ -41,10 +52,10 @@ Each release includes `SHA256SUMS.txt`. Run `Get-FileHash .\ClearPhone-Windows-x
 
 The Android 0.11.1 project is in [`android`](android/README.en.md). It includes the native Java UI, scanner, sharing service, recovery logic, side-by-side build script and bilingual documentation. The preview is signed with a new key. Updating an original 0.10 APK in place still requires the publisher’s original private key and application ID. Android decides whether to retain the media-projection grant across lock. If it does, video resumes automatically after unlock. If the system revokes the grant, Android requires sharing confirmation again. The app retains the original pairing, so no new pairing code is needed.
 
-Use Node.js 24. The first command tests locking, network loss, identity changes and cancellation using simulated devices. Physical device compatibility remains unverified. The second starts a local development server. Open the printed loopback URL in a browser to preview the UI.
+Use Node.js 24. The first command tests locking, network loss, identity changes and cancellation using simulated devices, plus nearby discovery, approval/denial, token isolation and legacy pairing over loopback. Physical device compatibility remains unverified. The second starts a local development server. Open the printed loopback URL in a browser to preview the UI.
 
 ```powershell
-node --test checks/resume.test.cjs
+node --test checks/resume.test.cjs checks/nearby.test.cjs
 node clear-phone.cjs --no-browser
 ```
 
