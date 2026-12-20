@@ -39,7 +39,7 @@ if ($PackageId -notmatch '^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$') {
     throw 'PackageId must be a valid reverse-domain Android application ID.'
 }
 if (-not $Output) {
-    $Output = Join-Path $root 'out\ClearPhone-Android-0.11.1-dev.apk'
+    $Output = Join-Path $root 'out\ClearPhone-Android-0.12.1-preview.apk'
 }
 $Output = [IO.Path]::GetFullPath($Output)
 $OutputDirectory = Split-Path -Parent $Output

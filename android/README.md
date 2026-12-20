@@ -1,8 +1,8 @@
-# 轻投屏 Android 0.11.1 预览源码
+# 轻投屏 Android 0.12.1 预览源码
 
 [English](README.en.md)
 
-这是轻投屏 0.11.1-dev 的 Android 工程。界面、配对、屏幕共享、恢复逻辑和构建脚本都在本目录。此工程不包含原 0.10 APK 的签名私钥，因此公开构建不能覆盖安装原包。
+这是轻投屏 0.12.1-preview 的 Android 工程。界面、配对、屏幕共享、恢复逻辑和构建脚本都在本目录。此工程不包含原 0.10 APK 的签名私钥，因此公开构建不能覆盖安装原包。
 
 ## 开发中的附近连接
 
@@ -24,7 +24,7 @@
 
 正常开发可打开本目录的 Gradle 工程并使用 Android Studio 的调试签名。
 
-- `build.gradle` 默认生成包名 `net.clearphone.mirror.preview`、版本 `0.11.1-dev`、`versionCode 12`。
+- `build.gradle` 默认生成包名 `net.clearphone.mirror.preview`、版本 `0.12.1-preview`、`versionCode 13`。
 - 可加入 `-PclearPhoneApplicationId=net.clearphone.mirror.next` 生成可并排安装的独立包。
 - 要在原设备上覆盖原 0.10 APK，发布者必须使用原签名私钥并保持原包名 `net.clearphone.mirror.preview`。公开源码和调试签名不能满足覆盖安装要求。
 
@@ -39,12 +39,12 @@
   -Keystore "$HOME\.android\debug.keystore" `
   -KeyAlias androiddebugkey -StorePass android `
   -PackageId net.clearphone.mirror.next `
-  -Output .\out\ClearPhone-Android-0.11.1-dev-preview.apk
+  -Output .\out\ClearPhone-Android-0.12.1-preview.apk
 ```
 
 脚本只给修改后的暂存清单更换包名。它执行 `aapt2` 编译与链接、ECJ 编译、D8、ZIP 对齐、APK v3 签名与签名校验，并在结束时删除构建临时目录。请使用自己有权使用的签名材料，不要把私钥提交到仓库。
 
-`build-android.sh` 提供 Linux 构建流程。它面向原工具布局，输出当前 0.11.1 工程，默认生成临时自签名。如需分发升级包，应向它提供发布签名材料。
+`build-android.sh` 提供 Linux 构建流程。它面向原工具布局，输出当前 0.12.1 工程，默认生成临时自签名。如需分发升级包，应向它提供发布签名材料。
 
 ## 目录
 

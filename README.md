@@ -1,8 +1,10 @@
 # ClearPhone 轻投屏
 
-[下载 Windows x64 便携包](https://github.com/NingKingStar/ClearPhone/releases/download/v0.10.2/ClearPhone-Windows-x64-0.10.2.zip) · [下载 Android 0.11.1 预览 APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.11.1-dev/ClearPhone-Android-0.11.1-dev-preview.apk) · [English](README.en.md) · [全部版本](https://github.com/NingKingStar/ClearPhone/releases)
+[下载 Windows x64 便携包](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Windows-x64-0.12.1-preview.zip) · [下载 Android 0.12.1 预览 APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Android-0.12.1-preview.apk) · [English](README.en.md) · [全部版本](https://github.com/NingKingStar/ClearPhone/releases)
 
 在 Windows 上查看和操作自己的 Android 手机。启动后，居中的连接窗口会直接显示在前台。连接页保持固定大小，在窗口内滚动，切换连接方式或展开选项不会移动窗口。最近任务、桌面和返回键跟随画面下边缘。要在解锁后继续操作，推荐使用**手机直控**。此模式无需安装手机应用。
+
+**我的设备**　首次直控时可勾选「记住此设备」和「启动时自动连接」。每次启动只自动连接最后指定的设备，核对已授权的 ADB 身份后恢复连接方式、画质、帧率、声音和窗口位置。主动断开后本次不再自动连接。忘记设备会删除本地偏好，不会撤销 Android 调试授权。局域网支持智能画质，触控使用本机 WebSocket 通道，失败时回退 HTTP。
 
 ## 快速开始
 
@@ -14,11 +16,13 @@
 | 手机直控 → 同网无线 | 两端接入同一可信网络。手机开启无线调试，选择用配对码配对。在电脑展开「首次配对或手动连接」，输入手机弹窗里的配对地址和六位码。如果设备未出现，用无线调试主页的连接地址手动连接。配对端口和连接端口可能不同。 |
 | 手机直控 → USB 备用 | 打开 USB 调试，接入数据线，在已解锁的手机上核对并同意本机调试授权。 |
 
+**声音播放**默认选手机。直控时，在开始前选择手机或电脑，解锁恢复时沿用原选择。局域网投屏连接后，在手机共享页打开「允许本次共享媒体声音」并同意系统录音权限，在电脑的连接与设置中选择「电脑（同步播放）」。此功能只采集允许共享的媒体和游戏播放声音，不使用麦克风。手机可能继续出声。切回手机可停止转发。旧版手机端仅支持手机播放。
+
 锁屏会暂停画面和输入。保持调试授权，解锁后电脑会核对原设备，并用原画质和帧率恢复。设备离线时会等待。主动结束、撤销授权或设备身份不符时不会自动重连。手动隐藏窗口后，用首页显示的快捷键恢复。直控时右键点击底栏可以打开设置。
 
 ## 局域网投屏
 
-### 开发中的附近连接（需要新版双端源码）
+### 附近连接（请同时更新双端）
 
 1. 电脑打开「局域网投屏」。只有一块可用的专用 IPv4 网卡时自动开启等待；多块网卡时选择与手机同网的网卡，再点「开启附近连接」。
 2. 手机打开轻投屏，首页会自动搜索同一 Wi-Fi 子网内处于等待状态的电脑。点击电脑名称，不用扫描二维码或输入配对码。
@@ -26,10 +30,12 @@
 
 发现使用本地 UDP 47731（电脑接收）及选定私有 IPv4 网卡上的临时 TLS 端口。广播查询与响应不包含授权令牌；仅在电脑批准后，通过固定证书的 TLS 通道向发起请求的手机发送一次性会话令牌。不会记住或自动授权陌生设备。等待窗口为两分钟，单次请求最多等待电脑批准 30 秒。企业 Wi-Fi、访客隔离、VPN 或防火墙阻止广播时，可展开「备用：二维码或电脑配对码」。请仅使用可信网络，不要为此关闭防火墙，也不要转发该端口到公网。旧版本 Android 仍可走二维码/配对码路径。无线 ADB 首次配对仍必须遵守 Android 原有授权流程。
 
-以下链接为已经发布的旧版下载，尚不含附近连接功能。
+首次批准附近连接时可勾选「记住手机」。电脑保存公钥指纹，手机用 Android Keystore 对每次新连接的标识签名。仅在电脑开启附近等待时自动允许已记住的手机。在「我的设备」可忘记手机。系统共享授权仍由 Android 管理。
 
 
-如果不想开启调试，可在 Android 10 及以上安装 [0.11.1-dev 预览 APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.11.1-dev/ClearPhone-Android-0.11.1-dev-preview.apk)。预览包使用独立包名 `net.clearphone.mirror.next` 和新的本地测试签名，可与原 0.10 并排安装，不能直接覆盖旧版。两端接入同一可互访的可信局域网，在电脑选择「局域网投屏」。用手机应用扫码或粘贴完整配对码，然后在手机确认共享。不要公开配对码或二维码。仅观看无需无障碍服务，触控还需主动开启无障碍服务和应用内的控制开关。按 Esc 或移到画面右下角可打开设置。
+如果不想开启调试，可在 Android 10 及以上安装 [0.12.1 预览 APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Android-0.12.1-preview.apk)。预览包使用独立包名 `net.clearphone.mirror.link121` 和新的本地测试签名，可与原 0.10 并排安装，不能直接覆盖旧版。两端接入同一可互访的可信局域网，在电脑选择「局域网投屏」。用手机应用扫码或粘贴完整配对码，然后在手机确认共享。不要公开配对码或二维码。仅观看无需无障碍服务，触控还需主动开启无障碍服务和应用内的控制开关。按 Esc 或移到画面右下角可打开设置。
+
+双端更新后，附近连接、扫码或输入电脑配对码的会话，在双方已检测到锁屏或等待共享授权时，若控制连接断开，会尝试在 90 秒内重连。手机须保留原应用进程、会话和局域网地址，电脑须保持运行和原网卡。主动断开、超时或地址改变后需重新配对。粘贴手机 CP02 码的连接只延长锁屏心跳等待，控制通道断开后仍需重新配对。
 
 控制连接和共享授权都有效时，解锁后会自动恢复画面。如果 [Android 在锁屏时停止共享](https://developer.android.com/media/grow/media-projection)，需在手机上重新确认。原控制连接有效时无需重新输码。
 
@@ -37,6 +43,7 @@
 
 | 版本 | 内容 |
 | --- | --- |
+| [v0.12.1-preview](https://github.com/NingKingStar/ClearPhone/releases/tag/v0.12.1-preview) | 可信设备、自动恢复、WebSocket 触控、智能画质和声音选择。 |
 | [v0.11.1-dev](https://github.com/NingKingStar/ClearPhone/releases/tag/v0.11.1-dev) | 按照 Android 设计定稿重做原生界面，包括雕塑首页、主扫描入口、双列配对入口、底部扫码切换器、暖白粘贴页和共享仪表盘。 |
 | [v0.11-dev](https://github.com/NingKingStar/ClearPhone/releases/tag/v0.11-dev) | Android 原生界面重做、真实扫码与手电筒、配对校验、会话信息、锁屏自动恢复路径和独立签名预览 APK。附完整 Android 工程。 |
 | [v0.10.2](https://github.com/NingKingStar/ClearPhone/releases/tag/v0.10.2) | 修复启动后未显示和窗口偏左上，连接页采用固定窗口与内部滚动，切换模式不再改变窗口位置或大小。沿用未修改的 Android 0.10-dev。 |
@@ -50,12 +57,13 @@
 
 `clear-phone.cjs` 启动本地服务，`index.html` 包含连接页和局域网投屏界面。`scrcpy.cjs` 和 `wireless-adb.cjs` 管理设备与直控会话，`phone-tls.cjs` 和 `reverse-lan.cjs` 负责两种局域网连接方向。`PhoneWindow.cs` 负责启动时显示与居中连接窗口、保存连接页位置、为投屏调整窗口，以及定位直控底栏。连接页的页眉和页脚固定，只有主要内容滚动，页面不会根据选项内容请求修改窗口大小。
 
-Android 0.11.1 工程位于 [`android`](android/README.md)。它包含原生 Java 界面、扫码页、共享服务、恢复逻辑、独立包名构建脚本和双语文档。可并排安装的预览包重新签名。要覆盖更新原 0.10 APK，发布者仍须使用原签名私钥和原包名。锁屏后是否保留媒体投影授权由 Android 决定。保留时解锁会自动恢复。系统撤销授权时，安卓强制重新确认共享，应用保留原配对，无需重新输码。
+Android 0.12.1 工程位于 [`android`](android/README.md)。它包含原生 Java 界面、扫码页、共享服务、恢复逻辑、独立包名构建脚本和双语文档。可并排安装的预览包重新签名。要覆盖更新原 0.10 APK，发布者仍须使用原签名私钥和原包名。锁屏后是否保留媒体投影授权由 Android 决定。保留时解锁会自动恢复。系统撤销授权时，安卓强制重新确认共享，应用保留原配对，无需重新输码。
 
-使用 Node.js 24 运行以下命令。第一条运行模拟设备测试，覆盖锁屏、网络中断、设备变化、取消恢复，以及回环网络上的附近发现、批准/拒绝、令牌隔离和旧码兼容。测试不代表真机兼容性。第二条启动本地调试服务，在浏览器打开终端打印的回环地址即可预览界面。
+使用 Node.js 24 安装依赖，运行模拟设备和回环测试，再启动本地预览服务。真机兼容性仍需验证。
 
 ```powershell
-node --test checks/resume.test.cjs checks/nearby.test.cjs
+npm ci --ignore-scripts
+node --test checks/*.test.cjs
 node clear-phone.cjs --no-browser
 ```
 
@@ -71,7 +79,7 @@ node clear-phone.cjs --no-browser
 
 ## 项目目录
 
-- `android/` 存放 Android 0.11.1 源码、测试和构建脚本。
+- `android/` 存放 Android 0.12.1 源码、测试和构建脚本。
 - `checks/` 存放桌面端自动测试。
 - `docs/history/` 存放早期设计记录。
 - `dist/` 存放当前本地构建的发行附件，不纳入 Git。

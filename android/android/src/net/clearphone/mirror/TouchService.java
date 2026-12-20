@@ -18,9 +18,11 @@ public final class TouchService extends AccessibilityService {
     private long lastUpdate,startedAt;
     private int dragEpoch;
     private boolean tapping;
+    // Track the next pointer while Android finishes the preceding tap or lift.
+    private Stroke waitingPointer;
     private final java.util.ArrayDeque<Stroke> strokes=new java.util.ArrayDeque<>();
     private static final class Stroke{
-        final float[] xy;final int timeMs,epoch;final long time=SystemClock.uptimeMillis();
+        boolean lifted;final float[] xy;final int timeMs,epoch;final long time=SystemClock.uptimeMillis();
         Stroke(float[] xy,int timeMs,int epoch){this.xy=xy;this.timeMs=timeMs;this.epoch=epoch;}
     }
     static void swipe(double[] xy,int width,int height,int duration,int epoch){
@@ -35,13 +37,11 @@ public final class TouchService extends AccessibilityService {
     static void liveStart(float fromX,float fromY,float x,float y,int epoch,boolean drag){
         TouchService s=now;if(s==null)return;
         s.main.post(()->{
-            if(now!=s||!MirrorService.acceptingTouch(epoch)||s.tapping||s.pending||s.down||s.chain!=null)return;
+            if(now!=s||!MirrorService.acceptingTouch(epoch)||s.waitingPointer!=null||(s.down&&!s.closeAtEnd))return;
             if(drag&&!StrokePlan.liveDelta(fromX,fromY,x,y,ViewConfiguration.get(s).getScaledTouchSlop()))return;
-            s.dragEpoch=epoch;s.leased=true;s.down=true;s.closeAtEnd=false;
-            s.cx=fromX;s.cy=fromY;s.tx=x;s.ty=y;
-            s.lastUpdate=s.startedAt=SystemClock.uptimeMillis();
-            // The first drag segment itself moves past slop; no preflight stationary down.
-            s.drive();
+            if(s.strokes.size()>=6)return;
+            s.waitingPointer=new Stroke(new float[]{fromX,fromY,x,y},0,epoch);
+            s.queueStroke(s.waitingPointer);
         });
     }
     public static boolean available(){return now!=null;}
@@ -49,8 +49,16 @@ public final class TouchService extends AccessibilityService {
         TouchService s=now;
         if(s!=null)s.main.post(()->{if(now!=s||!MirrorService.acceptingTouch(epoch))return;
             if("tap".equals(type)||"hold".equals(type)){
-                int duration="tap".equals(type)?45:StrokePlan.hold(ViewConfiguration.getLongPressTimeout());
+                int duration="tap".equals(type)?22:StrokePlan.hold(ViewConfiguration.getLongPressTimeout());
                 if(duration>0)s.queueStroke(new Stroke(new float[]{x,y},duration,epoch));return;
+            }
+            Stroke waiting=s.waitingPointer;
+            if(waiting!=null&&waiting.epoch==epoch){
+                if("move".equals(type)||"up".equals(type)){
+                    waiting.xy[2]=x;waiting.xy[3]=y;
+                    if("up".equals(type)){waiting.lifted=true;s.waitingPointer=null;}
+                }
+                return;
             }
             if("down".equals(type)&&!s.down&&!s.pending&&s.chain==null){s.dragEpoch=epoch;s.leased=lease;}
             if(s.dragEpoch==epoch){
@@ -66,9 +74,16 @@ public final class TouchService extends AccessibilityService {
         Stroke stroke=null;
         while(!strokes.isEmpty()){
             Stroke next=strokes.remove();
+            if(next==waitingPointer)waitingPointer=null;
             if(SystemClock.uptimeMillis()-next.time<=250&&MirrorService.acceptingTouch(next.epoch)){stroke=next;break;}
         }
         if(stroke==null)return;
+        if(stroke.timeMs==0){
+            dragEpoch=stroke.epoch;leased=true;down=true;closeAtEnd=stroke.lifted;
+            cx=stroke.xy[0];cy=stroke.xy[1];tx=stroke.xy[2];ty=stroke.xy[3];
+            lastUpdate=startedAt=SystemClock.uptimeMillis();
+            drive();return;
+        }
         Path path=new Path();path.moveTo(stroke.xy[0],stroke.xy[1]);
         for(int i=2;i<stroke.xy.length;i+=2)path.lineTo(stroke.xy[i],stroke.xy[i+1]);
         GestureDescription d=new GestureDescription.Builder()
@@ -80,7 +95,7 @@ public final class TouchService extends AccessibilityService {
             @Override public void onCancelled(GestureDescription g){tapping=false;playStroke();}
         };
         try{if(!dispatchGesture(d,callback,main)){tapping=false;playStroke();}}
-        catch(RuntimeException e){tapping=false;strokes.clear();}
+        catch(RuntimeException e){tapping=false;waitingPointer=null;strokes.clear();}
     }
     static void navigate(String action,int epoch){
         TouchService s=now;
@@ -105,11 +120,11 @@ public final class TouchService extends AccessibilityService {
     @Override protected void onServiceConnected(){super.onServiceConnected();now=this;}
     @Override public void onAccessibilityEvent(AccessibilityEvent e){}
     @Override public void onInterrupt(){input("cancel",0,0);}
-    @Override public void onDestroy(){if(now==this)now=null;super.onDestroy();}
+    @Override public void onDestroy(){if(now==this)now=null;main.removeCallbacks(checkLease);super.onDestroy();}
     private void input(String type,int x,int y){
         lastUpdate=SystemClock.uptimeMillis();
         if("cancel".equals(type)){
-            strokes.clear();
+            waitingPointer=null;strokes.clear();
             if(down||chain!=null){tx=cx;ty=cy;closeAtEnd=true;drive();}
             return;
         }
@@ -123,17 +138,25 @@ public final class TouchService extends AccessibilityService {
             drive();
         }
     }
+    private final Runnable checkLease=this::drive;
     private void drive(){
         if(pending||(!down&&chain==null))return;
         long time=SystemClock.uptimeMillis();
         if(!MirrorService.acceptingTouch(dragEpoch)||time-startedAt>15000||(leased&&time-lastUpdate>550)){tx=cx;ty=cy;closeAtEnd=true;}
         boolean continuing=!closeAtEnd;
+        // A continued stroke stays pressed between segments. Wake on movement
+        // or lease expiry instead of submitting identical stationary segments.
+        main.removeCallbacks(checkLease);
+        if(continuing&&chain!=null&&tx==cx&&ty==cy){
+            main.postDelayed(checkLease,Math.min(15001-(time-startedAt),leased?551-(time-lastUpdate):15001));
+            return;
+        }
         Path path=new Path();path.moveTo(cx,cy);
         path.lineTo(tx,ty);
         try{
             GestureDescription.StrokeDescription next=chain==null?
-                    new GestureDescription.StrokeDescription(path,0,16,continuing):
-                    chain.continueStroke(path,0,16,continuing);
+                    new GestureDescription.StrokeDescription(path,0,8,continuing):
+                    chain.continueStroke(path,0,8,continuing);
             pending=true;cx=tx;cy=ty;
             GestureDescription d=new GestureDescription.Builder().addStroke(next).build();
             boolean ok=dispatchGesture(d,new GestureResultCallback(){
@@ -144,8 +167,8 @@ public final class TouchService extends AccessibilityService {
                 }
                 @Override public void onCancelled(GestureDescription g){reset();playStroke();}
             }, main);
-            if(!ok)reset();
-        }catch(RuntimeException e){reset();}
+            if(!ok){reset();playStroke();}
+        }catch(RuntimeException e){reset();playStroke();}
     }
     private void reset(){pending=false;chain=null;down=false;closeAtEnd=false;}
 }

@@ -127,6 +127,27 @@ final class LanDiscovery {
         return new ArrayList<>(found.values());
     }
 
+    // Sign this offer only. The private key never leaves Android Keystore.
+    private static synchronized void identify(JSONObject hello,String pin,String id){
+        try{
+            String alias="ClearPhone.nearby.identity.v1";
+            java.security.KeyStore store=java.security.KeyStore.getInstance("AndroidKeyStore");
+            store.load(null);
+            if(!store.containsAlias(alias)){
+                java.security.KeyPairGenerator gen=java.security.KeyPairGenerator.getInstance("EC","AndroidKeyStore");
+                gen.initialize(new android.security.keystore.KeyGenParameterSpec.Builder(alias,
+                    android.security.keystore.KeyProperties.PURPOSE_SIGN)
+                    .setAlgorithmParameterSpec(new java.security.spec.ECGenParameterSpec("secp256r1"))
+                    .setDigests(android.security.keystore.KeyProperties.DIGEST_SHA256).build());
+                gen.generateKeyPair();
+            }
+            java.security.Signature sign=java.security.Signature.getInstance("SHA256withECDSA");
+            sign.initSign((java.security.PrivateKey)store.getKey(alias,null));
+            sign.update(("ClearPhone-nearby-v1|"+pin+"|"+id).getBytes(StandardCharsets.US_ASCII));
+            hello.put("identity",android.util.Base64.encodeToString(store.getCertificate(alias).getPublicKey().getEncoded(),2));
+            hello.put("signature",android.util.Base64.encodeToString(sign.sign(),2));
+        }catch(Exception unavailable){/* Manual approval remains available. */}
+    }
     static final class Request {
         private volatile Socket socket;
         private volatile boolean cancelled;
@@ -144,6 +165,7 @@ final class LanDiscovery {
                     String safe=name==null?"Android":name.replaceAll("[\\p{Cc}\\p{Cf}]","").trim();
                     if(safe.isEmpty())safe="Android";if(safe.length()>64)safe=safe.substring(0,64);
                     JSONObject hello=new JSONObject().put("role","discover").put("id",id).put("name",safe);
+                    identify(hello,d.pin,id);
                     secure.getOutputStream().write((hello.toString()+"\n").getBytes(StandardCharsets.UTF_8));
                     secure.getOutputStream().flush();
                     InputStream in=secure.getInputStream();

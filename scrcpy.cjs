@@ -47,6 +47,8 @@ function createScrcpy(root,opt={}){
  let adbInfo=null,adbInfoTask=null,closing=false,active=null,standby=null,recoveryTimer=null,recovering=false,starting=false,hidden=false,generation=0,notice='',error='',cached=[],cacheAt=0,listTask=null;
  const stateTarget=opt.target||(()=>{}),firstFrame=opt.firstFrame||(()=>{}),desktopSettings=opt.settings||(()=>{}),viewEnded=opt.viewEnded||(()=>{}),baseInterfaces=opt.interfaces||os.networkInterfaces;
  const resumeEvery=opt.resumeEvery||850,fastBudget=opt.resumeBudget||120000,slowProbe=opt.slowProbe||3500,now=opt.now||Date.now;
+ const book=require('./devices.cjs').deviceBook(opt.profileFile);
+ let autoBlocked=false,looking=false;
  const identitySalt=randomBytes(32),fingerprint=s=>s?createHmac('sha256',identitySalt).update(s).digest('base64url'):'';
  const privateDaemon=opt.privateDaemon??(process.platform==='win32'&&!opt.run);
  const safeEnv=()=>{
@@ -101,18 +103,21 @@ function createScrcpy(root,opt={}){
   let devices=[];try{devices=await list();}catch(e){return {available,ready:false,devices,running:!!(active||standby),paused:!!standby&&!active,pauseReason:standby?.reason||'',notice,error:e.message};}
   let help=!available?'此便携包没有可用的官方 scrcpy Windows 组件。':devices.some(x=>x.state==='unauthorized')?'请在手机上确认允许此电脑 USB 调试，再刷新。':'先在手机打开 Android 无线调试并完成配对。USB 调试只作备用。';
   if(devices.some(x=>x.state==='device'))help='已检测到调试授权的设备。只有按「打开控制窗口」后才会开始。';
-  return {available,ready:devices.some(x=>x.state==='device'),devices,running:!!(active||standby),paused:!!standby&&!active,pauseReason:standby?.reason||'',canRetry:!!standby&&!active&&standby.manualOnly===true,frameReady:!!active?.texture,notice:notice||help,error,actualFps:active?.actualFps??null};
+  return {available,profiles:book.list(),autoBlocked,ready:devices.some(x=>x.state==='device'),devices,running:!!(active||standby),paused:!!standby&&!active,pauseReason:standby?.reason||'',canRetry:!!standby&&!active&&standby.manualOnly===true,frameReady:!!active?.texture,notice:notice||help,error,actualFps:active?.actualFps??null};
  }
  async function phoneState(serial){try{return keyguardOpen(await adbRun(['-s',serial,'shell','dumpsys','window','policy'],1500))?'unlocked':'locked';}catch{return 'unavailable';}}
  async function deviceIdentity(serial){
   async function prop(name){try{const x=String(await adbRun(['-s',serial,'shell','getprop',name],1250)).trim();return /^[a-zA-Z0-9_.-]{3,100}$/.test(x)?x:'';}catch{return '';}}
-  const [hardware,guidRaw]=await Promise.all([prop('ro.serialno'),prop('persist.adb.wifi.guid')]);
+  const [serialProp,guidRaw]=await Promise.all([prop('ro.serialno'),prop('persist.adb.wifi.guid')]);
+  const hardware=/^(unknown|null|none|0+)$/i.test(serialProp)?'':serialProp;
   const guid=/^[a-zA-Z0-9-]{6,100}$/.test(guidRaw)?guidRaw:'';
   let androidId='';if(!hardware&&!guid){try{const v=String(await adbRun(['-s',serial,'shell','settings','get','secure','android_id'],1200)).trim();if(/^[0-9a-f]{16}$/i.test(v))androidId=v.toLowerCase();}catch{}}
   const prefix=hardware&&/^[a-zA-Z0-9-]{3,100}$/.test(hardware)?'adb-'+hardware:'';
-  return {hardware:fingerprint(hardware),guidHash:fingerprint(guid),opaque:fingerprint(androidId),guid,prefix};
+  return {profile:mode=>book.identify(mode,hardware,guid,androidId),hardware:fingerprint(hardware),guidHash:fingerprint(guid),opaque:fingerprint(androidId),guid,prefix};
  }
  function sameTarget(plan,device,id){
+  if(plan.serial!==device.serial&&!mdnsName(device.serial)&&
+     (!plan.identity.guidHash||plan.identity.guidHash!==id.guidHash))return false;
   let matched=false;
   for(const key of ['guidHash','hardware','opaque'])if(plan.identity[key]&&id[key]){
    if(plan.identity[key]!==id[key])return false;
@@ -131,7 +136,13 @@ function createScrcpy(root,opt={}){
    const name=mdnsName(x.serial);
    return !!name&&(!!guid&&(name===guid||name==='adb-'+guid)||!!prefix&&(name===prefix||name.startsWith(prefix+'-')));
   });
-  return candidates.length===1?candidates[0]:null;
+  if(candidates.length)return candidates.length===1?candidates[0]:null;
+  // Android can rotate the TLS port across sleep. Only examine an existing
+  // authorized transport on the same host. retryWaiting verifies identity.
+  const host=/^(\d+\.\d+\.\d+\.\d+):\d+$/.exec(plan.serial)?.[1];
+  if(!host||!plan.identity.guidHash)return null;
+  const rotated=all.filter(x=>x.state==='device'&&x.serial.startsWith(host+':')&&/^\d+$/.test(x.serial.slice(host.length+1)));
+  return rotated.length===1?rotated[0]:null;
  }
 
  function clearStandby(){standby=null;clearInterval(recoveryTimer);recoveryTimer=null;}
@@ -151,7 +162,15 @@ function createScrcpy(root,opt={}){
    // already-authorized transports exist. Don't dial arbitrary / stale IPs.
    plan.nextProbe=now()+(plan.reason==='offline'&&now()>plan.fastUntil?slowProbe:resumeEvery);
    const all=await list(true).catch(()=>[]);if(standby!==plan)return {ok:false};
-   const device=selectPreviouslyAuthorized(plan,all);
+   let device=selectPreviouslyAuthorized(plan,all);
+   if(!device&&plan.options.everWireless&&plan.identity.guidHash){
+    const matches=[];
+    for(const d of all.filter(d=>d.state==='device'&&d.mode.startsWith('无线'))){
+     if((await deviceIdentity(d.serial)).guidHash===plan.identity.guidHash)matches.push(d);
+    }
+    if(standby!==plan)return {ok:false};
+    if(matches.length===1)device=matches[0];
+   }
    if(device?.state==='unauthorized'){clearStandby();notice='手机已撤销调试授权，请主动重新授权。';return {ok:false};}
    if(!device||device.state!=='device'){plan.attempts=0;plan.reason='offline';notice='会话已保留，等待原设备重新上线。';return {ok:false};}
    const state=await phoneState(device.serial);
@@ -191,15 +210,50 @@ function createScrcpy(root,opt={}){
  function armDock(s){
   if(s.dock||s.stopping||!s.texture||!Number.isInteger(s.child.pid))return;
   try{
-   const h=spawnProcess(path.join(root,'PhoneWindow.exe'),[String(s.child.pid),s.title],{windowsHide:true,cwd:root,stdio:['pipe','pipe','ignore']});s.dock=h;
+   const rect=book.find(s.profileId)?.bounds;
+   const bounds=Array.isArray(rect)&&rect.length===4&&rect.every(n=>Number.isInteger(n)&&Math.abs(n)<65536)?rect.map(String):[];
+   const h=spawnProcess(path.join(root,'PhoneWindow.exe'),[String(s.child.pid),s.title,...bounds],{windowsHide:true,cwd:root,stdio:['pipe','pipe','ignore']});s.dock=h;
    if(h.stdin)h.stdin.on('error',()=>{});
-   h.on('error',()=>{if(active===s&&!s.stopping)error='未能打开底栏，请检查 PhoneWindow.exe。';});textLines(h.stdout,l=>{const a=l.trim();if(a==='settings'){if(active===s&&!s.stopping&&!hidden)desktopSettings();}else void nav(s,a);});
+   h.on('error',()=>{if(active===s&&!s.stopping)error='未能打开底栏，请检查 PhoneWindow.exe。';});textLines(h.stdout,l=>{const a=l.trim();
+    if(a.startsWith('bounds ')&&active===s&&!s.stopping){
+     const values=a.split(' ').slice(1).map(Number);
+     if(values.length===4&&values.every(Number.isInteger))try{book.bounds(s.profileId,values);}catch{error='无法保存窗口位置。';}
+     return;
+    }
+    if(a==='settings'){if(active===s&&!s.stopping&&!hidden)desktopSettings();}else void nav(s,a);});
   }catch{}
+ }
+ async function connectSaved(id){
+  if(looking||closing||hidden||active||starting||standby||(!id&&autoBlocked))return {ok:false};
+  const record=id?book.find(id):book.list().find(r=>r.auto===true);
+  if(!record)return {ok:false};
+  looking=true;
+  const version=generation;
+  try{
+   const matches=[];
+   for(const d of await list(true)){
+    if(d.state!=='device'||(record.mode==='usb'?d.mode!=='USB':!d.mode.startsWith('无线')))continue;
+    if((await deviceIdentity(d.serial)).profile(record.mode)===record.id)matches.push(d);
+   }
+   if(version!==generation||book.find(record.id)!==record||matches.length!==1)return {ok:false};
+   const serial=matches[0].serial;
+   if(await phoneState(serial)!=='unlocked'||version!==generation||book.find(record.id)!==record)return {ok:false};
+   return await start({...record,serial,remember:true,expected:record.id});
+  }finally{looking=false;}
+ }
+ function preference(id,auto){
+  const record=book.find(id);
+  if(!record||typeof auto!=='boolean')throw Error('无效设备。');
+  book.remember({...record,auto});return {ok:true};
+ }
+ function forget(id){
+  if(active||standby||starting)throw Error('请先结束当前直控。');
+  book.forget(id);return {ok:true};
  }
  async function start(d,resuming=null){
   if(!available)throw Error('未找到官方 scrcpy 组件。请完整解压 Windows 便携包。');
   if(closing||starting||active||hidden||standby&&resuming!==standby)throw Error('已有控制窗口、正在连接，或轻投屏处于隐藏状态。');
-  if(!d||![30,60,120].includes(d.fps)||!Object.hasOwn(RES,d.res)||d.serial!==undefined&&!serialOk(d.serial))throw Error('无效的设备、画质或帧率。');
+  if(!d||(d.audio!==undefined&&!['phone','pc'].includes(d.audio))||![30,60,120].includes(d.fps)||!Object.hasOwn(RES,d.res)||d.serial!==undefined&&!serialOk(d.serial))throw Error('无效的设备、画质或帧率。');
   let selection;starting=true;const epoch=++generation;error='';notice='正在检查设备授权。';
   try{
    const mode=d.mode;
@@ -212,14 +266,17 @@ function createScrcpy(root,opt={}){
    if(!/^\d+$/.test(sdk)||Number(sdk)<31)throw Error('为保留 Android 私密画面保护，直接控制要求 Android 12 或更新；仍可用原局域网投屏。');
    if(await phoneState(serial)!=='unlocked')throw Error('请先在手机上解锁并点亮屏幕。若已解锁，可能是系统不开放锁屏状态检查，请继续使用原局域网模式。');
    const identity=await deviceIdentity(serial);
+   const profileId=identity.profile(mode);
+   if(d.expected&&(!profileId||profileId!==d.expected))throw Error('设备身份已变化。');
+   if(d.remember&&!profileId)throw Error('无法获取稳定设备标识，请关闭记住设备后手动连接。');
    if(resuming&&(!sameTarget(resuming,selection,identity)||standby!==resuming))throw Error('原设备身份已变化，未恢复。');
    const size=d.res==='native'?0:targetSize(d.res,await adbRun(['-s',serial,'shell','wm','size'],2000).catch(()=>''));
    const {env}=await localAdb();if(epoch!==generation||closing||hidden)throw Error('连接已取消。');
    const title='轻投屏 · 直接控制 ['+randomBytes(5).toString('hex')+']';
-   const args=['-s',serial,'--mouse=sdk','--keyboard=disabled','--no-audio','--no-mouse-hover','--no-clipboard-autosync','--no-power-on','--no-downsize-on-error','--window-title='+title,'--shortcut-mod=rctrl','--render-fit=letterbox','--max-fps='+d.fps,'--print-fps','--verbosity=info'];
+   const args=['-s',serial,'--mouse=sdk','--keyboard=disabled',...(d.audio==='pc'?['--audio-source=output','--require-audio']:['--no-audio']),'--no-mouse-hover','--no-clipboard-autosync','--no-power-on','--no-downsize-on-error','--window-title='+title,'--shortcut-mod=rctrl','--render-fit=letterbox','--max-fps='+d.fps,'--print-fps','--verbosity=info'];
    if(size)args.push('--max-size='+size);
    const child=spawnProcess(exe,args,{windowsHide:true,cwd:directory,env,stdio:['ignore','pipe','pipe']});
-   const s={child,dock:null,title,serial,unlocked:true,stopping:false,texture:null,quarterTurn:false,actualFps:null,reported:'',navBusy:false,watch:null,checking:false,boot:null,resuming,plan:{serial,identity,transportId:selection.transportId,adbPort:adbInfo?.port,options:{serial,mode:d.mode,res:d.res,fps:d.fps,everWireless:selection.mode.startsWith('无线')}}};active=s;
+   const s={child,profileId,dock:null,title,serial,unlocked:true,stopping:false,texture:null,quarterTurn:false,actualFps:null,reported:'',navBusy:false,watch:null,checking:false,boot:null,resuming,plan:{serial,identity,transportId:selection.transportId,adbPort:adbInfo?.port,options:{serial,mode:d.mode,res:d.res,fps:d.fps,audio:d.audio,everWireless:selection.mode.startsWith('无线')}}};active=s;
    notice='正在打开独立控制窗口…';if(Number.isInteger(child.pid))stateTarget({pid:child.pid,title});
    const line=str=>{
     if(active!==s||s.stopping)return;
@@ -230,7 +287,15 @@ function createScrcpy(root,opt={}){
     const rotation=str.match(/Display orientation set to (?:flip)?(0|90|180|270)\b/i);
     if(rotation)s.quarterTurn=rotation[1]==='90'||rotation[1]==='270';
     const dim=dimensions(str);
-    if(dim){const opening=!s.texture;s.texture=dim;clearTimeout(s.boot);if(opening){if(s.resuming&&standby===s.resuming)clearStandby();firstFrame();}notice='scrcpy 已打开。点按、拖动、长按由手机直接识别。';}
+    if(dim){const opening=!s.texture;s.texture=dim;clearTimeout(s.boot);if(opening){
+     if(!s.resuming&&profileId){
+      autoBlocked=true;
+      try{
+       if(d.remember===true)book.remember({id:profileId,mode,res:d.res,fps:d.fps,audio:d.audio||'phone',name:selection.model||'Android',auto:d.auto===true,bounds:book.find(profileId)?.bounds});
+       else if(book.find(profileId))book.forget(profileId);
+      }catch{error='无法保存设备偏好。请检查用户目录的写入权限。';}
+     }
+     if(s.resuming&&standby===s.resuming)clearStandby();firstFrame();}notice='scrcpy 已打开。点按、拖动、长按由手机直接识别。';}
     if(s.texture&&(dim||rotation)){
      armDock(s);
      const oriented=s.quarterTurn?[s.texture[1],s.texture[0]]:s.texture;
@@ -261,7 +326,7 @@ function createScrcpy(root,opt={}){
   finally{starting=false;}
  }
  async function stop(reason='已停止直接控制。',keepError=false,keepWaiting=false){
-  ++generation;if(!keepWaiting)clearStandby();
+  ++generation;if(!keepWaiting){autoBlocked=true;clearStandby();}
   const s=active;if(!keepError)error='';notice=reason;
   if(!s||s.stopping)return {ok:true};
   s.stopping=true;s.unlocked=false;clearInterval(s.watch);clearTimeout(s.boot);killChild(s.dock);
@@ -276,6 +341,6 @@ function createScrcpy(root,opt={}){
   closing=true;await stop();
   const info=adbInfo;if(info?.server)killChild(info.server);
  }
- return {status,start,stop,close,wirelessCommand,sessionState:()=>({running:!!(active||standby),paused:!active&&!!standby,reason:standby?.reason||'',notice:standby?notice:''}),retry:()=>retryWaiting(true),setHidden:on=>{hidden=on===true;if(hidden&&starting)++generation;},isActive:()=>!!active||!!standby||starting};
+ return {status,start,stop,close,connectSaved,forget,preference,wirelessCommand,sessionState:()=>({running:!!(active||standby),paused:!active&&!!standby,reason:standby?.reason||'',notice:standby?notice:''}),retry:()=>retryWaiting(true),setHidden:on=>{hidden=on===true;if(hidden&&starting)++generation;},isActive:()=>!!active||!!standby||starting||looking};
 }
 module.exports={createScrcpy,serialOk,parseDevices,targetSize,keyguardOpen,dimensions,mdnsName};

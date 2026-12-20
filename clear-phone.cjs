@@ -12,7 +12,7 @@ function publishBossTarget(value){
  if(boss?.stdin?.writable)boss.stdin.write(value?'DIRECT '+value.pid+' '+Buffer.from(value.title,'utf8').toString('base64url')+'\n':'DIRECT -\n');
 }
 function commandBoss(command){if(!boss?.stdin?.writable)return false;return boss.stdin.write(command+'\n');}
-const scrcpy=createScrcpy(__dirname,{target:publishBossTarget,firstFrame:()=>{if(!bossHidden)commandBoss('SETUP MINIMIZE');},settings:()=>{if(!bossHidden)commandBoss('SETUP SHOW');},viewEnded:()=>{if(!bossHidden&&!bossClosing)commandBoss('SETUP RESTORE');}});
+const scrcpy=createScrcpy(__dirname,{profileFile:process.env.LOCALAPPDATA?path.join(process.env.LOCALAPPDATA,'ClearPhone','devices.json'):null,target:publishBossTarget,firstFrame:()=>{if(!bossHidden)commandBoss('SETUP MINIMIZE');},settings:()=>{if(!bossHidden)commandBoss('SETUP SHOW');},viewEnded:()=>{if(!bossHidden&&!bossClosing)commandBoss('SETUP RESTORE');}});
 function cancelHeld(){
  const point=heldTouch;heldTouch=null;
  if(point)emitPhone({type:'touch',kind:'cancel',...point});
@@ -68,6 +68,7 @@ let reverse=null, reverseState;
 const LOCAL='127.0.0.1', localKey=crypto.randomBytes(32).toString('base64url');
 const managed=process.argv.includes('--managed'), idleMillis=75000;
 const logDir=process.platform==='win32'&&process.env.LOCALAPPDATA?path.join(process.env.LOCALAPPDATA,'ClearPhone'):'';
+const trustedLAN=require('./devices.cjs').deviceBook(logDir?path.join(logDir,'nearby.json'):null);
 const logFile=logDir?path.join(logDir,'diagnostic.log'):'';
 let recentStage='';
 function note(role,stage,port){
@@ -91,7 +92,7 @@ function emitPhone(obj){
  phone.write(JSON.stringify(obj)+'\n');return true;
 }
 function disconnect(){
- cancelHeld();revision++;viewerSuspended=false;viewerVersion=0;controlSeen=mediaSeen=viewEpoch=viewSeen=0;const a=phone,b=media,r=reverse;phone=null;media=null;pair=null;reverse=null;reverseState=undefined;if(r)r.close();info={event:'disconnected',touch:false};
+ cancelHeld();for(const ws of touchServer.clients)ws.terminate();revision++;viewerSuspended=false;viewerVersion=0;controlSeen=mediaSeen=viewEpoch=viewSeen=0;const a=phone,b=media,r=reverse;phone=null;media=null;pair=null;reverse=null;reverseState=undefined;if(r)r.close();info={event:'disconnected',touch:false};
  if(a)a.destroy();if(b)b.destroy();
 }
 async function link(code){
@@ -113,12 +114,12 @@ async function confirm(s,p,rev){
     const line=buf.slice(0,n);buf=buf.slice(n+1);
     try{
      const d=JSON.parse(line);
-     if(rev!==revision){s.destroy();return;}
+     if(rev!==revision||confirmed&&phone&&phone!==s){s.destroy();return;}
      if(['connected','status','notice','keepalive'].includes(d.event))controlSeen=Date.now();
      const wasPaused=info.locked===true||info.grantRequired===true;
      if(d.event==='connected'&&!confirmed){confirmed=true;clearTimeout(t);note('control','CP-PAIR-OK',p.port);info={...info,...d};resolve();}
      else if(d.event==='status'||d.event==='notice'){info={...info,...d};}
-     else if(d.event==='keepalive'){info={...info,touch:d.touch===true,tap:d.tap===true,stroke:d.stroke===true,liveDrag:d.liveDrag===true,touchSlopPx:d.touchSlopPx,longPressMs:d.longPressMs,nav:d.nav===true,locked:d.locked,grantRequired:d.grantRequired===true};}
+     else if(d.event==='keepalive'){info={...info,drops:d.drops,audioAllowed:d.audioAllowed===true,touch:d.touch===true,tap:d.tap===true,stroke:d.stroke===true,liveDrag:d.liveDrag===true,touchSlopPx:d.touchSlopPx,longPressMs:d.longPressMs,nav:d.nav===true,locked:d.locked,grantRequired:d.grantRequired===true};}
      else if(d.event==='rejected')fail('CP-PAIR-DENIED');
      if(info.locked===true||info.grantRequired===true){
       if(!wasPaused)pauseVersion++;
@@ -132,7 +133,7 @@ async function confirm(s,p,rev){
  });}catch(e){s.destroy();throw e;}
  if(rev!==revision||s.destroyed){s.destroy();throw Error('这次连接已取消。');}
  phone=s;pair=p;lastWindow=Date.now();
- s.on('close',()=>{if(phone===s)disconnect();});
+ s.on('close',()=>{if(phone===s&&!reverse)disconnect();});
  return info;
 }
 function reply(res,status,obj){res.writeHead(status,{...SEC,'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(obj));}
@@ -144,7 +145,7 @@ async function data(req){
 async function serve(req,res){
  if(req.headers.host!==host){reply(res,421,{error:'仅允许本机窗口。'});return;}
  if(req.method==='GET'&&req.url==='/'){
-  res.writeHead(200,{...SEC,'Content-Type':'text/html; charset=utf-8'});res.end(html.replaceAll('__CP_KEY__',localKey).replaceAll('__CP_BOSS_TITLE__',process.platform==='win32'&&!process.argv.includes('--no-browser')?bossTitle:'轻投屏 0.10'));return;
+  res.writeHead(200,{...SEC,'Content-Security-Policy':SEC['Content-Security-Policy'].replace("connect-src 'self'","connect-src 'self' ws://"+host),'Content-Type':'text/html; charset=utf-8'});res.end(html.replaceAll('__CP_KEY__',localKey).replaceAll('__CP_BOSS_TITLE__',process.platform==='win32'&&!process.argv.includes('--no-browser')?bossTitle:'轻投屏 0.12.1'));return;
  }
  if(req.method==='GET'&&req.url==='/qrcode.js'){
   const asset=path.join(__dirname,'qrcode.js');
@@ -152,13 +153,13 @@ async function serve(req,res){
   res.writeHead(200,{...SEC,'Content-Type':'application/javascript; charset=utf-8'});res.end(fs.readFileSync(asset));return;
  }
  if(!ct(req.headers['x-clear-phone'],localKey)||(req.headers.origin&&req.headers.origin!==base)){reply(res,403,{error:'未授权。'});return;}
- if(req.method==='GET'&&req.url==='/api/scrcpy/status'){lastWindow=Date.now();reply(res,200,await scrcpy.status());return;}
+ if(req.method==='GET'&&req.url==='/api/scrcpy/status'){lastWindow=Date.now();reply(res,200,{...await scrcpy.status(),lanProfiles:trustedLAN.list()});return;}
  if(req.method==='GET'&&req.url==='/interfaces'){reply(res,200,{interfaces:interfaces()});return;}
- if(req.method==='GET'&&req.url==='/state'){lastWindow=Date.now();reply(res,200,{...info,connected:!!phone&&!phone.destroyed,reverse:reverseState,discovery:reverse?.discoveryState(),directSession:scrcpy.sessionState(),bossHidden,bossStatus,bossKey,bossWarning,bossAvailable:!!boss?.stdin?.writable});return;}
+ if(req.method==='GET'&&req.url==='/state'){lastWindow=Date.now();reply(res,200,{...info,preferences:reverse?.preferences(),stalled:!!phone&&Date.now()-controlSeen>9500,connected:reverseState==='recovering'||!!phone&&!phone.destroyed,reverse:reverseState,discovery:reverse?.discoveryState(),directSession:scrcpy.sessionState(),bossHidden,bossStatus,bossKey,bossWarning,bossAvailable:!!boss?.stdin?.writable});return;}
  if(req.method==='GET'&&req.url==='/video'){
   if((!pair&&!reverse)||!phone){reply(res,409,{error:'尚未连接。'});return;}
   const rev=revision,p=pair,s=reverse?await reverse.video(()=>emitPhone({type:'video'})):await connectTLS(p,'video',note);
-  if(rev!==revision||!phone||res.destroyed){s.destroy();return;}
+  if(rev!==revision||!phone||info.locked||info.grantRequired||res.destroyed){s.destroy();return;}
   if(media)media.destroy();media=s;mediaSeen=viewEpoch=viewSeen=0;
   res.writeHead(200,{...SEC,'Content-Type':'application/octet-stream'});res.flushHeaders();
   let timer=null;
@@ -166,7 +167,7 @@ async function serve(req,res){
   res.on('close',end);s.on('close',()=>{end();res.end();});
   s.on('data',b=>{
    if(media===s)mediaSeen=Date.now();
-   if(!res.write(b)){s.pause();timer=setTimeout(()=>{s.destroy();res.destroy();},310);}
+   if(!res.write(b)){s.pause();timer=setTimeout(()=>{s.destroy();res.destroy();},1200);}
   });
   res.on('drain',()=>{if(timer){clearTimeout(timer);timer=null;}s.resume();});
   s.resume();
@@ -199,6 +200,13 @@ async function serve(req,res){
    windowSizer.stdin.write(`VIEW ${d.width} ${d.height}\n`);
   return reply(res,200,{ok:true});
  }
+ if(req.url==='/api/scrcpy/preference'){reply(res,200,scrcpy.preference(d.id,d.auto));return;}
+ if(req.url==='/api/lan/forget'){trustedLAN.forget(d.id);reply(res,200,{ok:true});return;}
+ if(req.url==='/api/scrcpy/forget'){reply(res,200,scrcpy.forget(d.id));return;}
+ if(req.url==='/api/scrcpy/saved'){
+  if(phone||reverse||bossHidden){reply(res,409,{error:'已有会话或窗口已隐藏。'});return;}
+  reply(res,200,await scrcpy.connectSaved(d.id));return;
+ }
  if(req.url==='/api/scrcpy/retry'){reply(res,200,await scrcpy.retry());return;}
  if(req.url==='/api/scrcpy/start'){const result=await scrcpy.start(d);disconnect();reply(res,200,result);return;}
  if(req.url==='/api/scrcpy/stop'){reply(res,200,await scrcpy.stop());return;}
@@ -208,26 +216,40 @@ async function serve(req,res){
   let r;
   try{
    r=await startReverse(d.address,{
-    note,discover:d.discover===true,onControl:async(s,port)=>{
+    note,trusted:trustedLAN,canApprove:()=>!bossHidden&&revision===rev,discover:d.discover===true,onPause:s=>{
+     if(rev!==revision||phone!==s||(!info.locked&&!info.grantRequired))return false;
+     phone=null;heldTouch=null;media?.destroy();media=null;
+     mediaSeen=viewSeen=viewEpoch=controlSeen=0;reverseState='recovering';
+     info={...info,locked:true,touch:false,nav:false,pauseVersion:++pauseVersion};
+     return true;
+    },onControl:async(s,port)=>{
      if(rev!==revision)throw Error('连接已取消。');
      try{await confirm(s,{port},rev);reverseState='connected';}catch(e){if(rev===revision)disconnect();throw e;}
     },
-    onClose:(stage)=>{if(rev!==revision)return;disconnect();if(stage==='expired'||stage==='interface-changed')reverseState=stage;}
+    onClose:(stage)=>{if(rev!==revision)return;disconnect();if(stage==='expired'||stage==='interface-changed'||stage==='resume-expired')reverseState=stage;}
    });
   }catch(e){if(rev===revision)disconnect();throw Error(e.code?'[CP-REVERSE-BIND] 无法监听所选网卡，请确认该地址仍在使用。':e.message);}
   if(rev!==revision||res.destroyed){r.close();throw Error('连接已取消。');}
   reverse=r;const code=r.code;delete r.code;reply(res,200,{code,expiresAt:r.expiresAt,discovery:r.discoveryState()});return;
  }
  if(req.url==='/reverse/answer'){
-  if(typeof d.id!=='string'||typeof d.allow!=='boolean'||!reverse?.answer(d.allow,d.id)){reply(res,409,{error:'请求已失效，请在手机重新选择电脑。'});return;}
+  if(typeof d.id!=='string'||typeof d.allow!=='boolean'||!reverse?.answer(d.allow,d.id,d.remember===true)){reply(res,409,{error:'请求已失效，请在手机重新选择电脑。'});return;}
   reply(res,200,{ok:true});return;
  }
  if(req.url==='/pair'){reply(res,200,{...await link(d.code),connected:true});return;}
- if(req.url==='/disconnect'){disconnect();reply(res,200,{ok:true});return;}
+ if(req.url==='/disconnect'){if(reverse&&phone)emitPhone({type:'end-session'});disconnect();reply(res,200,{ok:true});return;}
  if(req.url==='/shutdown'){disconnect();reply(res,200,{ok:true});setTimeout(()=>shutdown(0),100);return;}
  if(!phone){reply(res,409,{error:'请先连接手机。'});return;}
+ if(req.url==='/audio'){
+  if(typeof d.enabled!=='boolean'||d.enabled&&(bossHidden||info.audioAllowed!==true||info.locked||info.grantRequired)){
+   reply(res,409,{error:'请先在手机共享页允许本次共享媒体声音。'});return;
+  }
+  reply(res,200,{ok:emitPhone({type:'audio',enabled:d.enabled})});return;
+ }
  if(req.url==='/config'){
   if(!qualities.has(d.quality)||![30,60,120].includes(d.fps)){reply(res,400,{error:'无效画质或帧率。'});return;}
+  if((d.setting==='auto'||qualities.has(d.setting))&&[30,60,120].includes(d.limit))
+   reverse?.savePreferences({quality:d.setting,fps:d.limit});
   reply(res,200,{ok:emitPhone({type:'config',quality:d.quality,fps:d.fps})});return;
  }
  if(req.url==='/sync'){reply(res,200,{ok:emitPhone({type:'sync'})});return;}
@@ -242,26 +264,45 @@ async function serve(req,res){
   if(info.touch!==true||info.nav!==true||info.locked!==false||info.grantRequired===true||!media||media.destroyed||Date.now()-controlSeen>6500||Date.now()-mediaSeen>8500||viewEpoch!==d.epoch||Date.now()-viewSeen>4000){reply(res,409,{error:'手机未开放实时导航。'});return;}
   reply(res,200,{ok:emitPhone({type:'nav',action:d.action,epoch:d.epoch})});return;
  }
- if(req.url==='/touch'){
+ if(req.url==='/touch')return handleTouch(d,result=>reply(res,result.error?409:200,result));
+ reply(res,404,{error:'不存在的操作。'});
+}
+function handleTouch(d,respond){
+  if(!phone||!d||typeof d!=='object')return respond({error:'未连接手机。'});
   const valid=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&p.x>=0&&p.x<=1&&p.y>=0&&p.y<=1;
   const kinds=['tap','drag-start','hold-start','move','up','keep','cancel'];
   if(!kinds.includes(d.kind)||!Number.isInteger(d.epoch)||d.epoch<1||d.epoch>0x7fffffff||!valid(d)||
      d.kind==='drag-start'&&!valid({x:d.fromX,y:d.fromY})){
-   reply(res,400,{error:'无效的单指事件。'});return;
+   return respond({error:'无效的单指事件。'});
   }
-  if((bossHidden||viewerSuspended)&&d.kind!=='cancel'){reply(res,409,{error:'不在投屏画面时，触控暂停。'});return;}
+  if((bossHidden||viewerSuspended)&&d.kind!=='cancel'){return respond({error:'不在投屏画面时，触控暂停。'});}
   if(d.kind!=='cancel'&&(info.touch!==true||info.locked===true||info.grantRequired===true||!media||media.destroyed||Date.now()-controlSeen>6500||Date.now()-mediaSeen>8500||
      d.kind==='tap'&&info.tap!==true||d.kind!=='tap'&&info.liveDrag!==true)){
-   reply(res,409,{error:'手机未开放此实时触控操作。'});return;
+   return respond({error:'手机未开放此实时触控操作。'});
   }
   const origin=d.kind==='drag-start'?{fromX:d.fromX,fromY:d.fromY}:{};
   if(['drag-start','hold-start'].includes(d.kind)||d.kind==='move'&&heldTouch)heldTouch={epoch:d.epoch,x:d.x,y:d.y};
   if(d.kind==='up'||d.kind==='cancel')heldTouch=null;
-  reply(res,200,{ok:emitPhone({type:'touch',kind:d.kind,epoch:d.epoch,x:d.x,y:d.y,...origin})});return;
- }
- reply(res,404,{error:'不存在的操作。'});
+  return respond({ok:emitPhone({type:'touch',kind:d.kind,epoch:d.epoch,x:d.x,y:d.y,...origin})});
 }
 const srv=http.createServer((req,res)=>serve(req,res).catch(e=>{if(!res.headersSent&&!res.destroyed)reply(res,400,{error:e.message||'操作失败。'});else if(!res.destroyed)res.destroy();}));
+// One ordered local channel per paired session. Never replay an uncertain gesture.
+const {WebSocketServer}=require('ws');
+const touchServer=new WebSocketServer({noServer:true,maxPayload:1024,perMessageDeflate:false});
+srv.on('upgrade',(req,socket,head)=>{
+ if(!phone||req.url!=='/input'||req.headers.host!==host||req.headers.origin!==base||
+    !ct(req.headers['sec-websocket-protocol'],localKey))return socket.destroy();
+ const session=revision;
+ touchServer.handleUpgrade(req,socket,head,ws=>{
+  ws.on('error',()=>ws.terminate());
+  ws.on('close',()=>{if(revision===session)cancelHeld();});
+  ws.on('message',(data,binary)=>{
+   if(binary||revision!==session||!phone)return ws.close();
+   try{handleTouch(JSON.parse(data.toString()),result=>ws.send(JSON.stringify(result)));}
+   catch{ws.close();}
+  });
+ });
+});
 srv.keepAliveTimeout=5000;srv.headersTimeout=8000;
 let exiting=false;
 function shutdown(code){
@@ -272,7 +313,7 @@ function shutdown(code){
 srv.on('error',()=>shutdown(23));
 srv.listen(0,LOCAL,()=>{
  host=LOCAL+':'+srv.address().port;base='http://'+host;lastWindow=Date.now();
- if(!managed)console.log('轻投屏 0.10 | '+base);
+ if(!managed)console.log('轻投屏 0.12.1 | '+base);
  if(process.platform==='win32'&&!process.argv.includes('--no-browser')){
   const roots=[process.env['ProgramFiles(x86)'],process.env.ProgramFiles,process.env.LOCALAPPDATA].filter(Boolean);
   const candidates=[

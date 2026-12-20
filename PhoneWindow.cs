@@ -36,6 +36,8 @@ sealed class PhoneWindow : Form {
     string pending;
     volatile bool done;
     int hover=-1, lastWidth,lastHeight;
+    Rectangle previous,reported,saved;
+    int stable;
     double scale;
     readonly string[] actions={"recents","home","back"};
     protected override bool ShowWithoutActivation {get{return true;}}
@@ -116,7 +118,7 @@ sealed class PhoneWindow : Form {
         Rect r,c;if(!GetWindowRect(target,out r)||!GetClientRect(target,out c)||c.R<1||c.B<1)return;
         var area=Screen.FromHandle(target).WorkingArea;
         scale=GetDpiForWindow(target)/96.0;
-        int bar=(int)Math.Round(42*scale),gap=(int)Math.Round(8*scale),reserve=bar+gap;
+        int bar=(int)Math.Round(42*scale);
         int w=r.R-r.L,h=r.B-r.T;
         string dim=Interlocked.Exchange(ref pending,null);
         if(dim!=null){
@@ -124,37 +126,55 @@ sealed class PhoneWindow : Form {
             if(pair.Length==2&&int.TryParse(pair[0],out x)&&int.TryParse(pair[1],out y)&&x>0&&y>0){
                 if(lastWidth==0||(x>y)!=(lastWidth>lastHeight)){
                     int dx=w-c.R,dy=h-c.B;
-                    double ratio=Math.Min((area.Width*.95-dx)/x,(area.Height-dy-reserve-8.0)/y);
+                    double ratio=Math.Min((area.Width*.95-dx)/x,(area.Height-dy-bar-8.0)/y);
                     w=(int)Math.Round(x*ratio)+dx;h=(int)Math.Round(y*ratio)+dy;
                 }
                 lastWidth=x;lastHeight=y;
             }
         }
         var origin=new Point();ClientToScreen(target,ref origin);
+        if(!saved.IsEmpty&&lastWidth>0){
+            var initial=saved;saved=Rectangle.Empty;
+            var screen=Screen.FromRectangle(initial).WorkingArea;
+            int sw=Math.Min(initial.Width,screen.Width),sh=Math.Min(initial.Height,screen.Height-bar);
+            if((sw>sh)==(lastWidth>lastHeight)){
+                SetWindowPos(target,IntPtr.Zero,Clamp(initial.X,screen.Left,screen.Right-sw),
+                    Clamp(initial.Y,screen.Top,screen.Bottom-sh-bar),sw,sh,0x14);
+                return;
+            }
+        }
         if(IsZoomed(target)){
             // Keep the maximized frame, reserving space below its client area.
-            int desired=area.Bottom-reserve-origin.Y;
+            int desired=area.Bottom-bar-origin.Y;
             if(desired>0&&c.B!=desired){
                 SetWindowPos(target,IntPtr.Zero,r.L,r.T,r.R-r.L,r.B-r.T+desired-c.B,0x14);
                 return;
             }
         }else if(GetAsyncKeyState(1)>=0){
-            h=Math.Min(h,area.Height-reserve);w=Math.Min(w,area.Width);
-            int left=Clamp(r.L,area.Left,area.Right-w),top=Clamp(r.T,area.Top,area.Bottom-reserve-h);
+            h=Math.Min(h,area.Height-bar);w=Math.Min(w,area.Width);
+            int left=Clamp(r.L,area.Left,area.Right-w),top=Clamp(r.T,area.Top,area.Bottom-bar-h);
             if(left!=r.L||top!=r.T||w!=r.R-r.L||h!=r.B-r.T){SetWindowPos(target,IntPtr.Zero,left,top,w,h,0x14);return;}
         }
         if(lastWidth==0)return;
+        if(!IsZoomed(target)&&GetAsyncKeyState(1)>=0){
+            var current=Rectangle.FromLTRB(r.L,r.T,r.R,r.B);
+            if(previous!=current){previous=current;stable=0;}
+            else if(++stable==12&&current!=reported){
+                reported=current;
+                Console.WriteLine("bounds {0} {1} {2} {3}",r.L,r.T,w,h);
+            }
+        }
         // scrcpy centers the image inside the client area in letterbox mode.
         double fit=Math.Min((double)c.R/lastWidth,(double)c.B/lastHeight);
         int widthPx=(int)Math.Round(lastWidth*fit),heightPx=(int)Math.Round(lastHeight*fit);
-        var bounds=new Rectangle(origin.X+(c.R-widthPx)/2,origin.Y+(c.B-heightPx)/2+heightPx+gap,widthPx,bar);
+        var bounds=new Rectangle(origin.X+(c.R-widthPx)/2,origin.Y+(c.B-heightPx)/2+heightPx,widthPx,bar);
         if(Bounds!=bounds){
             bool resized=Size!=bounds.Size;Bounds=bounds;
             if(resized){
                 int d=Math.Min(Math.Min(Width,Height),(int)Math.Round(30*scale));
                 if(d<1)return;
                 using(var path=new GraphicsPath()){
-                    path.AddArc(0,0,d,d,180,90);path.AddArc(Width-d,0,d,d,270,90);
+                    path.AddLine(0,0,Width,0);
                     path.AddArc(Width-d,Height-d,d,d,0,90);path.AddArc(0,Height-d,d,d,90,90);path.CloseFigure();
                     Region=new Region(path);
                 }
@@ -183,9 +203,15 @@ sealed class PhoneWindow : Form {
         }
     }
     [STAThread] static void Main(string[] args){
-        int id;if(args.Length!=2||!int.TryParse(args[0],out id)||id<0||args[1].Length<10)return;
+        int id;if((args.Length!=2&&args.Length!=6)||!int.TryParse(args[0],out id)||id<0||args[1].Length<10)return;
         SetProcessDpiAwarenessContext(new IntPtr(-4));
-        using(var window=new PhoneWindow(id,args[1]))Application.Run();
+        using(var window=new PhoneWindow(id,args[1])){
+            int x,y,w,h;
+            if(id>0&&args.Length==6&&int.TryParse(args[2],out x)&&int.TryParse(args[3],out y)
+                &&int.TryParse(args[4],out w)&&int.TryParse(args[5],out h)&&w>=120&&h>=120)
+                window.saved=new Rectangle(x,y,w,h);
+            Application.Run();
+        }
     }
 }
 

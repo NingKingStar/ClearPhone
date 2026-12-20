@@ -1,5 +1,9 @@
 package net.clearphone.mirror;
 
+import android.media.AudioRecord;
+import android.media.AudioFormat;
+import android.media.AudioAttributes;
+import android.media.AudioPlaybackCaptureConfiguration;
 import android.app.Activity;
 import android.app.KeyguardManager;
 import android.app.Notification;
@@ -107,11 +111,74 @@ public final class MirrorService extends Service {
     private volatile SSLServerSocket listener;
     private volatile SSLSocket control;
     private volatile Video peer;
+    private volatile boolean audioPermission,audioRequested;
+    private volatile Thread audioWorker;
+    static MirrorService audioSession(){
+        MirrorService m=current;
+        return m!=null&&m.authenticatedControl()&&!grantRequired?m:null;
+    }
+    boolean audioAllowed(){return audioPermission;}
+    void allowAudio(boolean enabled){
+        if(current!=this||closing)return;
+        audioPermission=enabled;
+        media.post(()->{
+            if(!audioPermission)audioRequested=false;
+            updateAudio();
+            report("status","");
+        });
+    }
+    private boolean canStreamAudio(){
+        return audioPermission&&audioRequested&&captureVisible&&pictureReady&&!closing&&!pausedForLock&&!grantRequired&&authenticatedControl();
+    }
+    private void updateAudio(){
+        if(!canStreamAudio()||mp==null||peer==null){audioWorker=null;return;}
+        if(audioWorker!=null)return;
+        final MediaProjection projection=mp;
+        final Video dest=peer;
+        final int gen=epoch;
+        audioWorker=new Thread(()->capturePlayback(projection,dest,gen),"ClearPhone-Playback");
+        audioWorker.start();
+    }
+    private void capturePlayback(MediaProjection projection,Video dest,int gen){
+        AudioRecord input=null;
+        final Thread worker=Thread.currentThread();
+        try{
+            AudioPlaybackCaptureConfiguration source=new AudioPlaybackCaptureConfiguration.Builder(projection)
+                .addMatchingUsage(AudioAttributes.USAGE_MEDIA).addMatchingUsage(AudioAttributes.USAGE_GAME)
+                .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN).build();
+            int min=AudioRecord.getMinBufferSize(24000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);
+            if(min<=0)throw new IllegalStateException();
+            AudioFormat format=new AudioFormat.Builder().setSampleRate(24000).setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+                .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build();
+            input=new AudioRecord.Builder().setAudioPlaybackCaptureConfig(source).setAudioFormat(format)
+                .setBufferSizeInBytes(Math.max(3840,min)).build();
+            if(audioWorker!=worker||!canStreamAudio())return;
+            input.startRecording();
+            byte[] pcm=new byte[960];
+            while(audioWorker==worker&&peer==dest&&gen==epoch&&canStreamAudio()){
+                int n=input.read(pcm,0,pcm.length,AudioRecord.READ_BLOCKING);
+                if(n<=0)throw new IllegalStateException();
+                if(n!=pcm.length||audioWorker!=worker||!canStreamAudio())continue;
+                synchronized(dest){
+                    // Reserve capacity for the next video frame and keyframe recovery.
+                    if(!dest.awaitKey&&dest.queue.remainingCapacity()>=4)dest.queue.offer(packet(4,gen,0,pcm));
+                }
+            }
+        }catch(RuntimeException failure){
+            media.post(()->{
+                if(audioWorker!=worker)return;
+                audioWorker=null;audioPermission=false;audioRequested=false;
+                report("status","无法共享媒体声音，请检查手机录音权限。");
+            });
+        }finally{if(input!=null)input.release();}
+    }
     private volatile boolean closing,pictureReady,captureVisible=true;
-    private volatile int sourceW,sourceH,epoch;
+    private volatile int sourceW,sourceH,epoch,drops;
     private volatile String token="";
     private volatile ReversePair reverse;
     private volatile Network reverseNetwork;
+    private final String resumeProof=secret();
+    private volatile boolean reverseRecovering;
     private volatile SSLContext reverseContext;
     private boolean reverseVideoPending;
     private int dpi,requested=120,chosen;
@@ -152,14 +219,12 @@ public final class MirrorService extends Service {
             boolean locked=deviceLocked();
             if(locked&&!pausedForLock){
                 pausedForLock=true;pictureReady=false;
-                MirrorService.pausedForLock=true;
                 Video v=peer;if(v!=null){v.sentFrameEpoch=0;v.queue.clear();}
                 TouchService.release();stopCodec();
                 show("手机已锁屏，画面和控制已暂停。");
                 report("status","手机已锁屏：已暂停画面和控制。");
             }else if(!locked&&pausedForLock){
                 pausedForLock=false;
-                MirrorService.pausedForLock=false;
                 if(grantRequired){
                     show("手机已解锁。在轻投屏中重新授权共享，原电脑仍已配对。");
                     report("status","手机已解锁，等待在手机重新授权共享。");
@@ -306,13 +371,13 @@ public final class MirrorService extends Service {
             @Override public void onStop(){
                 if(mp!=next||closing)return;
                 boolean fromLock=pausedForLock||deviceLocked();
-                if(!fromLock||!authenticatedControl()){
+                if(!fromLock||(!authenticatedControl()&&!reverseRecovering)){
                     finish("Android 已结束共享，配对码已作废。",null);
                     return;
                 }
                 dropProjection(false);
                 synchronized(peers){
-                    if(!authenticatedControl())return;
+                    if(!authenticatedControl()&&!reverseRecovering)return;
                     pausedForLock=true;renewTicket();grantRequired=true;
                 }
                 updateNotice();
@@ -326,12 +391,13 @@ public final class MirrorService extends Service {
                 if(mp!=next)return;
                 captureVisible=visible;
                 Video v=peer;if(v!=null)v.sentFrameEpoch=0;
-                if(!visible){pictureReady=false;TouchService.release();}
-                else if(codec!=null&&v!=null&&!grantRequired&&!pausedForLock&&!deviceLocked()){pictureReady=true;key();}
+                if(!visible){audioWorker=null;pictureReady=false;TouchService.release();}
+                else if(codec!=null&&v!=null&&!grantRequired&&!pausedForLock&&!deviceLocked()){pictureReady=true;updateAudio();key();}
             }
         },media);
     }
     private void dropProjection(boolean stop){
+        audioPermission=false;audioRequested=false;audioWorker=null;
         MediaProjection old=mp;mp=null;captureVisible=false;pictureReady=false;
         Video v=peer;if(v!=null){v.sentFrameEpoch=0;v.queue.clear();}
         TouchService.release();
@@ -396,7 +462,7 @@ public final class MirrorService extends Service {
             tlsNegotiated=secure.getSession().getProtocol();
             stage="CP-REV-PAIR";
             if(closing||p!=reverse)throw new ReverseFailure("CP-REV-STOP");
-            sendLine(secure,object("role",role,"token",p.token));
+            sendLine(secure,"control".equals(role)?object("role",role,"token",p.token,"resume",resumeProof):object("role",role,"token",p.token));
             String ack=line(secure.getInputStream());
             if(ack==null||!"accepted".equals(new JSONObject(ack).optString("event")))throw new ReverseFailure(stage);
             ok=true;return secure;
@@ -423,33 +489,68 @@ public final class MirrorService extends Service {
             default:return "[CP-REV-INIT] 未能启动反向配对。";
         }
     }
+    // Only idle reads on an authenticated, paused session get extra time.
+    // Keep partial lines out of the command parser on a timeout.
+    private void readControl(BufferedInputStream input)throws Exception{
+        long last=SystemClock.uptimeMillis();
+        while(!closing){
+            String row;
+            try{row=line(input);}
+            catch(java.net.SocketTimeoutException timeout){
+                if((pausedForLock||grantRequired||deviceLocked())&&SystemClock.uptimeMillis()-last<90000)continue;
+                throw timeout;
+            }
+            if(row==null)return;
+            last=SystemClock.uptimeMillis();
+            command(new JSONObject(row));
+        }
+    }
     private void reverseControl(){
         final ReversePair p=reverse;
         if(p==null||closing)return;
-        SSLSocket s=null;
-        try{
-            diagnostic="连接诊断：正在通过 Wi‑Fi 联系电脑。";
-            Network network=reverseWifi(p);
-            SSLContext context=p.context(rng);
-            s=reverseDial(p,network,context,"control");
-            synchronized(peers){
-                if(closing||p!=reverse)return;
-                reverseNetwork=network;reverseContext=context;control=s;
-            }
-            s.setSoTimeout(15000);
-            diagnostic="连接诊断：电脑证书与配对凭据均已验证。";
-            show("电脑已配对；等待画面通道。");
-            sendLine(s,reportData("connected",""));
-            BufferedInputStream input=new BufferedInputStream(s.getInputStream());
-            for(String row;!closing&&(row=line(input))!=null;)command(new JSONObject(row));
-            if(!closing)throw new ReverseFailure("CP-REV-CONTROL");
-        }catch(Exception e){
-            if(!closing){
-                String why=reverseMessage(s==null?e:new ReverseFailure("CP-REV-CONTROL"));
-                diagnostic="连接诊断："+why;
-                finish("反向连接已结束，请在电脑重新生成配对码。",null);
-            }
-        }finally{if(s!=null){sockets.remove(s);close(s);}}
+        long deadline=0;
+        int delay=500;
+        while(!closing&&p==reverse){
+            SSLSocket s=null;
+            try{
+                diagnostic="连接诊断：正在通过 Wi‑Fi 联系电脑。";
+                Network network=reverseWifi(p);
+                SSLContext context=p.context(rng);
+                s=reverseDial(p,network,context,"control");
+                synchronized(peers){
+                    if(closing||p!=reverse)return;
+                    if(deadline!=0&&SystemClock.elapsedRealtime()>=deadline)throw new ReverseFailure("CP-REV-TIMEOUT");
+                    reverseNetwork=network;reverseContext=context;control=s;reverseRecovering=false;
+                }
+                s.setSoTimeout(15000);
+                diagnostic="连接诊断：电脑证书与配对凭据均已验证。";
+                show("电脑已配对；等待画面通道。");
+                sendLine(s,reportData("connected",""));
+                BufferedInputStream input=new BufferedInputStream(s.getInputStream());
+                deadline=0;delay=500;
+                readControl(input);
+                if(!closing)throw new ReverseFailure("CP-REV-CONTROL");
+            }catch(Exception e){
+                if(closing)return;
+                if(deadline==0&&s!=null&&control==s&&(pausedForLock||grantRequired||deviceLocked())){
+                    deadline=SystemClock.elapsedRealtime()+90000;
+                    synchronized(peers){
+                        reverseRecovering=true;control=null;pictureReady=false;
+                        if(peer!=null){close(peer.socket);peer=null;}
+                    }
+                    TouchService.release();
+                    media.post(()->{if(peer==null)stopCodec();});
+                    show("锁屏期间连接中断，正在重连原电脑。");
+                }
+                if(deadline==0||SystemClock.elapsedRealtime()>=deadline){
+                    reverseRecovering=false;
+                    diagnostic="连接诊断："+reverseMessage(s==null?e:new ReverseFailure("CP-REV-CONTROL"));
+                    finish("反向连接已结束，请在电脑重新生成配对码。",null);
+                    return;
+                }
+            }finally{if(s!=null){sockets.remove(s);close(s);}}
+            SystemClock.sleep(delay);delay=Math.min(4000,delay*2);
+        }
     }
     private void reverseVideo(){
         final ReversePair p;final Network network;final SSLContext context;
@@ -663,7 +764,11 @@ public final class MirrorService extends Service {
     private static String line(InputStream in)throws Exception{
         ByteArrayOutputStream b=new ByteArrayOutputStream();
         for(int i=0;i<4096;i++){
-            int x=in.read();
+            int x;
+            try{x=in.read();}catch(java.net.SocketTimeoutException timeout){
+                if(i!=0)throw new EOFException("Incomplete control message");
+                throw timeout;
+            }
             if(x<0){if(i==0)return null;throw new EOFException();}
             if(x=='\n')return b.toString(StandardCharsets.UTF_8.name());
             if(x!='\r')b.write(x);
@@ -679,7 +784,7 @@ public final class MirrorService extends Service {
         if(s==null||s.isClosed())return;
         synchronized(s){OutputStream o=s.getOutputStream();o.write((j.toString()+"\n").getBytes(StandardCharsets.UTF_8));o.flush();}
     }
-    private JSONObject reportData(String event,String msg){boolean ready=acceptingTouch();return object("event",event,"touch",ready,"nav",ready,"tap",true,"stroke",true,"liveDrag",true,"touchSlopPx",touchSlop(),"longPressMs",android.view.ViewConfiguration.getLongPressTimeout(),"locked",deviceLocked(),"grantRequired",grantRequired,"message",msg);}
+    private JSONObject reportData(String event,String msg){boolean ready=acceptingTouch();return object("event",event,"audioAllowed",audioPermission,"touch",ready,"nav",ready,"tap",true,"stroke",true,"liveDrag",true,"touchSlopPx",touchSlop(),"longPressMs",android.view.ViewConfiguration.getLongPressTimeout(),"locked",deviceLocked(),"grantRequired",grantRequired,"message",msg);}
     private void report(String event,String msg){
         SSLSocket s=control;if(s==null)return;
         try{work.execute(()->{try{sendLine(s,reportData(event,msg));}catch(Exception ignored){}});}catch(RuntimeException ignored){}
@@ -713,7 +818,7 @@ public final class MirrorService extends Service {
                 }
                 s.setSoTimeout(15000);
                 sendLine(s,reportData("connected",""));
-                for(String row;!closing&&(row=line(input))!=null;)command(new JSONObject(row));
+                readControl(input);
             }else if("video".equals(role)){
                 synchronized(peers){
                     if(closing||!expected.equals(token)||control==null||control.isClosed()||!control.getInetAddress().equals(s.getInetAddress()))return;
@@ -743,7 +848,7 @@ public final class MirrorService extends Service {
             if(closing||peer!=mine||control==null)break;
             // Static screens can legitimately produce no frames; keepalive is not a video frame.
             boolean canSend=p!=null&&!grantRequired&&!pausedForLock&&!deviceLocked()&&ByteBuffer.wrap(p).getInt(1)==epoch;
-            if(!canSend)
+            if(!canSend||p[0]==4&&!canStreamAudio())
                 p=packet(3,epoch,0,new byte[0]);
             mine.checkWriter=true;mine.writeStarted=SystemClock.elapsedRealtime();
             out.writeInt(p.length);out.write(p);out.flush();mine.checkWriter=false;
@@ -767,7 +872,12 @@ public final class MirrorService extends Service {
     }
     private void command(JSONObject req){
         switch(req.optString("type")){
-            case "ping":try{boolean ready=acceptingTouch();sendLine(control,object("event","keepalive","touch",ready,"nav",ready,"tap",true,"stroke",true,"liveDrag",true,"touchSlopPx",touchSlop(),"longPressMs",android.view.ViewConfiguration.getLongPressTimeout(),"locked",deviceLocked(),"grantRequired",grantRequired));}catch(Exception ignored){}break;
+            case "ping":try{boolean ready=acceptingTouch();sendLine(control,object("event","keepalive","drops",drops,"audioAllowed",audioPermission,"touch",ready,"nav",ready,"tap",true,"stroke",true,"liveDrag",true,"touchSlopPx",touchSlop(),"longPressMs",android.view.ViewConfiguration.getLongPressTimeout(),"locked",deviceLocked(),"grantRequired",grantRequired));}catch(Exception ignored){}break;
+            case "audio":{
+                boolean enabled=req.optBoolean("enabled",false);
+                media.post(()->{audioRequested=enabled&&audioPermission;updateAudio();});break;
+            }
+            case "end-session":finish("电脑已结束投屏。",control);break;
             case "sync":media.post(this::key);break;
             case "video":reverseVideo();break;
             case "config":{
@@ -859,7 +969,7 @@ public final class MirrorService extends Service {
             MediaCodec temp=null;Surface in=null;
             try{
                 final int gen=epoch+1;
-                int bitRate=(int)Math.min(48000000,Math.max(6500000,(long)(c.w*(double)c.h*c.f*0.105)));
+                int bitRate=(int)Math.min(28000000,Math.max(3500000,(long)(c.w*(double)c.h*c.f*0.075)));
                 temp=MediaCodec.createByCodecName(c.codec);
                 MediaFormat fmt=MediaFormat.createVideoFormat(MIME,c.w,c.h);
                 fmt.setInteger(MediaFormat.KEY_COLOR_FORMAT,MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
@@ -891,7 +1001,7 @@ public final class MirrorService extends Service {
                 JSONObject j=object("sourceW",sourceW,"sourceH",sourceH,"width",c.w,"height",c.h,"requested",requested,"chosen",c.f,"codec","h264");
                 byte[] descriptor=packet(0,gen,0,j.toString().getBytes(StandardCharsets.UTF_8));
                 synchronized(v){v.info=descriptor;v.queue.clear();v.queue.offer(descriptor);v.awaitKey=true;}
-                pictureReady=true;
+                pictureReady=true;updateAudio();
                 show("正在共享 · "+c.w+" × "+c.h+"，编码上限 "+c.f+" 帧。");
                 report("status",c.f<requested?"保持所选画质，编码上限降至 "+c.f+" 帧。":"");
                 key();return;
@@ -948,7 +1058,7 @@ public final class MirrorService extends Service {
                 if(v.awaitKey&&!k)return;
                 byte[] payload=k?join(extra,d):d;
                 if(!v.queue.offer(packet(k?1:2,gen,bi.presentationTimeUs,payload))){
-                    v.queue.clear();if(v.info!=null)v.queue.offer(v.info);
+                    drops++;v.queue.clear();if(v.info!=null)v.queue.offer(v.info);
                     v.awaitKey=true;if(!k){key();return;}
                     v.queue.offer(packet(1,gen,bi.presentationTimeUs,payload));
                 }
@@ -958,12 +1068,13 @@ public final class MirrorService extends Service {
         }catch(RuntimeException ignored){}finally{try{m.releaseOutputBuffer(n,false);}catch(RuntimeException ignored){}}
     }
     private static final class Video{
-        final SSLSocket socket;final ArrayBlockingQueue<byte[]> queue=new ArrayBlockingQueue<>(8);
+        final SSLSocket socket;final ArrayBlockingQueue<byte[]> queue=new ArrayBlockingQueue<>(5);
         volatile boolean checkWriter;volatile long writeStarted;volatile int sentFrameEpoch;
         byte[] info;boolean awaitKey=true;
         Video(SSLSocket s){socket=s;}
     }
     private void stopCodec(){
+        audioWorker=null;
         pictureReady=false;
         if(vd!=null)try{vd.setSurface(null);}catch(RuntimeException ignored){}
         MediaCodec old=codec;codec=null;

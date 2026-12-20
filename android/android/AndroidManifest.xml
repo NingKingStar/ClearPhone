@@ -1,18 +1,19 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="net.clearphone.mirror.preview" android:versionCode="12" android:versionName="0.11.1-dev">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="net.clearphone.mirror.preview" android:versionCode="13" android:versionName="0.12.1-preview">
     <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35"/>
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
-    <application android:label="轻投屏 0.11.1" android:icon="@drawable/ic_clear_phone_preview" android:roundIcon="@drawable/ic_clear_phone_preview" android:allowBackup="false" android:usesCleartextTraffic="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+    <application android:label="轻投屏 0.12.1" android:icon="@drawable/ic_clear_phone_preview" android:roundIcon="@drawable/ic_clear_phone_preview" android:allowBackup="false" android:usesCleartextTraffic="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity android:name="net.clearphone.mirror.MainActivity" android:exported="true">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
         </activity>
         <activity android:name="net.clearphone.mirror.PairScanActivity" android:exported="false" android:screenOrientation="portrait"/>
         <service android:name="net.clearphone.mirror.MirrorService" android:exported="false" android:foregroundServiceType="mediaProjection"/>
-        <service android:name="net.clearphone.mirror.TouchService" android:label="轻投屏 0.11.1：已授权会话里的单指触控" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:exported="true">
+        <service android:name="net.clearphone.mirror.TouchService" android:label="轻投屏 0.12.1：已授权会话里的单指触控" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:exported="true">
             <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
             <meta-data android:name="android.accessibilityservice" android:resource="@xml/touch"/>
         </service>

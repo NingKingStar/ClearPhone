@@ -132,7 +132,8 @@ public final class MainActivity extends Activity {
     private LinearLayout morePanel;
     private EditText pairField;
     private Switch controlSwitch;
-    private Switch shareControlSwitch;
+    private Switch shareControlSwitch,audioSwitch;
+    private MirrorService pendingAudio;
     private final Button[] qualityButtons = new Button[QUALITIES.length];
     private final Button[] frameButtons = new Button[FRAMES.length];
 
@@ -465,6 +466,20 @@ public final class MainActivity extends Activity {
         });
         controlTitle.addView(shareControlSwitch);
         add(control, controlTitle, 0, 0);
+        audioSwitch = new Switch(this);
+        styleSwitch(audioSwitch);
+        audioSwitch.setText("允许本次共享媒体声音");
+        audioSwitch.setOnCheckedChangeListener((button,checked)->{
+            if(syncingControl)return;
+            MirrorService sharing=MirrorService.audioSession();
+            if(sharing==null)return;
+            if(checked&&checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
+                pendingAudio=sharing;
+                requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},701);
+            }else sharing.allowAudio(checked);
+        });
+        add(control,audioSwitch,10,0);
+        add(control,text("系统会请求录音权限，仅共享允许采集的媒体和游戏声音，不采集麦克风。在电脑设置中选择电脑播放。",12,FAINT,false),4,0);
         accessibilityShareView = text("", 12, MUTED, false);
         add(control, accessibilityShareView, 5, 0);
         Button openAccessibility = button("打开无障碍设置", BUTTON_SECONDARY);
@@ -1109,6 +1124,12 @@ public final class MainActivity extends Activity {
         draw();
     }
 
+    @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
+        super.onRequestPermissionsResult(code,permissions,results);
+        if(code!=701)return;
+        MirrorService session=pendingAudio;pendingAudio=null;
+        if(session!=null&&results.length>0&&results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)session.allowAudio(true);
+    }
     @Override protected void onResume() {
         super.onResume();
         refreshing = true;
@@ -1137,6 +1158,9 @@ public final class MainActivity extends Activity {
         boolean accessibility = TouchService.available();
         boolean control = MirrorService.controlPreferred(this);
         syncingControl = true;
+        MirrorService session=MirrorService.audioSession();
+        audioSwitch.setEnabled(session!=null&&pendingAudio==null);
+        audioSwitch.setChecked(session!=null&&session.audioAllowed());
         if (controlSwitch.isChecked() != control) controlSwitch.setChecked(control);
         if (shareControlSwitch.isChecked() != control) shareControlSwitch.setChecked(control);
         syncingControl = false;
