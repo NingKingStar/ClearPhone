@@ -1,0 +1,163 @@
+#pragma once
+
+#include <QObject>
+#include <QProcess>
+#include <QRect>
+#include <QTimer>
+#include <QVariantList>
+#include <QVariantMap>
+
+#include <optional>
+
+namespace clearphone {
+
+class DeviceStore;
+
+class DirectController : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(bool available READ available NOTIFY statusChanged)
+    Q_PROPERTY(bool ready READ ready NOTIFY statusChanged)
+    Q_PROPERTY(bool running READ running NOTIFY statusChanged)
+    Q_PROPERTY(bool paused READ paused NOTIFY statusChanged)
+    Q_PROPERTY(bool frameReady READ frameReady NOTIFY statusChanged)
+    Q_PROPERTY(bool canRetry READ canRetry NOTIFY statusChanged)
+    Q_PROPERTY(bool dockVisible READ dockVisible NOTIFY dockChanged)
+    Q_PROPERTY(int dockX READ dockX NOTIFY dockChanged)
+    Q_PROPERTY(int dockY READ dockY NOTIFY dockChanged)
+    Q_PROPERTY(int actualFps READ actualFps NOTIFY statusChanged)
+    Q_PROPERTY(QString notice READ notice NOTIFY statusChanged)
+    Q_PROPERTY(QString error READ error NOTIFY statusChanged)
+    Q_PROPERTY(QVariantList devices READ devices NOTIFY devicesChanged)
+    Q_PROPERTY(QVariantList profiles READ profiles NOTIFY profilesChanged)
+    Q_PROPERTY(bool autoBlocked READ autoBlocked NOTIFY statusChanged)
+
+public:
+    explicit DirectController(DeviceStore *store, QObject *parent = nullptr);
+    ~DirectController() override;
+
+    bool available() const { return m_available; }
+    bool ready() const { return m_ready; }
+    bool running() const { return m_running; }
+    bool paused() const { return m_paused; }
+    bool frameReady() const { return m_frameReady; }
+    bool canRetry() const { return m_canRetry; }
+    bool dockVisible() const { return m_dockVisible; }
+    int dockX() const { return m_dockX; }
+    int dockY() const { return m_dockY; }
+    int actualFps() const { return m_actualFps; }
+    QString notice() const { return m_notice; }
+    QString error() const { return m_error; }
+    QVariantList devices() const { return m_devices; }
+    QVariantList profiles() const;
+    bool autoBlocked() const { return m_autoBlocked; }
+
+    Q_INVOKABLE void refreshDevices();
+    Q_INVOKABLE bool start(const QVariantMap &options);
+    Q_INVOKABLE bool stop();
+    Q_INVOKABLE bool retry();
+    Q_INVOKABLE bool connectSaved(const QString &id = {});
+    Q_INVOKABLE bool wirelessPair(const QString &endpoint, const QString &code);
+    Q_INVOKABLE bool wirelessConnect(const QString &endpoint);
+    Q_INVOKABLE bool forget(const QString &id);
+    Q_INVOKABLE bool setPreference(const QString &id, bool automatic);
+    Q_INVOKABLE void bringDirect();
+    Q_INVOKABLE void sendNav(const QString &action);
+    Q_INVOKABLE void copyText(const QString &text);
+    void close();
+
+signals:
+    void statusChanged();
+    void devicesChanged();
+    void profilesChanged();
+    void dockChanged();
+    void firstFrame();
+    void viewEnded();
+    void message(const QString &text);
+
+private:
+    struct CommandResult {
+        int code = 1;
+        QString out;
+        QString err;
+        bool timedOut = false;
+    };
+
+    QString locateRoot() const;
+    bool ensureAdb(QString *error = nullptr);
+    CommandResult runCommand(const QString &program, const QStringList &arguments,
+                             const QProcessEnvironment &environment,
+                             const QString &workingDirectory, int timeoutMs,
+                             const QByteArray &input = {}) const;
+    QProcessEnvironment safeEnvironment() const;
+    QProcessEnvironment adbEnvironment() const;
+    QVariantList parseDeviceRows(const QString &text) const;
+    QVariantMap deviceIdentity(const QString &serial) const;
+    QString profileId(const QVariantMap &identity, const QString &mode) const;
+    QString adbProp(const QString &serial, const QString &property, int timeoutMs = 1500) const;
+    bool phoneUnlocked(const QString &serial) const;
+    int targetSize(const QString &resolution, const QString &wmSize) const;
+    bool selectedEndpoint(const QString &raw, QString *ip, quint16 *port,
+                          QString *error) const;
+    bool startInternal(const QVariantMap &options, bool resuming = false);
+    void parseScrcpyLine(const QByteArray &line);
+    void processFinished(int exitCode);
+    void suspendFor(const QString &reason);
+    void beginStandby(const QVariantMap &plan, const QString &reason);
+    bool retryWaiting(bool manual = false);
+    void stopProcess(bool keepWaiting);
+    void updateDockWindow();
+    void setNotice(const QString &notice);
+    void setError(const QString &error);
+    void emitStatus();
+    quintptr findScrcpyWindow(quint64 processId, QRect *rect = nullptr) const;
+
+    DeviceStore *m_store = nullptr;
+    QByteArray m_identitySalt;
+    QString m_root;
+    QString m_adbPath;
+    QString m_scrcpyPath;
+    QString m_serverPath;
+    bool m_available = false;
+    bool m_ready = false;
+    bool m_running = false;
+    bool m_paused = false;
+    bool m_frameReady = false;
+    bool m_canRetry = false;
+    bool m_dockVisible = false;
+    bool m_busy = false;
+    bool m_refreshing = false;
+    bool m_stopping = false;
+    bool m_autoBlocked = false;
+    int m_dockX = 0;
+    int m_dockY = 0;
+    int m_actualFps = 0;
+    QString m_notice;
+    QString m_error;
+    QVariantList m_devices;
+    QProcess *m_adbServer = nullptr;
+    QProcess *m_scrcpy = nullptr;
+    QByteArray m_stdoutBuffer;
+    QByteArray m_stderrBuffer;
+    QTimer m_windowTimer;
+    QTimer m_watchTimer;
+    QTimer m_retryTimer;
+    int m_retryDelay = 850;
+    int m_revision = 0;
+    int m_adbPort = 0;
+    quint64 m_scrcpyPid = 0;
+    QString m_scrcpyTitle;
+    QVariantMap m_activePlan;
+    QVariantMap m_standbyPlan;
+    QByteArray m_generation;
+    QString m_quarterTurnTitle;
+    bool m_textureReported = false;
+    bool m_checkingGuard = false;
+    bool m_transportLost = false;
+    bool m_hadFrame = false;
+    QString m_lastPairIp;
+    quint16 m_lastPairPort = 0;
+    QList<qint64> m_wirelessAttempts;
+};
+
+} // namespace clearphone
+

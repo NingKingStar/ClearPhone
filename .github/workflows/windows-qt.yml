@@ -1,0 +1,47 @@
+name: ClearPhone Qt desktop
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v0.13.0*']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Qt 6.8.3
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          arch: 'win64_msvc2022_64'
+          modules: 'qtmultimedia'
+          cache: true
+      - name: Fetch FFmpeg development files
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'ffmpeg.zip'
+          $dir = Join-Path $env:RUNNER_TEMP 'ffmpeg'
+          curl.exe -L --fail --retry 3 -o $zip 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-lgpl-shared.zip'
+          Expand-Archive -Path $zip -DestinationPath $dir -Force
+          $root = Get-ChildItem $dir -Directory | Select-Object -First 1
+          New-Item -ItemType Directory -Force desktop\third_party\ffmpeg | Out-Null
+          Copy-Item (Join-Path $root.FullName 'bin'),(Join-Path $root.FullName 'include'),(Join-Path $root.FullName 'lib') desktop\third_party\ffmpeg -Recurse -Force
+          Copy-Item (Join-Path $root.FullName 'LICENSE.txt') desktop\third_party\ffmpeg\LICENSE.txt -Force
+      - name: Configure
+        shell: pwsh
+        run: cmake -S desktop -B desktop/build -G "Visual Studio 17 2022" -A x64 "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR"
+      - name: Build
+        shell: pwsh
+        run: cmake --build desktop/build --config Release --parallel
+      - name: Test
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:QT_ROOT_DIR\bin;$PWD\desktop\third_party\ffmpeg\bin;$env:PATH"
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          & .\desktop\build\Release\ClearPhoneTests.exe -o test-results.txt,txt
+          if ($LASTEXITCODE -ne 0) { Get-Content test-results.txt; exit $LASTEXITCODE }
+          Get-Content test-results.txt

@@ -1,0 +1,71 @@
+#pragma once
+
+#include "DeviceStore.h"
+#include "DirectController.h"
+#include "MirrorSession.h"
+
+#include <QObject>
+#include <QVariantList>
+
+namespace clearphone {
+
+class AppController : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(QVariantList interfaces READ interfaces NOTIFY interfacesChanged)
+    Q_PROPERTY(QVariantList profiles READ profiles NOTIFY profilesChanged)
+    Q_PROPERTY(QString selectedInterface READ selectedInterface WRITE setSelectedInterface
+                   NOTIFY selectedInterfaceChanged)
+    Q_PROPERTY(QString notice READ notice NOTIFY noticeChanged)
+    Q_PROPERTY(bool noticeIsError READ noticeIsError NOTIFY noticeChanged)
+    Q_PROPERTY(QString version READ version CONSTANT)
+
+public:
+    explicit AppController(QObject *parent = nullptr);
+    ~AppController() override;
+
+    QVariantList interfaces() const { return m_interfaces; }
+    QVariantList profiles() const;
+    QString selectedInterface() const { return m_selectedInterface; }
+    void setSelectedInterface(const QString &address);
+    QString notice() const { return m_notice; }
+    bool noticeIsError() const { return m_noticeIsError; }
+    QString version() const;
+
+    DirectController *direct() { return &m_direct; }
+    MirrorSession *mirror() { return &m_mirror; }
+
+    Q_INVOKABLE void refresh();
+    Q_INVOKABLE void refreshInterfaces();
+    Q_INVOKABLE bool startReverse(const QString &address, bool discover);
+    Q_INVOKABLE bool connectPhone(const QString &code);
+    Q_INVOKABLE bool startDirect(const QVariantMap &options);
+    Q_INVOKABLE bool answerNearby(const QString &id, bool allow, bool remember);
+    Q_INVOKABLE bool forgetProfile(const QString &id);
+    Q_INVOKABLE bool setProfileAutomatic(const QString &id, bool automatic);
+    Q_INVOKABLE bool connectProfile(const QString &id);
+    Q_INVOKABLE bool tryAutoConnect();
+    Q_INVOKABLE void clearNotice();
+    Q_INVOKABLE void shutdown();
+
+signals:
+    void interfacesChanged();
+    void profilesChanged();
+    void selectedInterfaceChanged();
+    void noticeChanged();
+
+private:
+    void setNotice(const QString &message, bool isError = false);
+    QVariantMap currentInterface(const QString &address) const;
+
+    DeviceStore m_directStore;
+    DeviceStore m_lanStore;
+    DirectController m_direct;
+    MirrorSession m_mirror;
+    QVariantList m_interfaces;
+    QString m_selectedInterface;
+    QString m_notice;
+    bool m_noticeIsError = false;
+    bool m_shuttingDown = false;
+};
+
+} // namespace clearphone

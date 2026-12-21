@@ -1,6 +1,0 @@
-{
-  "version": "0.12.2-preview",
-  "dependencies": {
-    "ws": "8.23.4"
-  }
-}

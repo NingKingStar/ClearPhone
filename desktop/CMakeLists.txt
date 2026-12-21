@@ -1,0 +1,113 @@
+cmake_minimum_required(VERSION 3.24)
+
+project(ClearPhone VERSION 0.13.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTORCC ON)
+
+find_package(Qt6 6.8 REQUIRED COMPONENTS
+    Core
+    Gui
+    Network
+    Multimedia
+    Quick
+    QuickControls2
+    Test
+    Widgets
+)
+
+qt_standard_project_setup(REQUIRES 6.8)
+
+set(CLEARPHONE_FFMPEG_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/ffmpeg")
+set(CLEARPHONE_FFMPEG_INCLUDE "${CLEARPHONE_FFMPEG_ROOT}/include")
+set(CLEARPHONE_FFMPEG_LIB "${CLEARPHONE_FFMPEG_ROOT}/lib")
+
+add_library(clearphone_core STATIC
+    src/AppController.cpp
+    src/AppController.h
+    src/CryptoIdentity.cpp
+    src/CryptoIdentity.h
+    src/DeviceStore.cpp
+    src/DeviceStore.h
+    src/DirectController.cpp
+    src/DirectController.h
+    src/MirrorSession.cpp
+    src/MirrorSession.h
+    src/Protocol.cpp
+    src/Protocol.h
+    src/VideoDecoder.cpp
+    src/VideoDecoder.h
+    third_party/qrcodegen/qrcodegen.cpp
+)
+
+target_include_directories(clearphone_core
+    PUBLIC
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+        "${CLEARPHONE_FFMPEG_INCLUDE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/third_party/qrcodegen"
+)
+
+target_link_libraries(clearphone_core
+    PUBLIC
+        Qt6::Core
+        Qt6::Gui
+        Qt6::Network
+        Qt6::Multimedia
+        "${CLEARPHONE_FFMPEG_LIB}/avcodec.lib"
+        "${CLEARPHONE_FFMPEG_LIB}/avutil.lib"
+        "${CLEARPHONE_FFMPEG_LIB}/swscale.lib"
+)
+
+if(WIN32)
+    target_link_libraries(clearphone_core PUBLIC bcrypt user32 dwmapi shell32)
+    target_compile_definitions(clearphone_core PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN)
+endif()
+
+qt_add_executable(ClearPhone WIN32
+    src/main.cpp
+    src/QrImageProvider.cpp
+    src/QrImageProvider.h
+    src/VideoItem.cpp
+    src/VideoItem.h
+    src/WindowHotkey.cpp
+    src/WindowHotkey.h
+)
+
+target_link_libraries(ClearPhone PRIVATE
+    clearphone_core
+    Qt6::Quick
+    Qt6::QuickControls2
+    Qt6::Widgets
+)
+
+qt_add_qml_module(ClearPhone
+    URI ClearPhone
+    VERSION 1.0
+    QML_FILES
+        qml/Main.qml
+        qml/DirectDock.qml
+        qml/CpButton.qml
+        qml/CpCombo.qml
+        qml/CpField.qml
+        qml/CpCheck.qml
+        qml/SectionTitle.qml
+        qml/VideoFrame.qml
+)
+
+set_target_properties(ClearPhone PROPERTIES
+    OUTPUT_NAME "ClearPhone"
+    WIN32_EXECUTABLE TRUE
+)
+
+enable_testing()
+add_executable(ClearPhoneTests
+    tests/tst_clearphone.cpp
+)
+target_link_libraries(ClearPhoneTests PRIVATE
+    clearphone_core
+    Qt6::Test
+)
+add_test(NAME ClearPhoneTests COMMAND ClearPhoneTests)
+

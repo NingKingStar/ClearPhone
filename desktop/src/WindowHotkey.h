@@ -1,0 +1,65 @@
+#pragma once
+
+#include <QAbstractNativeEventFilter>
+#include <QObject>
+#include <QPointer>
+#include <QString>
+
+class QAction;
+class QMenu;
+class QSystemTrayIcon;
+class QWindow;
+
+class WindowHotkey : public QObject, public QAbstractNativeEventFilter {
+    Q_OBJECT
+    Q_PROPERTY(QString selectedOption READ selectedOption NOTIFY optionChanged)
+    Q_PROPERTY(QString keyName READ keyName NOTIFY statusChanged)
+    Q_PROPERTY(QString statusText READ statusText NOTIFY statusChanged)
+    Q_PROPERTY(QString warning READ warning NOTIFY statusChanged)
+    Q_PROPERTY(bool available READ available NOTIFY statusChanged)
+    Q_PROPERTY(bool trayAvailable READ trayAvailable NOTIFY statusChanged)
+
+public:
+    explicit WindowHotkey(QObject *parent = nullptr);
+    ~WindowHotkey() override;
+
+    bool attach(QWindow *window);
+
+    QString selectedOption() const { return m_option; }
+    QString keyName() const { return m_keyName; }
+    QString statusText() const { return m_statusText; }
+    QString warning() const { return m_warning; }
+    bool available() const { return !m_keyName.isEmpty(); }
+    bool trayAvailable() const { return m_tray != nullptr; }
+
+    Q_INVOKABLE bool setOption(const QString &option);
+    Q_INVOKABLE void toggleWindow();
+    Q_INVOKABLE void hideWindow();
+    Q_INVOKABLE void showWindow();
+    Q_INVOKABLE void minimizeWindow();
+    Q_INVOKABLE void quitApplication();
+
+signals:
+    void optionChanged();
+    void statusChanged();
+
+protected:
+    bool nativeEventFilter(const QByteArray &eventType, void *message, qintptr *result) override;
+
+private:
+    void registerHotkey();
+    void unregisterHotkey();
+    void updateStatus();
+    void createTray();
+    QIcon trayIcon() const;
+
+    QPointer<QWindow> m_window;
+    QSystemTrayIcon *m_tray = nullptr;
+    QString m_option = QStringLiteral("AUTO");
+    QString m_keyName;
+    QString m_statusText = QStringLiteral("正在检测隐藏快捷键");
+    QString m_warning;
+    bool m_filterInstalled = false;
+    bool m_registeredAlt = false;
+    bool m_registeredShift = false;
+};
