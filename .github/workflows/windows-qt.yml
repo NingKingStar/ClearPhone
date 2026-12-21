@@ -33,7 +33,22 @@ jobs:
           Copy-Item (Join-Path $root.FullName 'LICENSE.txt') desktop\third_party\ffmpeg\LICENSE.txt -Force
       - name: Configure
         shell: pwsh
-        run: cmake -S desktop -B desktop/build -G "Visual Studio 17 2022" -A x64 "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR"
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $version = (& $vswhere -latest -products * `
+            -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 `
+            -property installationVersion | Select-Object -First 1).Trim()
+          if (-not $version) { throw 'No Visual Studio C++ toolchain was found.' }
+          $major = [int]($version.Split('.')[0])
+          $generator = if ($major -ge 18) {
+            'Visual Studio 18 2026'
+          } elseif ($major -eq 17) {
+            'Visual Studio 17 2022'
+          } else {
+            throw "Unsupported Visual Studio version: $version"
+          }
+          Write-Host "Using $generator from Visual Studio $version"
+          cmake -S desktop -B desktop/build -G $generator -A x64 "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR"
       - name: Build
         shell: pwsh
         run: cmake --build desktop/build --config Release --parallel
