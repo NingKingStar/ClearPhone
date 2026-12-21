@@ -1,8 +1,8 @@
 # ClearPhone 轻投屏
 
-[下载 Windows x64 便携包](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Windows-x64-0.12.1-preview.zip) · [下载 Android 0.12.1 预览 APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Android-0.12.1-preview.apk) · [English](README.en.md) · [全部版本](https://github.com/NingKingStar/ClearPhone/releases)
+[下载 Windows x64 便携包](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.2-preview/ClearPhone-Windows-x64-0.12.2-preview.zip) · [下载 Android 0.12.1 预览 APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Android-0.12.1-preview.apk) · [English](README.en.md) · [全部版本](https://github.com/NingKingStar/ClearPhone/releases)
 
-在 Windows 上查看和操作自己的 Android 手机。启动后，居中的连接窗口会直接显示在前台。连接页保持固定大小，在窗口内滚动，切换连接方式或展开选项不会移动窗口。最近任务、桌面和返回键跟随画面下边缘。要在解锁后继续操作，推荐使用**手机直控**。此模式无需安装手机应用。
+在 Windows 上查看和操作自己的 Android 手机。启动后，居中的连接窗口会直接显示在前台。窗口使用轻投屏自绘的无边框标题栏，顶部显示当前程序版本，不再出现 Edge 的原生标题栏。连接页固定为 434 × 544 的适配大小，在窗口内滚动，切换连接方式或展开选项不会移动或缩放窗口。自绘标题栏可以拖动窗口，并提供最小化、隐藏和退出操作。最近任务、桌面和返回键跟随画面下边缘。要在解锁后继续操作，推荐使用**手机直控**。此模式无需安装手机应用。
 
 **我的设备**　首次直控时可勾选「记住此设备」和「启动时自动连接」。每次启动只自动连接最后指定的设备，核对已授权的 ADB 身份后恢复连接方式、画质、帧率、声音和窗口位置。主动断开后本次不再自动连接。忘记设备会删除本地偏好，不会撤销 Android 调试授权。局域网支持智能画质，触控使用本机 WebSocket 通道，失败时回退 HTTP。
 
@@ -43,6 +43,7 @@
 
 | 版本 | 内容 |
 | --- | --- |
+| [v0.12.2-preview](https://github.com/NingKingStar/ClearPhone/releases/tag/v0.12.2-preview) | Windows 桌面窗口修订。顶部版本与发行版一致，启动自动居中并显示，改用自绘无边框窗口，连接页固定大小且切换时不再移动。 |
 | [v0.12.1-preview](https://github.com/NingKingStar/ClearPhone/releases/tag/v0.12.1-preview) | 可信设备、自动恢复、WebSocket 触控、智能画质和声音选择。 |
 | [v0.11.1-dev](https://github.com/NingKingStar/ClearPhone/releases/tag/v0.11.1-dev) | 按照 Android 设计定稿重做原生界面，包括雕塑首页、主扫描入口、双列配对入口、底部扫码切换器、暖白粘贴页和共享仪表盘。 |
 | [v0.11-dev](https://github.com/NingKingStar/ClearPhone/releases/tag/v0.11-dev) | Android 原生界面重做、真实扫码与手电筒、配对校验、会话信息、锁屏自动恢复路径和独立签名预览 APK。附完整 Android 工程。 |
@@ -51,11 +52,11 @@
 | [v0.10-dev](https://github.com/NingKingStar/ClearPhone/releases/tag/v0.10-dev) | 优化前的完整 Windows 原包和配套 APK。 |
 | [v0.2-dev](https://github.com/NingKingStar/ClearPhone/releases/tag/v0.2-dev) | 历史启动器和 APK。缺少对应脚本及运行环境，启动器无法单独运行。 |
 
-每个版本附 `SHA256SUMS.txt`。在 PowerShell 运行 `Get-FileHash .\ClearPhone-Windows-x64-0.10.2.zip`，将 SHA-256 与清单中的对应行比对。
+每个版本附 `SHA256SUMS.txt`。在 PowerShell 运行 `Get-FileHash .\ClearPhone-Windows-x64-0.12.2-preview.zip`，将 SHA-256 与清单中的对应行比对。
 
 ## 源码与开发
 
-`clear-phone.cjs` 启动本地服务，`index.html` 包含连接页和局域网投屏界面。`scrcpy.cjs` 和 `wireless-adb.cjs` 管理设备与直控会话，`phone-tls.cjs` 和 `reverse-lan.cjs` 负责两种局域网连接方向。`PhoneWindow.cs` 负责启动时显示与居中连接窗口、保存连接页位置、为投屏调整窗口，以及定位直控底栏。连接页的页眉和页脚固定，只有主要内容滚动，页面不会根据选项内容请求修改窗口大小。
+`clear-phone.cjs` 启动本地服务，`index.html` 包含连接页和局域网投屏界面。`scrcpy.cjs` 和 `wireless-adb.cjs` 管理设备与直控会话，`phone-tls.cjs` 和 `reverse-lan.cjs` 负责两种局域网连接方向。`PhoneWindow.cs` 负责启动时显示与居中无边框窗口、裁剪圆角外框、处理拖动和最小化、保存连接页位置、为投屏调整窗口，以及定位直控底栏。连接页的页眉和页脚固定，只有主要内容滚动，页面不会根据选项内容请求修改窗口大小。投屏按实际手机画面比例调整窗口，返回连接页时恢复之前的位置和尺寸。
 
 Android 0.12.1 工程位于 [`android`](android/README.md)。它包含原生 Java 界面、扫码页、共享服务、恢复逻辑、独立包名构建脚本和双语文档。可并排安装的预览包重新签名。要覆盖更新原 0.10 APK，发布者仍须使用原签名私钥和原包名。锁屏后是否保留媒体投影授权由 Android 决定。保留时解锁会自动恢复。系统撤销授权时，安卓强制重新确认共享，应用保留原配对，无需重新输码。
 

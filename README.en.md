@@ -1,8 +1,8 @@
 # ClearPhone
 
-[Download for Windows x64](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Windows-x64-0.12.1-preview.zip) · [Download Android 0.12.1 preview](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Android-0.12.1-preview.apk) · [中文](README.md) · [All releases](https://github.com/NingKingStar/ClearPhone/releases)
+[Download for Windows x64](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.2-preview/ClearPhone-Windows-x64-0.12.2-preview.zip) · [Download Android 0.12.1 preview](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Android-0.12.1-preview.apk) · [中文](README.md) · [All releases](https://github.com/NingKingStar/ClearPhone/releases)
 
-View and control your Android phone on Windows. The centered setup window appears in the foreground when launched. It keeps a fixed size and scrolls inside, so changing connection methods or opening options does not move the window. Recents, Home and Back follow the bottom edge of the picture. For automatic resume after unlock, use **direct control**. This mode needs no phone app.
+View and control your Android phone on Windows. The centered setup window appears in the foreground when launched. It uses a custom frameless ClearPhone title bar that shows the current application version and replaces Edge's native title bar. The setup page stays at an adapted 434 × 544 size and scrolls internally, so changing connection methods or opening options does not move or resize the window. Drag the custom title bar to move the window; use its controls to minimize, hide or exit. Recents, Home and Back follow the bottom edge of the picture. For automatic resume after unlock, use **direct control**. This mode needs no phone app.
 
 **My devices** — Enable Remember device and Auto-connect at startup on the first direct connection. The last device selected for automatic connection is checked against authorized ADB devices. Saved settings include transport, quality, frame rate, audio and window bounds. Stop suppresses reconnection until the next launch. Forget removes local preferences, leaving Android debugging permissions unchanged. LAN mode supports adaptive quality and local WebSocket touch with HTTP fallback.
 
@@ -43,6 +43,7 @@ Video resumes automatically after unlock while the control connection and sharin
 
 | Version | Contents |
 | --- | --- |
+| [v0.12.2-preview](https://github.com/NingKingStar/ClearPhone/releases/tag/v0.12.2-preview) | Windows desktop window revision. The displayed version matches the release, startup centers and shows the window, the custom frameless frame replaces the native title bar, and the fixed-size setup page stays in place during transitions. |
 | [v0.12.1-preview](https://github.com/NingKingStar/ClearPhone/releases/tag/v0.12.1-preview) | Trusted devices, automatic recovery, WebSocket input, adaptive quality and audio. |
 | [v0.11.1-dev](https://github.com/NingKingStar/ClearPhone/releases/tag/v0.11.1-dev) | Rebuilds the native Android interface to follow the approved design, including the sculptural home page, primary scanner entry, paired two-column actions, bottom scan switcher, warm paste sheet and sharing instrument panel. |
 | [v0.11-dev](https://github.com/NingKingStar/ClearPhone/releases/tag/v0.11-dev) | Native Android interface redesign, real scanner and torch, strict pairing validation, session details, automatic lock-recovery path and an independently signed preview APK. Includes the complete Android project. |
@@ -51,11 +52,11 @@ Video resumes automatically after unlock while the control connection and sharin
 | [v0.10-dev](https://github.com/NingKingStar/ClearPhone/releases/tag/v0.10-dev) | Complete original Windows package and matching APK before the desktop changes. |
 | [v0.2-dev](https://github.com/NingKingStar/ClearPhone/releases/tag/v0.2-dev) | Archived launcher and APK. The launcher cannot run alone because the matching scripts and runtime are missing. |
 
-Each release includes `SHA256SUMS.txt`. Run `Get-FileHash .\ClearPhone-Windows-x64-0.10.2.zip` in PowerShell and compare the SHA-256 with the corresponding entry.
+Each release includes `SHA256SUMS.txt`. Run `Get-FileHash .\ClearPhone-Windows-x64-0.12.2-preview.zip` in PowerShell and compare the SHA-256 with the corresponding entry.
 
 ## Source and development
 
-`clear-phone.cjs` starts the local service. `index.html` implements setup and the LAN viewer. `scrcpy.cjs` and `wireless-adb.cjs` manage devices and direct control sessions. `phone-tls.cjs` and `reverse-lan.cjs` handle the two LAN connection directions. `PhoneWindow.cs` shows and centers the setup window on launch, preserves its bounds across viewer transitions and sizes the viewer, and positions the direct control navigation bar. The setup header and footer stay fixed while only the main content scrolls, so option changes do not request window resizing.
+`clear-phone.cjs` starts the local service. `index.html` implements setup and the LAN viewer. `scrcpy.cjs` and `wireless-adb.cjs` manage devices and direct control sessions. `phone-tls.cjs` and `reverse-lan.cjs` handle the two LAN connection directions. `PhoneWindow.cs` shows and centers the frameless window, clips its rounded outline, handles dragging and minimizing, preserves setup bounds, sizes the viewer, and positions the direct control navigation bar. The setup header and footer stay fixed while only the main content scrolls, so option changes do not request window resizing. The viewer follows the actual phone aspect ratio and restores the previous setup bounds when returning.
 
 The Android 0.12.1 project is in [`android`](android/README.en.md). It includes the native Java UI, scanner, sharing service, recovery logic, side-by-side build script and bilingual documentation. The preview is signed with a new key. Updating an original 0.10 APK in place still requires the publisher’s original private key and application ID. Android decides whether to retain the media-projection grant across lock. If it does, video resumes automatically after unlock. If the system revokes the grant, Android requires sharing confirmation again. The app retains the original pairing, so no new pairing code is needed.
 

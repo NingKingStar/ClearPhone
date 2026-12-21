@@ -1,14 +1,22 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>__CP_BOSS_TITLE__</title>
 <style>
-:root{color-scheme:light;font:13px/1.5 'Segoe UI Variable','Segoe UI','Microsoft YaHei',sans-serif;--ink:#161614;--muted:#66645f;--line:#16161417;--light:#faf9f6;--ease:cubic-bezier(.16,1,.3,1);font-variant-numeric:tabular-nums}
+:root{color-scheme:light;font:13px/1.5 'Segoe UI Variable','Segoe UI','Microsoft YaHei',sans-serif;--ink:#161614;--muted:#66645f;--line:#16161417;--light:#faf9f6;--ease:cubic-bezier(.16,1,.3,1);--chrome-bar:38px;--chrome-dark:30px;font-variant-numeric:tabular-nums}
 *{box-sizing:border-box;min-width:0}[hidden],#gesture-help,#scrcpy-heading,#notice:empty,#numbers:empty,#wireless-note:empty{display:none!important}
-body{margin:0;height:100dvh;color:var(--ink);background:#f5f4f0}
+html,body{margin:0;height:100dvh;overflow:hidden}body{color:var(--ink);background:#09090b}body[data-screen=setup]{background:#f5f4f0}
+#app-frame{position:absolute;left:0;top:0;width:434px;height:544px;display:flex;flex-direction:column;overflow:hidden;background:#f5f4f0;border-radius:14px;isolation:isolate}
 button,input,select{font:inherit;color:inherit;min-height:34px;background:white;padding:6px 10px;border:1px solid #16161425;border-radius:9px;max-width:100%}
 button,select,summary{cursor:pointer}button{transition:background-color .18s var(--ease),box-shadow .18s var(--ease)}button:hover:enabled{background:#f5f4f0}button:active:enabled{transform:translateY(1px)}:disabled{cursor:default;opacity:.53}:focus-visible{outline:2px solid #99835c;outline-offset:2px}
 svg{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;width:18px;height:18px;vertical-align:middle}
 p{margin:0}small,p,#footer-meta,#setup-options{color:var(--muted);font-size:12px;overflow-wrap:anywhere}
-body[data-screen=setup]{display:flex;flex-direction:column;align-items:center;justify-content:safe center;padding:10px;overflow:auto}
-body[data-screen=setup] #stage,body[data-screen=viewer]>:is(header,footer){display:none}
+#window-bar{flex:none;width:100%;height:var(--chrome-bar);display:flex;align-items:center;gap:9px;padding:0 8px 0 13px;background:#f5f4f0;border-bottom:1px solid var(--line);position:relative;z-index:10;user-select:none;cursor:default}
+.window-brand{display:flex;align-items:center;gap:7px;white-space:nowrap;color:#242426;font-size:14px;font-weight:650;letter-spacing:-.01em}
+.window-brand>svg{width:24px;height:24px}.window-brand small{font:500 10px/1 Consolas,monospace;color:#8a8882;letter-spacing:.02em;padding:3px 5px;border:1px solid #16161412;border-radius:6px;background:#faf9f6}
+.window-drag{flex:1;align-self:stretch;min-width:12px;cursor:grab}.window-drag:active{cursor:grabbing}
+.window-actions{display:flex;align-items:center;gap:2px}.window-actions button{display:grid;place-items:center;width:28px;height:28px;min-height:0;padding:5px;border:0;border-radius:8px;background:transparent;color:#66645f}.window-actions button:hover:enabled{background:#f0efeb;color:#161614}.window-actions svg{width:15px;height:15px}
+#quit:hover:enabled{background:#fceaea;color:#be2323}
+#window-edge{position:absolute;inset:0;border-radius:14px;pointer-events:none;z-index:60;box-shadow:inset 0 0 0 1px #16161416}
+body[data-screen=setup] #app-frame{align-items:center;justify-content:flex-start;padding:0 10px 10px}body[data-screen=setup] #window-bar{margin:0 -10px;width:calc(100% + 20px)}
+body[data-screen=setup] #stage,body[data-screen=viewer] #app-frame>:is(header,footer){display:none}
 header,footer{flex:none;width:min(100%,400px);border:1px solid var(--line);background:white}
 header{border-radius:18px 18px 0 0;border-bottom:none;padding:14px 18px 0;display:flex;flex-direction:column;gap:10px;flex:0 1 440px;min-height:190px}
 #setup-content{flex:1;min-height:0;display:flex;flex-direction:column;gap:11px;overflow:auto;overflow-anchor:none;scrollbar-width:thin;scrollbar-gutter:stable both-edges;margin-inline:-16px;padding:3px 6px 10px;scroll-padding-block:10px}
@@ -19,9 +27,8 @@ header{border-radius:18px 18px 0 0;border-bottom:none;padding:14px 18px 0;displa
 .guide{margin:0;list-style:none;padding:12px;background:var(--light);border-radius:11px;display:grid;gap:10px;counter-reset:step;color:#52514d;font-size:12px}
 .guide li{display:flex;align-items:baseline;gap:9px}.guide li:before{counter-increment:step;content:counter(step);flex:none;font:12px/20px Consolas,monospace;background:#ebe9e2;width:20px;text-align:center;border-radius:50%}
 #pair-form[hidden]+.guide{display:none}
-#setup-heading,.row,#live,#footer-meta{display:flex;align-items:center;gap:8px}#setup-heading{font-size:16px;font-weight:650}#setup-heading small{font:11px Consolas,monospace}#setup-heading>svg{width:25px;height:25px}
-#setup-heading button{border:none;min-height:28px;width:28px;line-height:1;padding:4px;color:#52514d}#quit:hover:enabled{background:#fceaea;color:#be2323}
-#status{font-size:12px;font-weight:400;margin-left:auto;color:#52514d;white-space:nowrap}#status:before{content:'';width:7px;height:7px;display:inline-block;background:#aeaba4;border-radius:50%;margin:0 6px 1px 0}#status[data-led=on]:before{background:#16a34a}#status[data-led=wait]:before{background:#c27803}
+.row,#live,#footer-meta{display:flex;align-items:center;gap:8px}
+#status{font-size:12px;font-weight:450;color:#52514d;white-space:nowrap}#status:before{content:'';width:7px;height:7px;display:inline-block;background:#aeaba4;border-radius:50%;margin:0 6px 1px 0}#status[data-led=on]:before{background:#16a34a}#status[data-led=wait]:before{background:#c27803}
 #pair-switch,.segment{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
 #pair-switch{border-bottom:1px solid var(--line)}#pair-switch button,.segment button{border:none;color:var(--muted);background:transparent}
 #pair-switch button{padding:4px 0 10px;border-radius:0;font-size:14px;border-bottom:2px solid transparent;margin-bottom:-1px}#pair-switch button[aria-pressed=true]{border-color:var(--ink);color:var(--ink);font-weight:600}
@@ -50,7 +57,12 @@ details{border-top:1px solid var(--line);padding-top:8px}summary{display:flex;al
 #nearby-request .row button{flex:1}#nearby-allow{background:#173c2c;color:white;border-color:#173c2c}
 #nearby-allow:hover:enabled{background:#245b42}#qr-backup{margin-top:3px}#qr-backup[open]{display:grid;gap:9px}#reverse-cancel{color:#9b352b}
 footer{border-radius:0 0 18px 18px;padding:10px 18px;background:var(--light);box-shadow:0 6px 18px #16161407}#footer-meta{flex-wrap:wrap;gap:5px;justify-content:space-between}#notice,#numbers{width:100%}#boss-status.warn{color:#925d03}
-body[data-screen=viewer],#stage{overflow:hidden;background:#09090b}#stage{position:relative;width:100%;height:100%;touch-action:none;user-select:none;--bar:42px}
+body[data-screen=viewer]{color:#f4f4f6}body[data-screen=viewer] #app-frame{background:#09090b}
+body[data-screen=viewer] #window-bar{height:var(--chrome-dark);background:#09090b;border-bottom-color:#ffffff12;color:#f4f4f6;padding-inline:12px 7px}
+body[data-screen=viewer] .window-brand{gap:6px;color:#f4f4f6;font-size:12.5px}body[data-screen=viewer] .window-brand>svg{width:20px;height:20px;color:#c9c8c3}body[data-screen=viewer] .window-brand small{color:#8a8882;background:#141417;border-color:#ffffff10}
+body[data-screen=viewer] #status{display:none}body[data-screen=viewer] .window-actions button{width:26px;height:25px;color:#b9b8b6}body[data-screen=viewer] .window-actions button:hover:enabled{background:#ffffff12;color:white}body[data-screen=viewer] #quit:hover:enabled{background:#c81e1e40;color:#ffb4b4}
+body[data-screen=viewer] #window-edge{box-shadow:inset 0 0 0 1px #ffffff1c}
+#stage{flex:1;min-height:0;position:relative;width:100%;overflow:hidden;background:#09090b;touch-action:none;user-select:none;--bar:42px}
 #picture,#touch-ink,#viewer-bar{position:absolute;display:block}#touch-ink{pointer-events:none;stroke:white;filter:drop-shadow(0 1px 2px #0006)}#touch-ring{fill:#ffffff32}#touch-path{opacity:.75}#touch-ink.pulse{animation:fade .19s ease-out both}@keyframes fade{to{opacity:0}}
 #viewer-bar{height:var(--bar);left:0;top:calc(100% - var(--bar));width:100%;z-index:2}
 #nav-actions,.tools{display:flex;align-items:center;background:rgba(27,27,31,.92);box-shadow:inset 0 0 0 1px #ffffff18;border-radius:15px;overflow:hidden}
@@ -60,9 +72,8 @@ body[data-screen=viewer],#stage{overflow:hidden;background:#09090b}#stage{positi
 @media(max-width:360px){body[data-screen=setup]{padding:5px}header,footer{padding-inline:11px}#setup-heading{gap:4px}#setup-heading small{display:none}button,select{padding-inline:6px}}
 @media(prefers-reduced-motion:reduce){*,*:before{animation:none!important;transition:none!important}}
 </style>
-<body data-screen="setup"><header>
-<div id="setup-heading"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="17" height="12" rx="3"/><path d="M6 20h6m-3-4v4"/><rect x="13" y="9" width="9" height="13" rx="2.5" fill="white"/><path d="M16.5 19h2"/></svg>轻投屏 <small>0.12.1</small><span id="status">未连接</span>
-<button id="hide-setup" type="button" title="隐藏" aria-label="隐藏" disabled><svg viewBox="0 0 20 20"><path d="M4 13h12"/></svg></button><button id="quit" type="button" title="退出" aria-label="退出"><svg viewBox="0 0 20 20"><path d="M5 5l10 10M5 15 15 5"/></svg></button></div>
+<body data-screen="setup" data-app="__CP_APP_MODE__"><div id="app-frame">
+<div id="window-bar"><div class="window-brand"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="17" height="12" rx="3"/><path d="M6 20h6m-3-4v4"/><rect x="13" y="9" width="9" height="13" rx="2.5" fill="white"/><path d="M16.5 19h2"/></svg><span>轻投屏</span><small>__CP_VERSION__</small></div><span id="status">未连接</span><div class="window-drag" id="window-drag" aria-hidden="true"></div><div class="window-actions"><button id="window-min" type="button" title="最小化" aria-label="最小化" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12"/></svg></button><button id="hide-setup" type="button" title="隐藏" aria-label="隐藏" disabled><svg viewBox="0 0 20 20"><path d="M4 14h12M6 6h8"/></svg></button><button id="quit" type="button" title="退出" aria-label="退出"><svg viewBox="0 0 20 20"><path d="M5 5l10 10M5 15 15 5"/></svg></button></div></div><header>
 <div id="pair-switch" role="group" aria-label="连接方式"><button type="button" id="scrcpy-toggle" aria-controls="scrcpy-panel" aria-pressed="true">手机直控</button><button type="button" id="lan-mode" aria-pressed="false">局域网投屏</button></div>
 <div id="setup-content">
 <p id="setup-copy">锁屏时暂停，解锁后自动恢复原设备。</p>
@@ -121,11 +132,11 @@ body[data-screen=viewer],#stage{overflow:hidden;background:#09090b}#stage{positi
 <main id="stage"><canvas id="picture" aria-label="手机画面" hidden></canvas><svg id="touch-ink" aria-hidden="true" hidden><polyline id="touch-path"/><circle id="touch-ring" r="9"/></svg><div id="hint"><div id="empty-state"><svg viewBox="0 0 28 28" aria-hidden="true"><rect x="2.5" y="5" width="17" height="12" rx="2"/><path d="M6 21h10m-5-4v4"/><rect x="17" y="10" width="8.5" height="14" rx="2"/><path d="M20.5 21.5h1.5"/></svg><strong id="hint-title">连接手机</strong><span id="hint-copy">选择附近连接或备用配对方式，投屏画面会显示在这里。</span></div></div><aside id="viewer-bar" aria-label="投屏工具"><nav hidden id="nav-actions" aria-label="手机导航"><button id="nav-recents" type="button" aria-label="最近任务" title="最近任务" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4.5" y="4.5" width="11" height="11" rx="2"/></svg></button><button id="nav-home" type="button" aria-label="桌面" title="桌面" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6"/></svg></button><button id="nav-back" type="button" aria-label="返回" title="返回" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M15 4 5 10l10 6z"/></svg></button></nav><div class="tools"><button id="viewer-menu" type="button" title="连接与设置" aria-label="连接与设置"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5h12M4 10h12M4 15h12"/><circle cx="8" cy="5" r="1.8" fill="#202d3a"/><circle cx="13" cy="10" r="1.8" fill="#202d3a"/><circle cx="7" cy="15" r="1.8" fill="#202d3a"/></svg></button><button id="viewer-hide" type="button" title="隐藏轻投屏" aria-label="隐藏轻投屏" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 14h12M6 6h8"/></svg></button></div></aside></main>
 <footer><div id="footer-meta"><span id="notice" role="status"></span><span id="numbers"></span><span id="boss-status" title="只隐藏轻投屏窗口">正在检测隐藏快捷键</span><span>本地直连</span><span id="gesture-help" title="滑动越过触控阈值后会实时跟手；鼠标保持静止才触发长按。">拖动：实时滑动 · 静止按住：长按</span></div></footer>
 <script nonce="__CP_KEY__" src="/qrcode.js"></script>
-<script nonce="__CP_KEY__">
+<div id="window-edge" aria-hidden="true"></div></div><script nonce="__CP_KEY__">
 'use strict';
 const key='__CP_KEY__', $=id=>document.getElementById(id), stage=$('stage'), canvas=$('picture'), ctx=canvas.getContext('2d',{alpha:false,desynchronized:true});
 const headers={'x-clear-phone':key};
-let remoteHidden=false,bossAvailable=false,phoneLocked=false,grantRequired=false,preferViewer=true,surfaceGeneration=0,surfaceReady=true;
+let remoteHidden=false,bossAvailable=false,windowReady=false,phoneLocked=false,grantRequired=false,preferViewer=true,surfaceGeneration=0,surfaceReady=true;
 let started=false,connected=false,quitting=false,videoIssue='',videoRetry=0,videoLive=false,canTouch=false,epoch=0,geom=null,decoder=null,latest=null,cfg=null,sizing={x:0,y:0,w:1,h:1};
 let pendingDecoder=null,decoderMode='';const hardwareFailed=new Set();
 let abort=null,revision=0,pointer=null,wireCount=0,presentCount=0,lastPTS=-1,lastShown=-1,fpsStamp=performance.now(),rate=[0,0],waiting=true,lastSync=0,waitingRate=false;
@@ -140,6 +151,31 @@ async function request(route,value){
 let nearbyRequestId='',nearbyAnswering=false;
 let interfacesLoading=false,pairMode='direct',reverseWaiting=false,reverseTimer=0,navAllowed=false,viewEpoch=0,viewDeadline=0,viewSent=0,viewBusy=false,viewGeneration=0,controlDeadline=0;
 function isViewer(){return document.body.dataset.screen==='viewer';}
+const appFrame=$('app-frame'),embeddedApp=document.body.dataset.app==='true';
+let frameW=434,frameH=544,frameX=0,frameY=0;
+function frameBounds(){
+ if(!embeddedApp)return {left:0,top:0,width:innerWidth,height:innerHeight};
+ const width=Math.min(innerWidth,Math.max(1,Number(screen.availWidth)||innerWidth));
+ const height=Math.min(innerHeight,Math.max(1,Number(screen.availHeight)||innerHeight));
+ return {
+  left:Math.max(0,Math.min(innerWidth-width,Number(screen.availLeft)||0)),
+  top:Math.max(0,Math.min(innerHeight-height,Number(screen.availTop)||0)),
+  width,height
+ };
+}
+function positionFrame(width,height,keepCenter=false){
+ const box=frameBounds();
+ const w=Math.max(200,Math.min(box.width,Math.round(width)));
+ const h=Math.max(180,Math.min(box.height,Math.round(height)));
+ if(keepCenter){frameX+=(frameW-w)/2;frameY+=(frameH-h)/2;}
+ else {frameX=box.left+(box.width-w)/2;frameY=box.top+(box.height-h)/2;}
+ frameW=w;frameH=h;
+ frameX=Math.max(box.left,Math.min(box.left+box.width-w,frameX));
+ frameY=Math.max(box.top,Math.min(box.top+box.height-h,frameY));
+ appFrame.style.width=w+'px';appFrame.style.height=h+'px';
+ appFrame.style.left=frameX+'px';appFrame.style.top=frameY+'px';
+}
+positionFrame(434,544);
 // Only the dedicated app window is sized. Never resize a regular browser tab.
 let sizeTimer,lastSize='';
 function scheduleSize(){
@@ -147,12 +183,12 @@ function scheduleSize(){
  if(!isViewer()||!surfaceReady||!geom||!document.title.includes(' · ')||remoteHidden||quitting)return;
  sizeTimer=setTimeout(()=>{
   if(!isViewer()||!surfaceReady||!geom||remoteHidden||quitting)return;
-  const dx=Math.max(0,outerWidth-innerWidth),dy=Math.max(0,outerHeight-innerHeight);
-  const bar=$('viewer-bar').offsetHeight;
-  const ratio=Math.min((screen.availHeight-dy-bar-8)/geom.h,(screen.availWidth-dx-8)/geom.w);
-  const w=geom.w*ratio,h=geom.h*ratio+bar;
-  const width=Math.round(Math.min(screen.availWidth,w+dx)*devicePixelRatio);
-  const height=Math.round(Math.min(screen.availHeight,h+dy)*devicePixelRatio);
+  const bar=$('viewer-bar').offsetHeight,chrome=$('window-bar').offsetHeight;
+  const box=frameBounds();
+  const ratio=Math.min((box.height-bar-chrome-8)/geom.h,(box.width-8)/geom.w);
+  const w=geom.w*ratio,h=geom.h*ratio+bar+chrome;
+  positionFrame(w,h,true);
+  const width=Math.round(frameW*devicePixelRatio),height=Math.round(frameH*devicePixelRatio);
   const stamp=[surfaceGeneration,width,height].join('/');if(stamp===lastSize)return;
   lastSize=stamp;request('/api/window/size',{width,height,version:surfaceGeneration}).catch(()=>{lastSize='';});
  },75);
@@ -163,6 +199,7 @@ function showSurface(view){
  // Changing between the setup view and the picture must keep the live session.
  // Only the input lease is reset. The video reader and paired control stay alive.
  cancelPointer();invalidateView();
+ if(view==='setup')positionFrame(434,544,true);
  document.body.dataset.screen=view;
  const stamp=++surfaceGeneration;surfaceReady=false;
  request('/viewer-mode',{mode:view,version:stamp}).then(r=>{if(stamp===surfaceGeneration&&r.ok){surfaceReady=true;scheduleSize();}}).catch(()=>{}).finally(()=>{if(stamp===surfaceGeneration){updateNav();if(isViewer())publishView();}});
@@ -235,7 +272,7 @@ function refreshControls(){
  $('paste-mode').setAttribute('aria-pressed',String(pairMode==='paste'));$('scan-mode').setAttribute('aria-pressed',String(pairMode==='scan'));
  $('pair-form').hidden=connected||reverseWaiting||pairMode!=='paste';$('reverse-panel').hidden=connected||pairMode!=='scan';$('reverse-address').disabled=started||reverseWaiting||interfacesLoading;$('reverse-start').disabled=started||reverseWaiting||interfacesLoading||!$('reverse-address').value;$('disconnect').hidden=!connected;
  $('quality').disabled=!connected;$('fps').disabled=!connected;$('connect').disabled=started;
- $('return-view').hidden=!connected;$('hide-setup').disabled=!bossAvailable;$('viewer-hide').disabled=!bossAvailable;
+ $('return-view').hidden=!connected;$('window-min').disabled=!windowReady||remoteHidden;$('hide-setup').disabled=!bossAvailable;$('viewer-hide').disabled=!bossAvailable;
  if(!connected)$('numbers').textContent='';
 }
 function discard(){
@@ -773,6 +810,32 @@ $('return-view').addEventListener('click',()=>{preferViewer=true;showSurface('vi
 $('viewer-menu').addEventListener('click',()=>{preferViewer=false;showSurface('setup');$('return-view').focus();});
 $('boss-choice').addEventListener('change',async e=>{try{await request('/api/window/hotkey',{option:e.target.value});}catch(err){say(err.message);}});
 for(const id of ['hide-setup','viewer-hide'])$(id).addEventListener('click',async()=>{try{await request('/api/window/hide',{});}catch(e){say(e.message);}});
+$('window-min').addEventListener('click',async()=>{try{await request('/api/window/action',{action:'minimize'});}catch(e){say(e.message);}});
+let frameDrag=null;const dragHandle=$('window-drag');
+function finishFrameDrag(e){
+ if(!frameDrag||e.pointerId!==frameDrag.id)return;
+ const drag=frameDrag;frameDrag=null;
+ if(dragHandle.hasPointerCapture(e.pointerId))dragHandle.releasePointerCapture(e.pointerId);
+ if(embeddedApp)request('/api/window/place',{x:Math.round(frameX*devicePixelRatio),y:Math.round(frameY*devicePixelRatio)}).catch(()=>{});
+}
+dragHandle.addEventListener('pointerdown',e=>{
+ if(!embeddedApp||e.button!==0||e.pointerType!=='mouse')return;
+ e.preventDefault();
+ frameDrag={id:e.pointerId,sx:e.clientX,sy:e.clientY,x:frameX,y:frameY};
+ dragHandle.setPointerCapture(e.pointerId);
+ // The kiosk window is a fixed full-screen surface while its native region
+ // moves. Client coordinates therefore match the helper's desktop point.
+ request('/api/window/action',{action:'drag',x:Math.round(e.clientX*devicePixelRatio),y:Math.round(e.clientY*devicePixelRatio)}).catch(err=>{say(err.message);finishFrameDrag(e);});
+});
+dragHandle.addEventListener('pointermove',e=>{
+ if(!frameDrag||e.pointerId!==frameDrag.id)return;
+ const box=frameBounds();
+ frameX=Math.max(box.left,Math.min(box.left+box.width-frameW,frameDrag.x+e.clientX-frameDrag.sx));
+ frameY=Math.max(box.top,Math.min(box.top+box.height-frameH,frameDrag.y+e.clientY-frameDrag.sy));
+ appFrame.style.left=frameX+'px';appFrame.style.top=frameY+'px';
+});
+dragHandle.addEventListener('pointerup',finishFrameDrag);
+dragHandle.addEventListener('pointercancel',finishFrameDrag);
 $('bring-direct').addEventListener('click',async()=>{try{await request('/api/window/direct',{});}catch(e){say(e.message);}});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&isViewer()){e.preventDefault();preferViewer=false;showSurface('setup');$('return-view').focus();}});
 for(const a of ['back','home','recents'])$('nav-'+a).addEventListener('click',async()=>{
@@ -943,11 +1006,11 @@ function poll(){
  const status=$('status'),pending=s.stalled||s.locked||s.grantRequired||s.directSession?.paused,live=s.connected||s.directSession?.running;
  status.dataset.led=pending?'wait':live?'on':'';status.textContent=pending?'已暂停':live?'已连接':reverseWaiting?'等待连接':'未连接';
  const pause=$('direct-pause');pause.hidden=s.directSession?.paused!==true;if(!pause.hidden)pause.textContent='直控：'+(s.directSession.notice||'已暂停，正在等待原手机。');
- const wasHidden=remoteHidden;remoteHidden=s.bossHidden===true;bossAvailable=s.bossAvailable===true;
+ const wasHidden=remoteHidden;remoteHidden=s.bossHidden===true;bossAvailable=s.bossAvailable===true;windowReady=s.windowReady===true;
  const badge=$('boss-status');badge.classList.toggle('warn',!!s.bossWarning||['conflict','unmatched','not-available'].includes(s.bossStatus));
  badge.textContent={ready:s.bossKey?s.bossKey+' 隐藏 / 恢复':'可手动隐藏，重开程序可恢复',conflict:'两个快捷键都被占用，可手动隐藏；重开程序可恢复',unmatched:'未找到窗口，未执行隐藏',starting:'快捷键启动中','waiting-release':'松开鼠标后隐藏','not-available':'快捷键服务不可用'}[s.bossStatus]||'正在检测隐藏快捷键';
  if(s.bossWarning)badge.textContent=s.bossWarning+' 已被占用'+(s.bossKey?'；当前仍是 '+s.bossKey:'；可手动隐藏');
- $('boss-choice').disabled=!bossAvailable;$('hide-setup').disabled=!bossAvailable;$('viewer-hide').disabled=!bossAvailable;
+ $('boss-choice').disabled=!bossAvailable;$('window-min').disabled=!windowReady||remoteHidden;$('hide-setup').disabled=!bossAvailable;$('viewer-hide').disabled=!bossAvailable;
  if(wasHidden!==remoteHidden){cancelPointer();invalidateView();renderScrcpy(scrcpyState);if(!remoteHidden){lastSize='';scheduleSize();}}
  if(reverseWaiting&&s.reverse==='waiting')renderNearby(s.discovery);
  if(reverseWaiting&&s.connected&&s.reverse==='connected'){
