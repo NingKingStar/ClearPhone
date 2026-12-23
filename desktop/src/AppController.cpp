@@ -118,7 +118,7 @@ AppController::~AppController()
 QString AppController::version() const
 {
     return QCoreApplication::applicationVersion().isEmpty()
-        ? QStringLiteral("0.13.3")
+        ? QStringLiteral("0.13.4")
         : QCoreApplication::applicationVersion();
 }
 
