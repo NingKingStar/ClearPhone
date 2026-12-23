@@ -23,8 +23,8 @@ ApplicationWindow {
 
     width: 796
     height: 560
-    minimumWidth: 440
-    minimumHeight: 480
+    minimumWidth: viewing ? 160 : 440
+    minimumHeight: viewing ? 200 : 480
     visible: true
     color: "transparent"
     title: "ClearPhone 轻投屏"
@@ -59,6 +59,10 @@ ApplicationWindow {
     }
 
     function toggleMaximized() {
+        if (viewing && viewer.frameSize.width > 0) {
+            hotkey.zoomViewer()
+            return
+        }
         if (visibility === Window.Maximized || visibility === Window.FullScreen)
             showNormal()
         else
@@ -93,7 +97,15 @@ ApplicationWindow {
         setupView.showDirectAdd()
     }
 
-    onViewingChanged: fitWindow(viewing)
+    function updateAspect() {
+        hotkey.setViewerFrame(viewing ? viewer.frameSize : Qt.size(0, 0),
+                              viewerHeader.height + viewer.navigationHeight)
+    }
+
+    onViewingChanged: {
+        fitWindow(viewing)
+        Qt.callLater(updateAspect)
+    }
 
     Component.onCompleted: fitWindow(false)
 
@@ -235,7 +247,9 @@ ApplicationWindow {
 
             Rectangle {
                 Layout.fillWidth: true
+                id: viewerHeader
                 Layout.preferredHeight: 48
+                Layout.maximumHeight: 48
                 color: root.viewing ? "#101217" : "#F6F7FA"
 
                 Rectangle {
@@ -257,12 +271,13 @@ ApplicationWindow {
 
                 RowLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: 16
-                    anchors.rightMargin: 10
-                    spacing: 8
+                    anchors.leftMargin: root.viewing ? 6 : 16
+                    anchors.rightMargin: root.viewing ? 6 : 10
+                    spacing: root.viewing ? 3 : 8
                     z: 2
 
                     Item {
+                        visible: !root.viewing || root.width >= 325
                         Layout.preferredWidth: 24
                         Layout.preferredHeight: 24
 
@@ -347,6 +362,7 @@ ApplicationWindow {
                     }
 
                     Text {
+                        visible: !root.viewing || root.width >= 500
                         Layout.maximumWidth: 100
                         text: "ClearPhone"
                         color: root.viewing ? "#F3F4F6" : "#12151C"
@@ -365,6 +381,7 @@ ApplicationWindow {
 
                     Rectangle {
                         Layout.preferredHeight: 24
+                        visible: !root.viewing || root.width >= 420
                         Layout.preferredWidth: statusRow.implicitWidth + 18
                         radius: 12
                         color: root.viewing ? "#14FFFFFF" : "#E6E9F0"
@@ -420,7 +437,7 @@ ApplicationWindow {
                     TitleButton {
                         visible: root.viewing
                         showText: true
-                        label: "控制台"
+                        label: root.width < 225 ? "设置" : "控制台"
                         onActivated: root.setupOpen = true
                     }
 
@@ -433,21 +450,25 @@ ApplicationWindow {
                     }
 
                     TitleButton {
+                        visible: !root.viewing || root.width >= 225
                         icon: root.isMaximized ? "restore" : "maximize"
                         onActivated: root.toggleMaximized()
                     }
 
                     TitleButton {
+                        visible: !root.viewing || root.width >= 195
                         icon: "minimize"
                         onActivated: root.showMinimized()
                     }
 
                     TitleButton {
+                        visible: !root.viewing || root.width >= 310
                         icon: "tray"
                         onActivated: root.closeWindow()
                     }
 
                     TitleButton {
+                        visible: !root.viewing || root.width >= 280
                         icon: "close"
                         onActivated: hotkey.quitApplication()
                     }
@@ -474,6 +495,8 @@ ApplicationWindow {
                     Layout.fillHeight: true
 
                     VideoFrame {
+                        id: viewer
+                        onFrameSizeChanged: Qt.callLater(root.updateAspect)
                         anchors.fill: parent
                     }
                 }

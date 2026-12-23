@@ -15,7 +15,10 @@ void VideoItem::setFrame(const QImage &frame)
 {
     if (frame.cacheKey() == m_frame.cacheKey() && frame.constBits() == m_frame.constBits())
         return;
+    const bool resized = frame.size() != m_frame.size();
     m_frame = frame;
+    if (resized)
+        emit frameSizeChanged();
     updateContentRect();
     update();
     emit frameChanged();
@@ -35,6 +38,9 @@ void VideoItem::updateContentRect()
             next = QRectF((width() - fittedWidth) / 2, 0, fittedWidth, height());
         }
     }
+    // A fractional logical pixel left after rounding is part of the picture.
+    if (!next.isEmpty() && width() - next.width() <= 1 && height() - next.height() <= 1)
+        next = boundingRect();
     if (next != m_contentRect) {
         m_contentRect = next;
         emit contentRectChanged();

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ViewerAspect.h"
+
 #include <QAbstractNativeEventFilter>
 #include <QObject>
 #include <QPointer>
@@ -35,6 +37,8 @@ public:
     bool trayAvailable() const { return m_tray != nullptr; }
 
     Q_INVOKABLE bool setOption(const QString &option);
+    Q_INVOKABLE void setViewerFrame(QSize frame, int rows) { m_aspect.setFrame(m_window, frame, rows); }
+    Q_INVOKABLE void zoomViewer() { m_aspect.toggleZoom(); }
     Q_INVOKABLE void toggleWindow();
     Q_INVOKABLE void hideWindow();
     Q_INVOKABLE void showWindow();
@@ -57,6 +61,7 @@ private:
     QIcon trayIcon() const;
 
     QPointer<clearphone::DirectController> m_direct;
+    ViewerAspect m_aspect;
     QPointer<QWindow> m_window;
     QSystemTrayIcon *m_tray = nullptr;
     QString m_option = QStringLiteral("AUTO");

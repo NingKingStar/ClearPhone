@@ -400,6 +400,7 @@ private slots:
     void nearbyApproval();
     void phoneMirrorFlow();
     void h264Decode();
+    void viewerAspect();
     void videoFrameQml();
     void directSettingsQml();
     void lanEmulatorFlow();
@@ -1006,6 +1007,58 @@ void ClearPhoneTests::h264Decode()
     QVERIFY(errors.isEmpty());
 }
 
+void ClearPhoneTests::viewerAspect()
+{
+    QWindow window;
+    window.setMinimumSize(QSize(160, 180));
+    window.resize(440, 480);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    ViewerAspect aspect;
+    for (int rows : {34, 82}) {
+        for (const QSize &frame : {QSize(1080, 2400), QSize(2400, 1080), QSize(1440, 3120)}) {
+            aspect.setFrame(&window, frame, rows);
+            auto fits = [&] {
+                return qAbs(window.width() * frame.height()
+                       - (window.height() - rows) * frame.width()) <= qMax(frame.width(), frame.height());
+            };
+            QTRY_VERIFY(fits());
+            window.resize(530, 430);
+            QTRY_VERIFY(fits());
+            const QSize before = window.size();
+            aspect.toggleZoom();
+            QTRY_VERIFY(fits());
+            aspect.toggleZoom();
+            QTRY_COMPARE(window.size(), before);
+#ifdef Q_OS_WIN
+            const HWND hwnd = reinterpret_cast<HWND>(window.winId());
+            RECT rect{}, client{};
+            QVERIFY(GetWindowRect(hwnd, &rect));
+            QVERIFY(GetClientRect(hwnd, &client));
+            const int dx = rect.right - rect.left - client.right;
+            const int dy = rect.bottom - rect.top - client.bottom + qRound(rows * window.devicePixelRatio());
+            for (int side = WMSZ_LEFT; side <= WMSZ_BOTTOMRIGHT; ++side) {
+                RECT proposed = rect;
+                proposed.right += 73;
+                proposed.bottom += 29;
+                SendMessageW(hwnd, WM_SIZING, side, reinterpret_cast<LPARAM>(&proposed));
+                const int w = proposed.right - proposed.left - dx;
+                const int h = proposed.bottom - proposed.top - dy;
+                QVERIFY(qAbs(w * frame.height() - h * frame.width()) <= qMax(frame.width(), frame.height()));
+                if (side == WMSZ_LEFT || side == WMSZ_TOPLEFT || side == WMSZ_BOTTOMLEFT)
+                    QCOMPARE(proposed.right, rect.right + 73);
+                else
+                    QCOMPARE(proposed.left, rect.left);
+            }
+#endif
+        }
+        aspect.clear();
+        window.resize(340, 310);
+        QTest::qWait(50);
+        QCOMPARE(window.size(), QSize(340, 310));
+    }
+}
+
 void ClearPhoneTests::videoFrameQml()
 {
     qmlRegisterType<VideoItem>("ClearPhone.Native", 1, 0, "VideoItem");
@@ -1231,6 +1284,16 @@ void ClearPhoneTests::videoFrameQml()
     const QString capturePath =
         QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("video-frame-qml.png"));
     QVERIFY2(capture.save(capturePath), qPrintable(capturePath));
+
+    ViewerAspect aspect;
+    QCOMPARE(frame->property("frameSize").toSize(), image.size());
+    for (const QSize &size : {image.size(), image.size().transposed()}) {
+        mirror.setFrame(image.scaled(size));
+        QTRY_COMPARE(frame->property("frameSize").toSize(), size);
+        aspect.setFrame(&view, size, 34);
+        QTRY_COMPARE(video->property("contentRect").toRectF(), video->boundingRect());
+        QTRY_VERIFY(navigationAligned());
+    }
 }
 
 void ClearPhoneTests::directSettingsQml()
@@ -1950,6 +2013,9 @@ void ClearPhoneTests::directEmulatorPolicy()
                          SWP_NOZORDER | SWP_NOSIZE | SWP_NOACTIVATE));
     const QSize original = viewer->size();
     viewer->resize(440, 480);
+    QTRY_VERIFY(qAbs(viewer->width() * videoSize.height()
+                    - (viewer->height() - direct.dockHeight()) * videoSize.width())
+                <= qMax(videoSize.width(), videoSize.height()) * 2);
     QTRY_VERIFY(dockAttachedToVideo());
     viewer->resize(original);
     QTRY_VERIFY(dockAttachedToVideo());
@@ -1958,7 +2024,11 @@ void ClearPhoneTests::directEmulatorPolicy()
     QTRY_VERIFY(!direct.dockVisible());
     QVERIFY(!IsWindowVisible(setupHandle));
     hotkey.showWindow();
-    QTRY_VERIFY(direct.dockVisible() && dockAttachedToVideo());
+    QTRY_VERIFY(direct.dockVisible());
+    QTRY_VERIFY2(dockAttachedToVideo(), qPrintable(QString("window %1x%2, video %3x%4, dock %5x%6 at y=%7, DPR %8")
+        .arg(clientRect(host).width()).arg(clientRect(host).height())
+        .arg(videoRect(scrcpyWindow).width()).arg(videoRect(scrcpyWindow).height())
+        .arg(navigation->width()).arg(navigation->height()).arg(navigation->y()).arg(viewer->devicePixelRatio())));
 
     const bool checkInput = qEnvironmentVariableIsSet("CLEARPHONE_INPUT_PROBE")
         && serial.startsWith("emulator-");
@@ -2070,8 +2140,28 @@ void ClearPhoneTests::directEmulatorPolicy()
     QCOMPARE(wakefulness(), QStringLiteral("Awake"));
     QVERIFY(!keyguardShowing());
     QCOMPARE(viewEnded.count(), 0);
+    // Alt+W hides only the desktop view, including across display polls.
     direct.toggleDirect();
-    QTRY_VERIFY_WITH_TIMEOUT(direct.phoneActive(), 6000);
+    QTRY_VERIFY(!direct.dockVisible());
+    QVERIFY(!IsWindowVisible(scrcpyWindow));
+    QVERIFY(!IsWindowVisible(setupHandle));
+    for (int i = 0; i < 5; ++i) {
+        QCOMPARE(displayPowered(), 0);
+        QVERIFY(!direct.phoneActive());
+        QVERIFY(direct.running() && direct.frameReady());
+        QTest::qWait(500);
+    }
+    direct.toggleDirect();
+    QTRY_VERIFY(direct.dockVisible() && dockAttachedToVideo());
+    QCOMPARE(displayPowered(), 0);
+    hotkey.hideWindow();
+    QTRY_VERIFY(!direct.dockVisible());
+    QCOMPARE(displayPowered(), 0);
+    QVERIFY(!direct.phoneActive());
+
+    // A physical power-button press can still take over while hidden.
+    adbShell({"input", "keyevent", "KEYCODE_POWER"});
+    QTRY_VERIFY_WITH_TIMEOUT(direct.phoneActive(), 8000);
     QTRY_VERIFY_WITH_TIMEOUT(!direct.dockVisible(), 3000);
     QTRY_COMPARE_WITH_TIMEOUT(IsWindowVisible(scrcpyWindow) != 0, false, 3000);
     QTRY_COMPARE_WITH_TIMEOUT(displayPowered(), 1, 4000);
@@ -2083,9 +2173,20 @@ void ClearPhoneTests::directEmulatorPolicy()
     QCOMPARE(firstFrames.count(), 0);
     QCOMPARE(viewEnded.count(), 0);
 
-    // Returning to the computer turns the phone display off again and restores
-    // both the mirror window and its dock without overlapping.
+    // Restoring a deliberately hidden window does not take control away.
     direct.toggleDirect();
+    auto *resume = viewer->findChild<QQuickItem *>("resumeComputer");
+    QVERIFY(resume);
+    const auto clickResume = [&] {
+        QTest::mouseClick(viewer, Qt::LeftButton, Qt::NoModifier,
+            resume->mapToScene(resume->boundingRect().center()).toPoint());
+    };
+    QTRY_VERIFY(direct.dockVisible() && resume->isVisible());
+    QVERIFY(direct.phoneActive());
+    QVERIFY(!navigation->isVisible());
+    QVERIFY(!IsWindowVisible(scrcpyWindow));
+    QCOMPARE(displayPowered(), 1);
+    clickResume();
     QTRY_VERIFY_WITH_TIMEOUT(!direct.phoneActive(), 5000);
     QTRY_VERIFY_WITH_TIMEOUT(direct.dockVisible(), 4000);
     QTRY_COMPARE_WITH_TIMEOUT(displayPowered(), 0, 8000);
@@ -2096,17 +2197,32 @@ void ClearPhoneTests::directEmulatorPolicy()
     QTRY_VERIFY_WITH_TIMEOUT(dockAttachedToVideo(), 3000);
     QVERIFY(direct.running());
 
-    if (checkInput) {
+    if (checkInput)
         exerciseInput(scrcpyWindow);
-        adbShell({"input", "keyevent", "KEYCODE_POWER"});
-        QTRY_VERIFY_WITH_TIMEOUT(direct.phoneActive(), 8000);
-        QTRY_COMPARE(displayPowered(), 1);
-        QTest::qWait(1200);
-        QCOMPARE(displayPowered(), 1);
-        direct.toggleDirect();
-        QTRY_COMPARE(displayPowered(), 0);
-        QTRY_VERIFY(dockAttachedToVideo());
-    }
+    const QRect beforeHandoff = viewer->geometry();
+    adbShell({"input", "keyevent", "KEYCODE_POWER"});
+    QTRY_VERIFY_WITH_TIMEOUT(direct.phoneActive(), 8000);
+    QTRY_COMPARE(displayPowered(), 1);
+    QTest::qWait(1200);
+    QVERIFY(IsWindowVisible(host) && !IsIconic(host));
+    QVERIFY(!IsWindowVisible(setupHandle) && !IsWindowVisible(scrcpyWindow));
+    QVERIFY(resume->isVisible() && !navigation->isVisible());
+    QCOMPARE(viewer->geometry(), beforeHandoff);
+    QCOMPARE(displayPowered(), 1);
+    if (qEnvironmentVariableIsSet("CLEARPHONE_HANDOFF_CAPTURE"))
+        viewer->grabWindow().save(qEnvironmentVariable("CLEARPHONE_HANDOFF_CAPTURE"));
+    hotkey.hideWindow();
+    QTRY_VERIFY(!direct.dockVisible());
+    hotkey.showWindow();
+    QTRY_VERIFY(direct.dockVisible() && resume->isVisible());
+    QVERIFY(!IsWindowVisible(scrcpyWindow));
+    QCOMPARE(displayPowered(), 1);
+    clickResume();
+    QTRY_COMPARE(displayPowered(), 0);
+    QTRY_VERIFY(!direct.phoneActive() && !resume->isVisible());
+    QTRY_VERIFY(dockAttachedToVideo());
+    QVERIFY(IsWindowVisible(scrcpyWindow));
+    QCOMPARE(viewer->geometry(), beforeHandoff);
     viewer->close();
     QTRY_VERIFY_WITH_TIMEOUT(!direct.running(), 3000);
     QVERIFY(!viewer->isVisible());

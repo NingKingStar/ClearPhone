@@ -1,5 +1,4 @@
 #include "DirectController.h"
-#include <QIcon>
 
 #include "DeviceStore.h"
 #include "Protocol.h"
@@ -12,6 +11,7 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QHostAddress>
+#include <QIcon>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkInterface>
@@ -19,6 +19,7 @@
 #include <QRegularExpression>
 #include <QScreen>
 #include <QStandardPaths>
+#include <QScopedValueRollback>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QThread>
@@ -738,13 +739,13 @@ void DirectController::handOverToPhone(bool wakePhone)
 {
     // runCommand processes events while waiting. Invalidate pending panel
     // observations before a late Recents retry can undo the handover.
-    ++m_displayRevision;
+    QScopedValueRollback<bool> switching(m_switching, true);
+    const auto revision = ++m_displayRevision;
     m_phoneActive = true;
-#ifdef Q_OS_WIN
-    const HWND window = reinterpret_cast<HWND>(viewerHandle());
-    if (window && IsWindowVisible(window))
-        ShowWindow(window, SW_HIDE);
-#endif
+    // Hide only the embedded video. The host keeps its geometry, taskbar
+    // entry and explicit visibility (including a previous Alt+W).
+    layoutViewer();
+    emitStatus();
 
     m_recentsPanelOn = false;
     m_recentsWakeDeadline = QDeadlineTimer();
@@ -753,38 +754,37 @@ void DirectController::handOverToPhone(bool wakePhone)
     m_forceScreenOff = false;
     updateDockWindow();
     const bool woke = !wakePhone || setPhoneDisplayPower(m_activePlan.value("serial").toString(), true);
+    if (revision != m_displayRevision || !m_running)
+        return;
     releaseDirectWakeLock();
-    setNotice(woke ? QStringLiteral("已切换到手机操作，电脑端画面已隐藏。按快捷键或从托盘可回到电脑控制。")
-                   : QStringLiteral("电脑端画面已隐藏，但未能点亮手机屏幕；请按手机电源键唤醒。"));
+    setNotice(woke ? QStringLiteral("正在使用手机。点击投屏窗口中的“切回电脑”即可恢复直控。")
+                   : QStringLiteral("未能点亮手机屏幕，请按手机电源键唤醒。"));
     emitStatus();
 }
 
 void DirectController::takeOverComputer()
 {
-    if (!m_running || m_paused || !m_scrcpy)
+    if (!m_phoneActive || m_switching || !m_running || m_paused || !m_scrcpy)
         return;
+    QScopedValueRollback<bool> switching(m_switching, true);
     const QString serial = m_activePlan.value(QStringLiteral("serial")).toString();
-    ++m_displayRevision;
+    const auto revision = ++m_displayRevision;
     bool poweredOff = true;
     if (singleScreenSession()) {
         poweredOff = setPhoneDisplayPower(serial, false);
+        if (revision != m_displayRevision || !m_running)
+            return;
         m_displayGuardArmed = poweredOff;
         m_forceScreenOff = !poweredOff;
         m_displayGuardTicks = 0;
         if (poweredOff)
             acquireDirectWakeLock(serial);
     }
+    if (revision != m_displayRevision || !m_running)
+        return;
     m_phoneActive = false;
     m_sleepIntentTicks = 0;
-#ifdef Q_OS_WIN
-    const HWND window = reinterpret_cast<HWND>(viewerHandle());
-    if (window) {
-        if (IsIconic(window))
-            ShowWindow(window, SW_RESTORE);
-        ShowWindow(window, SW_SHOW);
-        SetForegroundWindow(window);
-    }
-#endif
+    layoutViewer();
     updateDockWindow();
     if (singleScreenSession() && !poweredOff)
         setNotice(QStringLiteral("已显示电脑端画面，但未能自动熄灭手机屏幕。"));
@@ -1295,15 +1295,9 @@ void DirectController::parseScrcpyLine(const QByteArray &rawLine)
     const int height = dimension.captured(2).toInt();
     if (width < 1 || height < 1 || width > 32768 || height > 32768)
         return;
-    const bool rotated = !m_videoSize.isEmpty()
-        && (m_videoSize.width() > m_videoSize.height()) != (width > height);
     m_videoSize = QSize(width, height);
-    if (rotated && m_videoHandle && m_viewer && m_viewer->visibility() == QWindow::Windowed) {
-        const QSize bounds = m_viewer->screen()->availableSize() - QSize(32, 64 + m_dockHeight);
-        const QSize target = QSize(m_viewer->height() - m_dockHeight, m_viewer->width())
-                                 .boundedTo(bounds);
-        m_viewer->resize(target.width(), target.height() + m_dockHeight);
-    }
+    if (m_videoHandle && m_viewer)
+        m_aspect.setFrame(m_viewer, m_videoSize, m_dockHeight);
     layoutViewer();
     const bool opening = !m_textureReported;
     m_textureReported = true;
@@ -1700,8 +1694,10 @@ void DirectController::setViewer(QWindow *viewer)
     if (!viewer)
         return;
     connect(viewer, &QWindow::visibilityChanged, this, [this] {
-        if (m_videoHandle)
+        if (m_videoHandle) {
+            layoutViewer();
             updateDockWindow();
+        }
     });
     connect(viewer, &QWindow::widthChanged, this, &DirectController::layoutViewer);
     connect(viewer, &QWindow::heightChanged, this, &DirectController::layoutViewer);
@@ -1723,6 +1719,7 @@ void DirectController::releaseViewer()
     if (video && m_viewer && GetParent(video) == reinterpret_cast<HWND>(m_viewer->winId()))
         PostMessageW(video, WM_CLOSE, 0, 0);
 #endif
+    m_aspect.clear();
     const bool restoreSetup = activeViewer() && m_setupWindow;
     m_videoHandle = 0;
     if (m_viewer)
@@ -1750,17 +1747,14 @@ void DirectController::layoutViewer()
     const QSize area(client.right, client.bottom - bar);
     if (area.isEmpty())
         return;
-    const QSize size = m_videoSize.scaled(area, Qt::KeepAspectRatio).expandedTo(QSize(1, 1));
-    const int left = (area.width() - size.width()) / 2;
-    const int top = (area.height() - size.height()) / 2;
-    const int width = qRound(size.width() / scale);
-    const int y = qRound((top + size.height()) / scale);
+    const int width = qRound(area.width() / scale);
+    const int y = qRound(area.height() / scale);
     const bool changed = m_dockWidth != width || m_dockY != y;
     m_dockWidth = width;
     m_dockY = y;
     // Only resize in client coordinates. Windows moves both surfaces as a unit.
-    SetWindowPos(video, HWND_TOP, left, top, size.width(), size.height(),
-                 SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    SetWindowPos(video, HWND_TOP, 0, 0, area.width(), area.height(),
+                 SWP_NOACTIVATE | (m_phoneActive ? SWP_HIDEWINDOW : SWP_SHOWWINDOW));
     if (changed)
         emit dockChanged();
 #endif
@@ -1808,8 +1802,7 @@ void DirectController::updateDockWindow()
         const QSize initial = m_videoSize.scaled((frame.size() / scale).boundedTo(available),
                                                 Qt::KeepAspectRatio);
         m_viewer->resize(initial.width(), initial.height() + m_dockHeight);
-        m_viewer->setFramePosition(work.center() - QPoint(m_viewer->frameGeometry().width() / 2,
-                                                         m_viewer->frameGeometry().height() / 2));
+        m_aspect.setFrame(m_viewer, m_videoSize, m_dockHeight);
         // Keep the setup page alive, but remove its taskbar entry only
         // after the player has been successfully embedded.
         if (m_setupWindow) {
@@ -1829,7 +1822,7 @@ void DirectController::updateDockWindow()
         }
     }
     const HWND host = reinterpret_cast<HWND>(m_viewer->winId());
-    const bool visible = m_videoHandle && !m_phoneActive && IsWindowVisible(host)
+    const bool visible = m_videoHandle && IsWindowVisible(host)
         && !IsIconic(host);
     if (visible != m_dockVisible) {
         m_dockVisible = visible;
@@ -1842,10 +1835,6 @@ void DirectController::bringDirect()
 {
     if (!m_scrcpyPid)
         return;
-    if (m_phoneActive) {
-        takeOverComputer();
-        return;
-    }
 #ifdef Q_OS_WIN
     const HWND window = reinterpret_cast<HWND>(viewerHandle());
     if (!window)
@@ -1862,37 +1851,23 @@ void DirectController::toggleDirect()
 {
     if (!m_scrcpyPid)
         return;
-    if (m_phoneActive) {
-        takeOverComputer();
-        return;
-    }
 #ifdef Q_OS_WIN
     const HWND window = reinterpret_cast<HWND>(viewerHandle());
     if (!window)
         return;
-    if (singleScreenSession()) {
-        if (IsWindowVisible(window) && !IsIconic(window)) {
-            handOverToPhone(true);
-            return;
-        }
-        takeOverComputer();
-        return;
-    }
+    // Hiding the viewer keeps the session and panel power policy intact.
     if (IsWindowVisible(window) && !IsIconic(window)) {
         ShowWindow(window, SW_HIDE);
+        updateDockWindow();
     } else {
-        if (IsIconic(window))
-            ShowWindow(window, SW_RESTORE);
-        ShowWindow(window, SW_SHOW);
-        SetForegroundWindow(window);
+        bringDirect();
     }
-    updateDockWindow();
 #endif
 }
 
 void DirectController::sendNav(const QString &action)
 {
-    if (!m_running || m_paused || !m_scrcpy)
+    if (m_phoneActive || !m_running || m_paused || !m_scrcpy)
         return;
     static const QHash<QString, QString> keys{
         {QStringLiteral("recents"), QStringLiteral("187")},

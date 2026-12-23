@@ -5,6 +5,7 @@ import ClearPhone.Native 1.0
 Item {
     id: root
 
+    readonly property size frameSize: video.frameSize
     readonly property real navigationHeight: 34
     readonly property bool hasFrame: mirror.videoLive && mirror.frameAvailable
     readonly property bool touchReady: mirror.touchAllowed && !mirror.paused && !mirror.locked

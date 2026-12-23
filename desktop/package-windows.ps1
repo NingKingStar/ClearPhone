@@ -2,7 +2,7 @@ param(
     [string]$QtDir = 'C:\Qt\6.8.3\msvc2022_64',
     [string]$BuildDir = (Join-Path $PSScriptRoot 'build'),
     [string]$OutputDir = (Join-Path (Split-Path $PSScriptRoot -Parent) 'dist'),
-    [string]$Version = '0.13.5',
+    [string]$Version = '0.13.6',
     [string]$AndroidApk = (Join-Path (Split-Path $PSScriptRoot -Parent) 'ClearPhone-Android-0.12.4-preview.apk'),
     [string]$CMake = '',
     [switch]$SkipBuild,

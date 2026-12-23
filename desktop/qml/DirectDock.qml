@@ -17,6 +17,69 @@ Window {
     }
 
     Rectangle {
+        anchors.fill: parent
+        visible: direct.phoneActive
+        color: "#14171F"
+
+        Column {
+            anchors.centerIn: parent
+            spacing: 12
+
+            ViewerGlyph {
+                anchors.horizontalCenter: parent.horizontalCenter
+                icon: "phone"
+                width: 36
+                height: 30
+                glyphColor: "#C5CCD8"
+            }
+
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: "正在使用手机"
+                color: "#E7EAF0"
+                font.pixelSize: 14
+            }
+
+            Rectangle {
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: 128
+                height: 38
+                radius: 12
+                color: resume.pressed ? "#CBD2DD" : resume.containsMouse ? "#FFFFFF" : "#E7EAF0"
+                Row {
+                    anchors.centerIn: parent
+                    spacing: 6
+                    ViewerGlyph {
+                        anchors.verticalCenter: parent.verticalCenter
+                        icon: "monitor"
+                        width: 22
+                        height: 18
+                        glyphColor: "#14171F"
+                    }
+                    Text {
+                        text: "切回电脑"
+                        color: "#14171F"
+                        font.pixelSize: 13
+                        font.weight: Font.DemiBold
+                    }
+                }
+                MouseArea {
+                    id: resume
+                    objectName: "resumeComputer"
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "切回电脑"
+                    Accessible.onPressAction: direct.takeOverComputer()
+                    onClicked: direct.takeOverComputer()
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        visible: !direct.phoneActive
         objectName: "navigation"
         anchors.horizontalCenter: parent.horizontalCenter
         width: direct.dockWidth

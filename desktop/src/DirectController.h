@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ViewerAspect.h"
+
 #include <QDeadlineTimer>
 #include <QObject>
 #include <QProcess>
@@ -72,6 +74,7 @@ public:
     QWindow *activeViewer() const { return m_videoHandle ? m_viewer.data() : nullptr; }
     Q_INVOKABLE void setViewer(QWindow *viewer);
     Q_INVOKABLE void bringDirect();
+    Q_INVOKABLE void takeOverComputer();
     Q_INVOKABLE void toggleDirect();
     Q_INVOKABLE void sendNav(const QString &action);
     Q_INVOKABLE void copyText(const QString &text);
@@ -123,6 +126,7 @@ private:
     void releaseViewer();
     quintptr viewerHandle() const;
     QPointer<QWindow> m_setupWindow;
+    ViewerAspect m_aspect;
     QPointer<QWindow> m_viewer;
     quintptr m_videoHandle = 0;
     bool singleScreenSession() const;
@@ -133,7 +137,6 @@ private:
     bool acquireDirectWakeLock(const QString &serial);
     void releaseDirectWakeLock();
     void handOverToPhone(bool wakePhone);
-    void takeOverComputer();
     void setNotice(const QString &notice);
     void setError(const QString &error);
     void emitStatus();
@@ -159,6 +162,7 @@ private:
     bool m_autoBlocked = false;
     bool m_dualScreen = false;
     bool m_phoneActive = false;
+    bool m_switching = false;
     bool m_displayGuardArmed = false;
     QDeadlineTimer m_recentsWakeDeadline;
     bool m_recentsPanelOn = false;

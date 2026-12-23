@@ -1496,7 +1496,7 @@ Item {
                                     Layout.fillWidth: true
                                     text: app.dualScreen
                                           ? "已选择：两端同时亮屏。只有下一次直连才启用，不会在本次会话中偷偷切换。"
-                                          : "已选择：单端息屏直控。手机按一次电源键即可接管；在手机上操作时，电脑画面不会自动弹出。"
+                                          : "已选择：单端息屏直控。按手机电源键接管，电脑窗口保留。点击“切回电脑”恢复直控。"
                                     color: "#848B99"
                                     font.pixelSize: 11
                                     wrapMode: Text.WordWrap
@@ -1529,7 +1529,7 @@ Item {
                                 }
                                 Text {
                                     Layout.fillWidth: true
-                                    text: "仅连接后隐藏或唤回电脑端手机画面页，不断开连接；连接前按键不生效。"
+                                    text: "隐藏或恢复电脑端画面，保持连接。单端息屏时隐藏不会点亮手机，按手机电源键可接管。"
                                     color: "#848B99"
                                     font.pixelSize: 11
                                     wrapMode: Text.WordWrap
