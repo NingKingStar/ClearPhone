@@ -4,20 +4,21 @@ import QtQuick.Controls
 TextField {
     id: control
 
-    implicitHeight: 40
+    implicitHeight: 38
     selectByMouse: true
-    color: "#242321"
-    placeholderTextColor: "#98948d"
-    selectionColor: "#b9dac6"
-    selectedTextColor: "#17231d"
-    font.pixelSize: 13
+    color: "#12151C"
+    placeholderTextColor: "#848B99"
+    selectionColor: "#12151C"
+    selectedTextColor: "#FFFFFF"
+    font.pixelSize: 12
     leftPadding: 12
     rightPadding: 12
 
     background: Rectangle {
-        radius: 10
-        color: control.enabled ? "#ffffff" : "#ece9e3"
+        radius: 9
+        color: control.enabled ? "#F6F7FB" : "#ECEFF4"
         border.width: 1
-        border.color: control.activeFocus ? "#4e6d5d" : "#d9d6cf"
+        border.color: control.activeFocus ? "#12151C" : "#2412151C"
+        Behavior on border.color { ColorAnimation { duration: 160 } }
     }
 }

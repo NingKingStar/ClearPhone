@@ -1,17 +1,32 @@
+#include "AppController.h"
 #include "CryptoIdentity.h"
 #include "DeviceStore.h"
+#include "DirectController.h"
 #include "MirrorSession.h"
 #include "Protocol.h"
 #include "VideoDecoder.h"
+#include "VideoItem.h"
 
 #include <QCryptographicHash>
+#include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFileInfo>
 #include <QHostAddress>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkInterface>
 #include <QNetworkProxy>
+#include <QProcess>
+#include <QMouseEvent>
+#include <QQmlComponent>
+#include <QQmlContext>
+#include <QQmlEngine>
+#include <QQuickItem>
+#include <QQuickView>
+#include <QRandomGenerator>
+#include <QRegularExpression>
+#include <QScreen>
 #include <QSignalSpy>
 #include <QSslConfiguration>
 #include <QSslServer>
@@ -20,7 +35,14 @@
 #include <QtTest>
 
 #include <cstring>
+#include <cwchar>
+#include <algorithm>
+#include <cmath>
 #include <functional>
+
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -30,6 +52,19 @@ extern "C" {
 using namespace clearphone;
 
 namespace {
+
+QQuickItem *findQuickItemByObjectName(QQuickItem *root, const QString &name)
+{
+    if (!root)
+        return nullptr;
+    if (root->objectName() == name)
+        return root;
+    for (QQuickItem *child : root->childItems()) {
+        if (QQuickItem *match = findQuickItemByObjectName(child, name))
+            return match;
+    }
+    return nullptr;
+}
 
 QByteArray encodeH264Sample()
 {
@@ -91,6 +126,177 @@ struct LocalNetwork {
     QString address;
     QString netmask;
     QString name;
+};
+
+class MirrorStub : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(bool videoLive READ videoLive WRITE setVideoLive NOTIFY videoChanged)
+    Q_PROPERTY(bool frameAvailable READ frameAvailable WRITE setFrameAvailable NOTIFY frameChanged)
+    Q_PROPERTY(QImage frame READ frame WRITE setFrame NOTIFY frameChanged)
+    Q_PROPERTY(bool connected READ connected NOTIFY controlStatusChanged)
+    Q_PROPERTY(bool paused READ paused NOTIFY controlStatusChanged)
+    Q_PROPERTY(bool locked READ locked NOTIFY controlStatusChanged)
+    Q_PROPERTY(bool grantRequired READ grantRequired NOTIFY controlStatusChanged)
+    Q_PROPERTY(QString hintTitle READ hintTitle CONSTANT)
+    Q_PROPERTY(QString hintText READ hintText CONSTANT)
+    Q_PROPERTY(bool touchAllowed READ touchAllowed NOTIFY controlStatusChanged)
+    Q_PROPERTY(bool navAllowed READ navAllowed NOTIFY controlStatusChanged)
+    Q_PROPERTY(bool tapAllowed READ tapAllowed NOTIFY controlStatusChanged)
+    Q_PROPERTY(bool liveDragAllowed READ liveDragAllowed NOTIFY controlStatusChanged)
+    Q_PROPERTY(QString controlHint READ controlHint NOTIFY controlStatusChanged)
+    Q_PROPERTY(int touchSlop READ touchSlop CONSTANT)
+    Q_PROPERTY(int longPressMs READ longPressMs CONSTANT)
+
+public:
+    bool videoLive() const { return m_videoLive; }
+    void setVideoLive(bool live)
+    {
+        if (m_videoLive == live)
+            return;
+        m_videoLive = live;
+        emit videoChanged();
+    }
+    bool frameAvailable() const { return m_frameAvailable; }
+    void setFrameAvailable(bool available)
+    {
+        if (m_frameAvailable == available)
+            return;
+        m_frameAvailable = available;
+        emit frameChanged();
+    }
+    QImage frame() const { return m_frame; }
+    void setFrame(const QImage &frame)
+    {
+        m_frame = frame;
+        emit frameChanged();
+    }
+    bool connected() const { return m_connected; }
+    void setConnected(bool connected)
+    {
+        if (m_connected == connected)
+            return;
+        m_connected = connected;
+        emit controlStatusChanged();
+    }
+    bool paused() const { return m_paused; }
+    void setPaused(bool paused)
+    {
+        if (m_paused == paused)
+            return;
+        m_paused = paused;
+        emit controlStatusChanged();
+    }
+    bool locked() const { return m_locked; }
+    void setLocked(bool locked)
+    {
+        if (m_locked == locked)
+            return;
+        m_locked = locked;
+        emit controlStatusChanged();
+    }
+    bool grantRequired() const { return m_grantRequired; }
+    void setGrantRequired(bool required)
+    {
+        if (m_grantRequired == required)
+            return;
+        m_grantRequired = required;
+        emit controlStatusChanged();
+    }
+    QString hintTitle() const { return {}; }
+    QString hintText() const { return {}; }
+    bool touchAllowed() const { return m_touchAllowed; }
+    void setTouchAllowed(bool allowed)
+    {
+        if (m_touchAllowed == allowed)
+            return;
+        m_touchAllowed = allowed;
+        emit controlStatusChanged();
+    }
+    bool navAllowed() const { return m_navAllowed; }
+    void setNavAllowed(bool allowed)
+    {
+        if (m_navAllowed == allowed)
+            return;
+        m_navAllowed = allowed;
+        emit controlStatusChanged();
+    }
+    bool tapAllowed() const { return m_tapAllowed; }
+    void setTapAllowed(bool allowed)
+    {
+        if (m_tapAllowed == allowed)
+            return;
+        m_tapAllowed = allowed;
+        emit controlStatusChanged();
+    }
+    bool liveDragAllowed() const { return m_liveDragAllowed; }
+    void setLiveDragAllowed(bool allowed)
+    {
+        if (m_liveDragAllowed == allowed)
+            return;
+        m_liveDragAllowed = allowed;
+        emit controlStatusChanged();
+    }
+    int touchSlop() const { return 12; }
+    int longPressMs() const { return 450; }
+    QString controlHint() const { return m_controlHint; }
+
+    Q_INVOKABLE void sendTouch(const QJsonObject &event) { touches.append(event); }
+    Q_INVOKABLE void setInteracting(bool interacting) { interactingChanges.append(interacting); }
+    Q_INVOKABLE void sendNav(const QString &action) { navigationActions.append(action); }
+    Q_INVOKABLE void refreshControlStatus() { ++controlRefreshRequests; }
+
+    QList<QJsonObject> touches;
+    QList<bool> interactingChanges;
+    QStringList navigationActions;
+    int controlRefreshRequests = 0;
+
+signals:
+    void controlStatusChanged();
+    void videoChanged();
+    void frameChanged();
+
+private:
+    bool m_videoLive = false;
+    bool m_frameAvailable = false;
+    bool m_connected = true;
+    bool m_paused = false;
+    bool m_locked = false;
+    bool m_grantRequired = false;
+    bool m_touchAllowed = true;
+    bool m_navAllowed = true;
+    bool m_tapAllowed = true;
+    bool m_liveDragAllowed = true;
+    QString m_controlHint;
+    QImage m_frame;
+};
+
+class HotkeyStub : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(QString selectedOption READ selectedOption NOTIFY selectionChanged)
+    Q_PROPERTY(QString keyName READ keyName CONSTANT)
+    Q_PROPERTY(QString statusText READ statusText CONSTANT)
+    Q_PROPERTY(QString warning READ warning CONSTANT)
+
+public:
+    QString selectedOption() const { return m_option; }
+    QString keyName() const { return QStringLiteral("Alt+W"); }
+    QString statusText() const { return QStringLiteral("已就绪"); }
+    QString warning() const { return {}; }
+
+    Q_INVOKABLE bool setOption(const QString &option)
+    {
+        if (m_option == option)
+            return true;
+        m_option = option;
+        emit selectionChanged();
+        return true;
+    }
+
+signals:
+    void selectionChanged();
+
+private:
+    QString m_option = QStringLiteral("AUTO");
 };
 
 bool findLocalNetwork(LocalNetwork &network)
@@ -185,6 +391,7 @@ private slots:
     void pairingCodes();
     void packetStream();
     void deviceStore();
+    void displayPreferences();
     void cryptoIdentity();
     void nearbyIdentity();
     void tlsLoopback();
@@ -192,6 +399,11 @@ private slots:
     void nearbyApproval();
     void phoneMirrorFlow();
     void h264Decode();
+    void videoFrameQml();
+    void directSettingsQml();
+    void lanEmulatorFlow();
+    void directEmulatorPolicy();
+    void directRecentsOnDevice();
 };
 
 void ClearPhoneTests::pairingCodes()
@@ -273,6 +485,68 @@ void ClearPhoneTests::deviceStore()
     QCOMPARE(reloaded.find(id).value(QStringLiteral("fps")).toInt(), 30);
     QVERIFY(reloaded.forget(id));
     QVERIFY(DeviceStore(path).list().isEmpty());
+}
+
+void ClearPhoneTests::displayPreferences()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QByteArray previousLocalAppData = qgetenv("LOCALAPPDATA");
+    qputenv("LOCALAPPDATA", directory.path().toUtf8());
+    bool defaultDualScreen = true;
+    bool toggledDualScreen = false;
+    bool reloadedDualScreen = false;
+    bool resetDualScreen = true;
+    QString defaultDirectQuality;
+    QString changedDirectQuality;
+    QString defaultDirectAudio;
+    QString changedDirectAudio;
+    int defaultDirectFps = 0;
+    int changedDirectFps = 0;
+    QString reloadedDirectQuality;
+    QString reloadedDirectAudio;
+    int reloadedDirectFps = 0;
+    {
+        AppController controller;
+        defaultDualScreen = controller.dualScreen();
+        defaultDirectQuality = controller.directQuality();
+        defaultDirectFps = controller.directFps();
+        defaultDirectAudio = controller.directAudio();
+        controller.setDualScreen(true);
+        controller.setDirectQuality(QStringLiteral("720p"));
+        controller.setDirectFps(30);
+        controller.setDirectAudio(QStringLiteral("pc"));
+        toggledDualScreen = controller.dualScreen();
+        changedDirectQuality = controller.directQuality();
+        changedDirectFps = controller.directFps();
+        changedDirectAudio = controller.directAudio();
+    }
+    {
+        AppController controller;
+        reloadedDualScreen = controller.dualScreen();
+        reloadedDirectQuality = controller.directQuality();
+        reloadedDirectFps = controller.directFps();
+        reloadedDirectAudio = controller.directAudio();
+        controller.setDualScreen(false);
+        resetDualScreen = controller.dualScreen();
+    }
+    if (previousLocalAppData.isEmpty())
+        qunsetenv("LOCALAPPDATA");
+    else
+        qputenv("LOCALAPPDATA", previousLocalAppData);
+    QCOMPARE(defaultDualScreen, false);
+    QCOMPARE(toggledDualScreen, true);
+    QCOMPARE(reloadedDualScreen, true);
+    QCOMPARE(resetDualScreen, false);
+    QCOMPARE(defaultDirectQuality, QStringLiteral("1080p"));
+    QCOMPARE(defaultDirectFps, 60);
+    QCOMPARE(defaultDirectAudio, QStringLiteral("phone"));
+    QCOMPARE(changedDirectQuality, QStringLiteral("720p"));
+    QCOMPARE(changedDirectFps, 30);
+    QCOMPARE(changedDirectAudio, QStringLiteral("pc"));
+    QCOMPARE(reloadedDirectQuality, QStringLiteral("720p"));
+    QCOMPARE(reloadedDirectFps, 30);
+    QCOMPARE(reloadedDirectAudio, QStringLiteral("pc"));
 }
 
 void ClearPhoneTests::cryptoIdentity()
@@ -359,6 +633,8 @@ void ClearPhoneTests::reverseMirrorFlow()
     QVERIFY(directory.isValid());
     DeviceStore trusted(directory.filePath(QStringLiteral("nearby.json")));
     MirrorSession session(&trusted);
+    session.setQualitySetting(QStringLiteral("1080p"));
+    session.setFpsLimit(30);
     QString error;
     QVERIFY2(session.startReverse(network.address, network.netmask, network.name, false, &error),
              qPrintable(error));
@@ -406,9 +682,12 @@ void ClearPhoneTests::reverseMirrorFlow()
         {QStringLiteral("grantRequired"), false},
     }));
     QTRY_VERIFY_WITH_TIMEOUT(session.connected(), 3000);
-    QVERIFY(readJsonUntil(&control, controlBuffer, message, [](const QJsonObject &value) {
-        return value.value(QStringLiteral("type")).toString() == QStringLiteral("video");
-    }));
+    QVERIFY(readJsonMessage(&control, controlBuffer, message));
+    QCOMPARE(message.value(QStringLiteral("type")).toString(), QStringLiteral("config"));
+    QCOMPARE(message.value(QStringLiteral("quality")).toString(), QStringLiteral("1080p"));
+    QCOMPARE(message.value(QStringLiteral("fps")).toInt(), 30);
+    QVERIFY(readJsonMessage(&control, controlBuffer, message));
+    QCOMPARE(message.value(QStringLiteral("type")).toString(), QStringLiteral("video"));
 
     QSslSocket videoSocket;
     videoSocket.setSslConfiguration(clientConfiguration);
@@ -430,6 +709,61 @@ void ClearPhoneTests::reverseMirrorFlow()
     QCOMPARE(session.sourceHeight(), 96);
     QCOMPARE(session.frame().size(), QSize(160, 96));
 
+    control.write(jsonLine({
+        {QStringLiteral("event"), QStringLiteral("keepalive")},
+        {QStringLiteral("touch"), false},
+        {QStringLiteral("nav"), false},
+        {QStringLiteral("tap"), false},
+        {QStringLiteral("liveDrag"), false},
+        {QStringLiteral("locked"), false},
+        {QStringLiteral("grantRequired"), false},
+    }));
+    QTRY_VERIFY_WITH_TIMEOUT(!session.touchAllowed() && !session.navAllowed()
+                                 && !session.tapAllowed() && !session.liveDragAllowed(), 3000);
+    QVERIFY2(readJsonUntil(&control, controlBuffer, message, [](const QJsonObject &value) {
+        return value.value(QStringLiteral("type")).toString() == QStringLiteral("ping");
+    }, 2000), "desktop must refresh unavailable touch capability quickly");
+
+    const auto expectNoCommands = [&](const QString &blockedType) {
+        QElapsedTimer timer;
+        timer.start();
+        while (timer.elapsed() < 450) {
+            QJsonObject received;
+            if (!readJsonMessage(&control, controlBuffer, received, 40))
+                continue;
+            QVERIFY2(received.value(QStringLiteral("type")).toString() != blockedType,
+                     qPrintable(QStringLiteral("unexpected %1 command while touch is unavailable")
+                                    .arg(blockedType)));
+        }
+    };
+    session.sendNav(QStringLiteral("home"));
+    session.sendTouch({
+        {QStringLiteral("kind"), QStringLiteral("tap")},
+        {QStringLiteral("x"), 0.25},
+        {QStringLiteral("y"), 0.75},
+    });
+    session.sendTouch({
+        {QStringLiteral("kind"), QStringLiteral("drag-start")},
+        {QStringLiteral("fromX"), 0.2},
+        {QStringLiteral("fromY"), 0.2},
+        {QStringLiteral("x"), 0.5},
+        {QStringLiteral("y"), 0.5},
+    });
+    expectNoCommands(QStringLiteral("touch"));
+    expectNoCommands(QStringLiteral("nav"));
+
+    control.write(jsonLine({
+        {QStringLiteral("event"), QStringLiteral("keepalive")},
+        {QStringLiteral("touch"), true},
+        {QStringLiteral("nav"), true},
+        {QStringLiteral("tap"), true},
+        {QStringLiteral("liveDrag"), true},
+        {QStringLiteral("locked"), false},
+        {QStringLiteral("grantRequired"), false},
+    }));
+    QTRY_VERIFY_WITH_TIMEOUT(session.touchAllowed() && session.navAllowed()
+                                 && session.tapAllowed() && session.liveDragAllowed(), 3000);
+
     session.sendNav(QStringLiteral("home"));
     QVERIFY(readJsonUntil(&control, controlBuffer, message, [](const QJsonObject &value) {
         return value.value(QStringLiteral("type")).toString() == QStringLiteral("nav");
@@ -449,6 +783,58 @@ void ClearPhoneTests::reverseMirrorFlow()
     QCOMPARE(message.value(QStringLiteral("epoch")).toInt(), 7);
     QCOMPARE(message.value(QStringLiteral("x")).toDouble(), 0.25);
     QCOMPARE(message.value(QStringLiteral("y")).toDouble(), 0.75);
+
+    session.sendTouch({
+        {QStringLiteral("kind"), QStringLiteral("drag-start")},
+        {QStringLiteral("fromX"), 0.2},
+        {QStringLiteral("fromY"), 0.3},
+        {QStringLiteral("x"), 0.4},
+        {QStringLiteral("y"), 0.5},
+    });
+    QVERIFY(readJsonUntil(&control, controlBuffer, message, [](const QJsonObject &value) {
+        return value.value(QStringLiteral("type")).toString() == QStringLiteral("touch")
+               && value.value(QStringLiteral("kind")).toString() == QStringLiteral("drag-start");
+    }));
+    QCOMPARE(message.value(QStringLiteral("epoch")).toInt(), 7);
+    QCOMPARE(message.value(QStringLiteral("fromX")).toDouble(), 0.2);
+    QCOMPARE(message.value(QStringLiteral("fromY")).toDouble(), 0.3);
+
+    session.sendTouch({
+        {QStringLiteral("kind"), QStringLiteral("move")},
+        {QStringLiteral("x"), 0.45},
+        {QStringLiteral("y"), 0.55},
+    });
+    QVERIFY(readJsonUntil(&control, controlBuffer, message, [](const QJsonObject &value) {
+        return value.value(QStringLiteral("type")).toString() == QStringLiteral("touch")
+               && value.value(QStringLiteral("kind")).toString() == QStringLiteral("move");
+    }));
+
+    session.sendTouch({
+        {QStringLiteral("kind"), QStringLiteral("up")},
+        {QStringLiteral("x"), 0.45},
+        {QStringLiteral("y"), 0.55},
+    });
+    QVERIFY(readJsonUntil(&control, controlBuffer, message, [](const QJsonObject &value) {
+        return value.value(QStringLiteral("type")).toString() == QStringLiteral("touch")
+               && value.value(QStringLiteral("kind")).toString() == QStringLiteral("up");
+    }));
+
+    control.write(jsonLine({
+        {QStringLiteral("event"), QStringLiteral("keepalive")},
+        {QStringLiteral("touch"), false},
+        {QStringLiteral("nav"), true},
+        {QStringLiteral("tap"), false},
+        {QStringLiteral("liveDrag"), false},
+        {QStringLiteral("locked"), false},
+        {QStringLiteral("grantRequired"), false},
+    }));
+    QTRY_VERIFY_WITH_TIMEOUT(!session.touchAllowed(), 3000);
+    session.sendTouch({
+        {QStringLiteral("kind"), QStringLiteral("tap")},
+        {QStringLiteral("x"), 0.5},
+        {QStringLiteral("y"), 0.5},
+    });
+    expectNoCommands(QStringLiteral("touch"));
 
     session.disconnectSession();
     QCOMPARE(session.state(), QStringLiteral("disconnected"));
@@ -617,6 +1003,1137 @@ void ClearPhoneTests::h264Decode()
     const QImage image = qvariant_cast<QImage>(frames.first().at(0));
     QCOMPARE(image.size(), QSize(160, 96));
     QVERIFY(errors.isEmpty());
+}
+
+void ClearPhoneTests::videoFrameQml()
+{
+    qmlRegisterType<VideoItem>("ClearPhone.Native", 1, 0, "VideoItem");
+    MirrorStub mirror;
+    QQuickView view;
+    view.rootContext()->setContextProperty(QStringLiteral("mirror"), &mirror);
+    view.setResizeMode(QQuickView::SizeRootObjectToView);
+    view.setSource(QUrl::fromLocalFile(QStringLiteral(CLEARPHONE_QML_DIR "/VideoFrame.qml")));
+    const QString qmlErrors = view.errors().isEmpty()
+        ? QString() : view.errors().first().toString();
+    QVERIFY2(view.status() == QQuickView::Ready, qPrintable(qmlErrors));
+    view.resize(520, 900);
+    view.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&view));
+    auto *frame = qobject_cast<QQuickItem *>(view.rootObject());
+    QVERIFY(frame);
+
+    QImage image(360, 640, QImage::Format_RGB32);
+    image.fill(QColor(QStringLiteral("#3b7f65")));
+    mirror.setFrame(image);
+    mirror.setFrameAvailable(true);
+    mirror.setVideoLive(true);
+    QTest::qWait(40);
+
+    QCOMPARE(frame->property("hasFrame").toBool(), true);
+    auto *video = frame->findChild<QQuickItem *>(QStringLiteral("video"));
+    auto *navigation = frame->findChild<QQuickItem *>(QStringLiteral("viewerNavigation"));
+    QVERIFY(video);
+    QVERIFY(navigation);
+    QRectF content = video->property("contentRect").toRectF();
+    QVERIFY(!content.isEmpty());
+    const auto navigationAligned = [&]() -> bool {
+        const QRectF current = video->property("contentRect").toRectF();
+        if (current.isEmpty() || !navigation->isVisible())
+            return false;
+        if (qAbs(navigation->x() - current.x()) > 0.01
+            || qAbs(navigation->y() - (current.y() + current.height())) > 0.01
+            || qAbs(navigation->width() - current.width()) > 0.01
+            || qAbs(navigation->height() - 34.0) > 0.01
+            || navigation->y() + navigation->height() > frame->height() + 0.01)
+            return false;
+        for (const QString &action :
+             {QStringLiteral("recents"), QStringLiteral("home"), QStringLiteral("back")}) {
+            auto *button = findQuickItemByObjectName(
+                frame, QStringLiteral("viewerNavButton_") + action);
+            if (!button)
+                return false;
+            const QRectF bounds =
+                button->mapRectToItem(frame, QRectF(0, 0, button->width(), button->height()));
+            if (bounds.left() < current.x() - 0.01
+                || bounds.right() > current.x() + current.width() + 0.01
+                || bounds.top() < navigation->y() - 0.01
+                || bounds.bottom() > navigation->y() + navigation->height() + 0.01
+                || bounds.width() < current.width() / 3 - 0.01)
+                return false;
+        }
+        return true;
+    };
+    QVERIFY2(navigationAligned(),
+             "viewer navigation must attach directly below the video frame with matching width");
+
+    // A wide window letterboxes the portrait picture horizontally; the keys
+    // must follow the actual picture instead of stretching to the window edge.
+    view.resize(900, 520);
+    QTRY_VERIFY(qAbs(frame->width() - 900.0) < 0.5);
+    QTRY_VERIFY(qAbs(frame->height() - 520.0) < 0.5);
+    QTest::qWait(40);
+    QVERIFY2(navigationAligned(),
+             "viewer navigation must realign when the window aspect changes");
+    view.resize(520, 900);
+    QTRY_VERIFY(qAbs(frame->width() - 520.0) < 0.5);
+    QTRY_VERIFY(qAbs(frame->height() - 900.0) < 0.5);
+    QTest::qWait(40);
+    QVERIFY2(navigationAligned(),
+             "viewer navigation must realign after restoring the window size");
+    content = video->property("contentRect").toRectF();
+
+    const auto sendMouse = [&](QEvent::Type type, const QPointF &point,
+                               Qt::MouseButton button, Qt::MouseButtons buttons) {
+        const QPointF global = view.mapToGlobal(point.toPoint());
+        QMouseEvent event(type, point, point, global, button, buttons, Qt::NoModifier);
+        QCoreApplication::sendEvent(&view, &event);
+        QCoreApplication::processEvents();
+    };
+    const QPointF center = content.center();
+
+    mirror.setTouchAllowed(false);
+    mirror.touches.clear();
+    sendMouse(QEvent::MouseButtonPress, center, Qt::LeftButton, Qt::LeftButton);
+    sendMouse(QEvent::MouseButtonRelease, center, Qt::LeftButton, Qt::NoButton);
+    QTest::qWait(1100);
+    QVERIFY2(mirror.touches.isEmpty(),
+             "the surface must ignore pointer input while the phone reports touch disabled");
+    QCOMPARE(frame->property("controlHintVisible").toBool(), true);
+    auto *touchHint = findQuickItemByObjectName(frame, QStringLiteral("touchHint"));
+    QVERIFY(touchHint);
+    QCOMPARE(touchHint->isVisible(), true);
+    const QPointF hintCenter = touchHint->mapToScene(
+        QPointF(touchHint->width() / 2, touchHint->height() / 2));
+    sendMouse(QEvent::MouseButtonPress, hintCenter, Qt::LeftButton, Qt::LeftButton);
+    sendMouse(QEvent::MouseButtonRelease, hintCenter, Qt::LeftButton, Qt::NoButton);
+    QTRY_COMPARE(mirror.controlRefreshRequests, 1);
+
+    mirror.setTouchAllowed(true);
+    QTRY_COMPARE(frame->property("controlHintVisible").toBool(), false);
+
+    // A short press without movement is sent as one tap; the phone never sees a
+    // broken down/up chain that some Android versions reject.
+    mirror.touches.clear();
+    sendMouse(QEvent::MouseButtonPress, center, Qt::LeftButton, Qt::LeftButton);
+    sendMouse(QEvent::MouseButtonRelease, center, Qt::LeftButton, Qt::NoButton);
+    QTRY_COMPARE(mirror.touches.size(), 1);
+    QCOMPARE(mirror.touches.first().value(QStringLiteral("kind")).toString(),
+             QStringLiteral("tap"));
+    QVERIFY(qAbs(mirror.touches.first().value(QStringLiteral("x")).toDouble() - 0.5) < 0.01);
+    QVERIFY(qAbs(mirror.touches.first().value(QStringLiteral("y")).toDouble() - 0.5) < 0.01);
+
+    // Movement below the phone's drag threshold still counts as a tap.
+    mirror.touches.clear();
+    sendMouse(QEvent::MouseButtonPress, center, Qt::LeftButton, Qt::LeftButton);
+    const QPointF subtle = center + QPointF(3, 2);
+    sendMouse(QEvent::MouseMove, subtle, Qt::NoButton, Qt::LeftButton);
+    QTest::qWait(30);
+    sendMouse(QEvent::MouseButtonRelease, subtle, Qt::LeftButton, Qt::NoButton);
+    QTRY_COMPARE(mirror.touches.size(), 1);
+    QCOMPARE(mirror.touches.first().value(QStringLiteral("kind")).toString(),
+             QStringLiteral("tap"));
+
+    mirror.touches.clear();
+    sendMouse(QEvent::MouseButtonPress, center, Qt::LeftButton, Qt::LeftButton);
+    const QPointF dragged = center + QPointF(40, 30);
+    sendMouse(QEvent::MouseMove, dragged, Qt::NoButton, Qt::LeftButton);
+    QTest::qWait(30);
+    sendMouse(QEvent::MouseButtonRelease, dragged, Qt::LeftButton, Qt::NoButton);
+    QTRY_VERIFY(!mirror.touches.isEmpty());
+    QCOMPARE(mirror.touches.first().value(QStringLiteral("kind")).toString(),
+             QStringLiteral("drag-start"));
+    QCOMPARE(mirror.touches.first().value(QStringLiteral("fromX")).toDouble(), 0.5);
+    QCOMPARE(mirror.touches.first().value(QStringLiteral("fromY")).toDouble(), 0.5);
+    QVERIFY(mirror.touches.first().value(QStringLiteral("x")).toDouble() > 0.55);
+    QCOMPARE(mirror.touches.last().value(QStringLiteral("kind")).toString(),
+             QStringLiteral("up"));
+    QVERIFY(mirror.touches.last().value(QStringLiteral("x")).toDouble() > 0.55);
+    QVERIFY(mirror.touches.last().value(QStringLiteral("y")).toDouble() > 0.5);
+
+    mirror.touches.clear();
+    sendMouse(QEvent::MouseButtonPress, center, Qt::LeftButton, Qt::LeftButton);
+    const QPointF outside(content.x() - 4, content.center().y());
+    sendMouse(QEvent::MouseMove, outside, Qt::NoButton, Qt::LeftButton);
+    QTest::qWait(30);
+    sendMouse(QEvent::MouseButtonRelease, outside, Qt::LeftButton, Qt::NoButton);
+    QTRY_VERIFY(!mirror.touches.isEmpty());
+    QCOMPARE(mirror.touches.first().value(QStringLiteral("kind")).toString(),
+             QStringLiteral("drag-start"));
+    QCOMPARE(mirror.touches.last().value(QStringLiteral("kind")).toString(),
+             QStringLiteral("up"));
+    QCOMPARE(mirror.touches.last().value(QStringLiteral("x")).toDouble(), 0.0);
+
+    mirror.touches.clear();
+    sendMouse(QEvent::MouseButtonPress, center, Qt::LeftButton, Qt::LeftButton);
+    QTest::qWait(640);
+    QVERIFY(std::any_of(mirror.touches.cbegin(), mirror.touches.cend(),
+                        [](const QJsonObject &event) {
+                            return event.value(QStringLiteral("kind")).toString()
+                                   == QStringLiteral("hold-start");
+                        }));
+    QVERIFY(std::any_of(mirror.touches.cbegin(), mirror.touches.cend(),
+                        [](const QJsonObject &event) {
+                            return event.value(QStringLiteral("kind")).toString()
+                                   == QStringLiteral("keep");
+                        }));
+    sendMouse(QEvent::MouseButtonRelease, center, Qt::LeftButton, Qt::NoButton);
+    QCOMPARE(mirror.touches.last().value(QStringLiteral("kind")).toString(),
+             QStringLiteral("up"));
+
+    // Losing touch permission during a drag releases the phone-side gesture.
+    mirror.touches.clear();
+    sendMouse(QEvent::MouseButtonPress, center, Qt::LeftButton, Qt::LeftButton);
+    sendMouse(QEvent::MouseMove, dragged, Qt::NoButton, Qt::LeftButton);
+    QTest::qWait(20);
+    mirror.setTouchAllowed(false);
+    QTRY_VERIFY(!mirror.touches.isEmpty());
+    QCOMPARE(mirror.touches.last().value(QStringLiteral("kind")).toString(),
+             QStringLiteral("cancel"));
+    const int cancelledCount = mirror.touches.size();
+    sendMouse(QEvent::MouseButtonRelease, dragged, Qt::LeftButton, Qt::NoButton);
+    QTest::qWait(40);
+    QCOMPARE(mirror.touches.size(), cancelledCount);
+    mirror.setTouchAllowed(true);
+
+    mirror.navigationActions.clear();
+    mirror.setNavAllowed(false);
+    for (const QString &action :
+         {QStringLiteral("recents"), QStringLiteral("home"), QStringLiteral("back")}) {
+        auto *button = findQuickItemByObjectName(
+            frame, QStringLiteral("viewerNavButton_") + action);
+        QVERIFY(button);
+        const QPointF buttonCenter = button->mapToScene(
+            QPointF(button->width() / 2, button->height() / 2));
+        sendMouse(QEvent::MouseButtonPress, buttonCenter, Qt::LeftButton, Qt::LeftButton);
+        sendMouse(QEvent::MouseButtonRelease, buttonCenter, Qt::LeftButton, Qt::NoButton);
+    }
+    QTest::qWait(80);
+    QVERIFY(mirror.navigationActions.isEmpty());
+
+    mirror.setNavAllowed(true);
+    for (const QString &action :
+         {QStringLiteral("recents"), QStringLiteral("home"), QStringLiteral("back")}) {
+        auto *button = findQuickItemByObjectName(
+            frame, QStringLiteral("viewerNavButton_") + action);
+        QVERIFY(button);
+        const QPointF buttonCenter = button->mapToScene(
+            QPointF(button->width() / 2, button->height() / 2));
+        sendMouse(QEvent::MouseButtonPress, buttonCenter, Qt::LeftButton, Qt::LeftButton);
+        sendMouse(QEvent::MouseButtonRelease, buttonCenter, Qt::LeftButton, Qt::NoButton);
+    }
+    QTRY_COMPARE(mirror.navigationActions,
+                 QStringList({QStringLiteral("recents"), QStringLiteral("home"),
+                              QStringLiteral("back")}));
+
+    const QImage capture = view.grabWindow();
+    QVERIFY(!capture.isNull());
+    const QString capturePath =
+        QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("video-frame-qml.png"));
+    QVERIFY2(capture.save(capturePath), qPrintable(capturePath));
+}
+
+void ClearPhoneTests::directSettingsQml()
+{
+    QTemporaryDir directory;
+    const bool directoryValid = directory.isValid();
+    const QByteArray previousLocalAppData = qgetenv("LOCALAPPDATA");
+    if (directoryValid)
+        qputenv("LOCALAPPDATA", directory.path().toUtf8());
+
+    QQuickView::Status qmlStatus = QQuickView::Error;
+    QString qmlErrors;
+    QString quality;
+    int fps = 0;
+    QString audio;
+    bool dualScreen = false;
+    int qualityIndex = -1;
+    int fpsIndex = -1;
+    int audioIndex = -1;
+    int dualScreenIndex = -1;
+    {
+        AppController controller;
+        HotkeyStub hotkey;
+        QQuickView view;
+        view.rootContext()->setContextProperty(QStringLiteral("app"), &controller);
+        view.rootContext()->setContextProperty(QStringLiteral("direct"), controller.direct());
+        view.rootContext()->setContextProperty(QStringLiteral("mirror"), controller.mirror());
+        view.rootContext()->setContextProperty(QStringLiteral("hotkey"), &hotkey);
+        view.setResizeMode(QQuickView::SizeRootObjectToView);
+        view.setSource(QUrl::fromLocalFile(QStringLiteral(CLEARPHONE_QML_DIR "/SetupView.qml")));
+        qmlStatus = view.status();
+        if (!view.errors().isEmpty())
+            qmlErrors = view.errors().first().toString();
+        if (qmlStatus == QQuickView::Ready) {
+            auto *setup = qobject_cast<QQuickItem *>(view.rootObject());
+            auto *qualityControl = findQuickItemByObjectName(
+                setup, QStringLiteral("directQualityRuler"));
+            auto *fpsControl = findQuickItemByObjectName(
+                setup, QStringLiteral("directFpsSegment"));
+            auto *audioControl = findQuickItemByObjectName(
+                setup, QStringLiteral("directAudioSegment"));
+            auto *dualScreenControl = findQuickItemByObjectName(
+                setup, QStringLiteral("directDualScreenSegment"));
+            if (setup && qualityControl && fpsControl && audioControl && dualScreenControl) {
+                QVERIFY(QMetaObject::invokeMethod(
+                    qualityControl, "selected", Q_ARG(int, 4)));
+                QVERIFY(QMetaObject::invokeMethod(
+                    fpsControl, "selected", Q_ARG(int, 2)));
+                QVERIFY(QMetaObject::invokeMethod(
+                    audioControl, "selected", Q_ARG(int, 1)));
+                QVERIFY(QMetaObject::invokeMethod(
+                    dualScreenControl, "selected", Q_ARG(int, 1)));
+                QCoreApplication::processEvents();
+                quality = controller.directQuality();
+                fps = controller.directFps();
+                audio = controller.directAudio();
+                dualScreen = controller.dualScreen();
+                qualityIndex = qualityControl->property("currentIndex").toInt();
+                fpsIndex = fpsControl->property("currentIndex").toInt();
+                audioIndex = audioControl->property("currentIndex").toInt();
+                dualScreenIndex = dualScreenControl->property("currentIndex").toInt();
+            }
+        }
+    }
+    if (previousLocalAppData.isEmpty())
+        qunsetenv("LOCALAPPDATA");
+    else
+        qputenv("LOCALAPPDATA", previousLocalAppData);
+
+    QVERIFY(directoryValid);
+    QVERIFY2(qmlStatus == QQuickView::Ready, qPrintable(qmlErrors));
+    QCOMPARE(quality, QStringLiteral("720p"));
+    QCOMPARE(fps, 30);
+    QCOMPARE(audio, QStringLiteral("pc"));
+    QCOMPARE(dualScreen, true);
+    QCOMPARE(qualityIndex, 4);
+    QCOMPARE(fpsIndex, 2);
+    QCOMPARE(audioIndex, 1);
+    QCOMPARE(dualScreenIndex, 1);
+}
+
+void ClearPhoneTests::lanEmulatorFlow()
+{
+#ifdef Q_OS_WIN
+    const QString serial = qEnvironmentVariable("CLEARPHONE_EMULATOR_SERIAL");
+    const QString codeFile = qEnvironmentVariable("CLEARPHONE_LAN_CODE_FILE");
+    if (serial.isEmpty() || codeFile.isEmpty()) {
+        QSKIP("Set CLEARPHONE_EMULATOR_SERIAL and CLEARPHONE_LAN_CODE_FILE "
+              "to run the LAN emulator test");
+    }
+
+    const QString root = QDir(QCoreApplication::applicationDirPath())
+                             .absoluteFilePath(QStringLiteral("../../.."));
+    const QString adb = QDir(root).filePath(QStringLiteral("scrcpy/adb.exe"));
+    QVERIFY2(QFileInfo::exists(adb), qPrintable(adb));
+    const auto adbShell = [&](const QStringList &arguments) {
+        QProcess process;
+        process.start(adb, QStringList{QStringLiteral("-s"), serial, QStringLiteral("shell")}
+                               + arguments);
+        if (!process.waitForFinished(20000))
+            return QString();
+        return QString::fromUtf8(process.readAllStandardOutput());
+    };
+    const auto foregroundPackage = [&]() {
+        const QString dump = adbShell({QStringLiteral("dumpsys"), QStringLiteral("activity"),
+                                       QStringLiteral("activities")});
+        const QRegularExpressionMatch top = QRegularExpression(
+            QStringLiteral("topResumedActivity=.*?\\s([a-zA-Z0-9_.]+)/")).match(dump);
+        if (top.hasMatch())
+            return top.captured(1);
+        const QRegularExpressionMatch focus =
+            QRegularExpression(QStringLiteral("mCurrentFocus=.*?\\s([a-zA-Z0-9_.]+)/"))
+                .match(dump);
+        return focus.hasMatch() ? focus.captured(1) : QString();
+    };
+    const auto focusedWindow = [&]() {
+        const QString dump =
+            adbShell({QStringLiteral("dumpsys"), QStringLiteral("window")});
+        const QRegularExpressionMatch match =
+            QRegularExpression(QStringLiteral("mCurrentFocus=Window\\{[^}]*\\s(\\S+/\\S+)\\}"))
+                .match(dump);
+        return match.hasMatch() ? match.captured(1) : QString();
+    };
+    const auto uiNodeBounds = [&](const QString &xmlLabel) {
+        for (int attempt = 0; attempt < 4; ++attempt) {
+            adbShell({QStringLiteral("uiautomator"), QStringLiteral("dump"),
+                      QStringLiteral("/sdcard/clearphone-ui.xml")});
+            const QString xml =
+                adbShell({QStringLiteral("cat"), QStringLiteral("/sdcard/clearphone-ui.xml")});
+            const int labelIndex =
+                xml.indexOf(QStringLiteral("text=\"") + xmlLabel + QLatin1Char('"'));
+            if (labelIndex >= 0) {
+                const int nodeStart = xml.lastIndexOf(QStringLiteral("<node"), labelIndex);
+                const int nodeEnd = xml.indexOf(QLatin1Char('>'), labelIndex);
+                if (nodeStart >= 0 && nodeEnd > nodeStart) {
+                    const QRegularExpressionMatch bounds =
+                        QRegularExpression(QStringLiteral(
+                            "bounds=\"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]\""))
+                            .match(xml.mid(nodeStart, nodeEnd - nodeStart));
+                    if (bounds.hasMatch())
+                        return QRect(bounds.captured(1).toInt(), bounds.captured(2).toInt(),
+                                     bounds.captured(3).toInt() - bounds.captured(1).toInt(),
+                                     bounds.captured(4).toInt() - bounds.captured(2).toInt());
+                }
+            }
+            QTest::qWait(700);
+        }
+        return QRect();
+    };
+    const auto setAccessibility = [&](bool enabled) {
+        const auto run = [&](const QString &command) {
+            QProcess process;
+            process.start(adb, QStringList{QStringLiteral("-s"), serial,
+                                           QStringLiteral("shell"), command});
+            process.waitForFinished(6000);
+        };
+        run(enabled ? QStringLiteral("settings put secure enabled_accessibility_services "
+                                     "net.clearphone.mirror.link121/net.clearphone.mirror.TouchService")
+                    : QStringLiteral("settings put secure enabled_accessibility_services ''"));
+        run(enabled ? QStringLiteral("settings put secure accessibility_enabled 1")
+                    : QStringLiteral("settings put secure accessibility_enabled 0"));
+    };
+
+    const CryptoIdentity identity = generateCryptoIdentity();
+    QVERIFY(identity.isValid());
+    QSslConfiguration serverConfiguration = QSslConfiguration::defaultConfiguration();
+    serverConfiguration.setLocalCertificate(identity.certificate);
+    serverConfiguration.setPrivateKey(identity.privateKey);
+    serverConfiguration.setPeerVerifyMode(QSslSocket::VerifyNone);
+    serverConfiguration.setProtocol(QSsl::TlsV1_2OrLater);
+    QSslServer server;
+    server.setSslConfiguration(serverConfiguration);
+    server.setHandshakeTimeout(4000);
+    QVERIFY(server.listen(QHostAddress::Any, 0));
+    QVERIFY(server.serverPort() >= 1024);
+
+    QByteArray tokenBytes(20, Qt::Uninitialized);
+    for (int i = 0; i < tokenBytes.size(); ++i)
+        tokenBytes[i] = static_cast<char>(QRandomGenerator::system()->bounded(256));
+    const QString token = QString::fromLatin1(tokenBytes.toHex());
+    const QString code = QStringLiteral("CP03R|10.0.2.2|%1|%2|%3")
+                             .arg(server.serverPort())
+                             .arg(identity.pin, token);
+    QFile file(codeFile);
+    QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    file.write(code.toUtf8());
+    file.close();
+
+    QTRY_VERIFY_WITH_TIMEOUT(server.hasPendingConnections(), 240000);
+    QScopedPointer<QSslSocket> control(
+        qobject_cast<QSslSocket *>(server.nextPendingConnection()));
+    QVERIFY(control);
+    QTRY_VERIFY_WITH_TIMEOUT(control->isEncrypted(), 6000);
+    QByteArray controlBuffer;
+    QJsonObject message;
+    QVERIFY(readJsonMessage(control.data(), controlBuffer, message));
+    QCOMPARE(message.value(QStringLiteral("role")).toString(), QStringLiteral("control"));
+    QCOMPARE(message.value(QStringLiteral("token")).toString(), token);
+    control->write(jsonLine({{QStringLiteral("event"), QStringLiteral("accepted")}}));
+    control->flush();
+    QVERIFY(readJsonUntil(control.data(), controlBuffer, message, [](const QJsonObject &value) {
+        return value.value(QStringLiteral("event")).toString() == QStringLiteral("connected");
+    }, 6000));
+    control->write(jsonLine({{QStringLiteral("type"), QStringLiteral("config")},
+                             {QStringLiteral("quality"), QStringLiteral("1080p")},
+                             {QStringLiteral("fps"), 60}}));
+    control->write(jsonLine({{QStringLiteral("type"), QStringLiteral("video")}}));
+    control->flush();
+
+    QTRY_VERIFY_WITH_TIMEOUT(server.hasPendingConnections(), 8000);
+    QScopedPointer<QSslSocket> videoSocket(
+        qobject_cast<QSslSocket *>(server.nextPendingConnection()));
+    QVERIFY(videoSocket);
+    QTRY_VERIFY_WITH_TIMEOUT(videoSocket->isEncrypted(), 6000);
+    QByteArray videoControlBuffer;
+    QVERIFY(readJsonMessage(videoSocket.data(), videoControlBuffer, message));
+    QCOMPARE(message.value(QStringLiteral("role")).toString(), QStringLiteral("video"));
+    QCOMPARE(message.value(QStringLiteral("token")).toString(), token);
+    videoSocket->write(jsonLine({{QStringLiteral("event"), QStringLiteral("accepted")}}));
+    videoSocket->flush();
+
+    QByteArray videoBuffer;
+    quint32 epoch = 0;
+    QStringList androidNotices;
+    QElapsedTimer videoTimer;
+    videoTimer.start();
+    while (videoTimer.elapsed() < 30000) {
+        controlBuffer.append(control->readAll());
+        for (;;) {
+            const qsizetype newline = controlBuffer.indexOf('\n');
+            if (newline < 0)
+                break;
+            const QByteArray line = controlBuffer.left(newline).trimmed();
+            controlBuffer.remove(0, newline + 1);
+            const QJsonObject notice = QJsonDocument::fromJson(line).object();
+            if (!notice.isEmpty())
+                androidNotices.append(QString::fromUtf8(line));
+        }
+        if (videoBuffer.size() >= 4) {
+            const quint32 length = readU32(videoBuffer, 0);
+            if (length > 0 && videoBuffer.size() >= static_cast<qsizetype>(4 + length)) {
+                const QByteArray body = videoBuffer.mid(4, static_cast<qsizetype>(length));
+                videoBuffer.remove(0, static_cast<qsizetype>(4 + length));
+                const quint8 kind = static_cast<quint8>(body.at(0));
+                if ((kind == 1 || kind == 2) && body.size() >= 13) {
+                    epoch = readU32(body, 1);
+                    if (epoch != 0)
+                        break;
+                }
+                continue;
+            }
+        }
+        videoSocket->waitForReadyRead(50);
+        videoBuffer.append(videoSocket->readAll());
+    }
+    if (epoch == 0)
+        qWarning().noquote() << "Android control:" << androidNotices.join('\n');
+    QVERIFY2(epoch > 0, "No Android video frame arrived");
+
+    const auto waitForCapability = [&](bool ready, int timeoutMs) {
+        QElapsedTimer timer;
+        timer.start();
+        while (timer.elapsed() < timeoutMs) {
+            control->write(jsonLine({{QStringLiteral("type"), QStringLiteral("ping")}}));
+            control->flush();
+            QJsonObject reply;
+            if (!readJsonUntil(control.data(), controlBuffer, reply,
+                               [](const QJsonObject &value) {
+                                   const QString event =
+                                       value.value(QStringLiteral("event")).toString();
+                                   return event == QStringLiteral("keepalive")
+                                       || event == QStringLiteral("status");
+                               },
+                               1500)) {
+                continue;
+            }
+            const int reportedEpoch = reply.value(QStringLiteral("epoch")).toInt();
+            if (reportedEpoch > 0)
+                epoch = static_cast<quint32>(reportedEpoch);
+            if (reply.value(QStringLiteral("touch")).toBool() == ready
+                && reply.value(QStringLiteral("nav")).toBool() == ready) {
+                return true;
+            }
+        }
+        return false;
+    };
+    setAccessibility(true);
+    QVERIFY2(waitForCapability(true, 20000),
+             "Android did not report touch ready after video frames started");
+    setAccessibility(false);
+    QVERIFY2(waitForCapability(false, 12000),
+             "Android kept reporting touch after accessibility was disabled");
+    setAccessibility(true);
+    QVERIFY2(waitForCapability(true, 15000),
+             "Android did not restore touch after accessibility was enabled");
+
+    // Keep this check on one stable window: API 37 emulators can drop injected
+    // input while Settings is still completing an activity transition.
+    adbShell({QStringLiteral("am"), QStringLiteral("start"), QStringLiteral("-a"),
+              QStringLiteral("android.settings.SETTINGS"), QStringLiteral("-f"),
+              QStringLiteral("0x10008000")});
+    QTRY_COMPARE_WITH_TIMEOUT(foregroundPackage(), QStringLiteral("com.android.settings"), 6000);
+    QVERIFY2(waitForCapability(true, 6000),
+             "Android dropped touch after switching to Settings");
+    QTRY_VERIFY_WITH_TIMEOUT(
+        focusedWindow().startsWith(QStringLiteral("com.android.settings/")), 8000);
+    QTest::qWait(6000);
+    QVERIFY2(waitForCapability(true, 6000),
+             "Android did not keep touch ready on the Settings page");
+    const QRect beforeDrag = uiNodeBounds(QStringLiteral("Display &amp; touch"));
+    QVERIFY2(beforeDrag.isValid(), "Settings row not found before drag");
+    const QRect beforeBottom = uiNodeBounds(QStringLiteral("System"));
+    const auto touch = [&](QJsonObject event) {
+        event.insert(QStringLiteral("type"), QStringLiteral("touch"));
+        event.insert(QStringLiteral("epoch"), static_cast<qint64>(epoch));
+        control->write(jsonLine(event));
+        control->flush();
+    };
+    touch({{QStringLiteral("kind"), QStringLiteral("drag-start")},
+           {QStringLiteral("fromX"), 0.5},
+           {QStringLiteral("fromY"), 0.75},
+           {QStringLiteral("x"), 0.5},
+           {QStringLiteral("y"), 0.70}});
+    for (int step = 1; step <= 12; ++step) {
+        QTest::qWait(40);
+        touch({{QStringLiteral("kind"), QStringLiteral("move")},
+               {QStringLiteral("x"), 0.5},
+               {QStringLiteral("y"), 0.70 - 0.033 * step}});
+    }
+    QTest::qWait(60);
+    touch({{QStringLiteral("kind"), QStringLiteral("up")},
+           {QStringLiteral("x"), 0.5},
+           {QStringLiteral("y"), 0.304}});
+    QTest::qWait(1200);
+    const QRect afterDrag = uiNodeBounds(QStringLiteral("Display &amp; touch"));
+    const QRect afterBottom = uiNodeBounds(QStringLiteral("System"));
+    const bool rowMoved = afterDrag.isValid() && afterDrag.top() < beforeDrag.top() - 150;
+    const bool bottomEntered = afterBottom.isValid()
+        && (!beforeBottom.isValid() || afterBottom.top() < beforeBottom.top() - 150);
+    QVERIFY2(rowMoved || bottomEntered,
+             qPrintable(QStringLiteral("Settings list did not scroll: row %1 -> %2; "
+                                       "bottom visible %3 -> %4")
+                            .arg(beforeDrag.top())
+                            .arg(afterDrag.top())
+                            .arg(beforeBottom.isValid())
+                            .arg(afterBottom.isValid())));
+
+    const QStringList home = adbShell({QStringLiteral("cmd"), QStringLiteral("package"),
+                                       QStringLiteral("resolve-activity"), QStringLiteral("--brief"),
+                                       QStringLiteral("-a"), QStringLiteral("android.intent.action.MAIN"),
+                                       QStringLiteral("-c"),
+                                       QStringLiteral("android.intent.category.HOME")})
+                                 .split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+    QString launcher;
+    for (const QString &line : home) {
+        const QString candidate = line.trimmed();
+        if (candidate.contains(QLatin1Char('/'))) {
+            launcher = candidate.section(QLatin1Char('/'), 0, 0);
+            break;
+        }
+    }
+    QVERIFY2(!launcher.isEmpty(), "Could not resolve the launcher package");
+    adbShell({QStringLiteral("am"), QStringLiteral("start"), QStringLiteral("-a"),
+              QStringLiteral("android.settings.SETTINGS")});
+    QTRY_COMPARE_WITH_TIMEOUT(foregroundPackage(), QStringLiteral("com.android.settings"), 6000);
+    control->write(jsonLine({{QStringLiteral("type"), QStringLiteral("nav")},
+                             {QStringLiteral("action"), QStringLiteral("home")},
+                             {QStringLiteral("epoch"), static_cast<int>(epoch)}}));
+    control->flush();
+    QTRY_VERIFY_WITH_TIMEOUT(foregroundPackage() == launcher, 8000);
+#else
+    QSKIP("The LAN emulator flow is only available on Windows");
+#endif
+}
+
+void ClearPhoneTests::directRecentsOnDevice()
+{
+    const QString serial = qEnvironmentVariable("CLEARPHONE_RECENTS_TEST_SERIAL");
+    if (serial.isEmpty())
+        QSKIP("Requires an explicitly selected, unlocked test device");
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    DeviceStore store(directory.filePath(QStringLiteral("devices.json")));
+    DirectController direct(&store);
+    direct.setDualScreen(false);
+    const auto discovered = [&] {
+        direct.refreshDevices();
+        for (const auto &entry : direct.devices()) {
+            const auto device = entry.toMap();
+            if (device.value("serial").toString() == serial && device.value("state") == "device")
+                return true;
+        }
+        return false;
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(discovered(), 12000);
+    QQmlEngine engine;
+    engine.rootContext()->setContextProperty("direct", &direct);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(
+        QStringLiteral(CLEARPHONE_QML_DIR "/DirectDock.qml")));
+    QScopedPointer<QObject> rootObject(component.create());
+    QVERIFY2(rootObject, qPrintable(component.errorString()));
+    auto *viewer = qobject_cast<QQuickWindow *>(rootObject.data());
+    QVERIFY(viewer);
+    auto *navigation = viewer->findChild<QQuickItem *>("navigation");
+    QVERIFY(navigation);
+    const auto nav = [&](int index) {
+        QTest::mouseClick(viewer, Qt::LeftButton, Qt::NoModifier,
+            navigation->mapToScene(QPointF(navigation->width() * (2*index+1)/8,
+                                            navigation->height()/2)).toPoint());
+    };
+    const QString mode = serial.startsWith("emulator-") ? "usb" : "wireless";
+    QVERIFY2(direct.start({{"serial", serial}, {"mode", mode}, {"res", "native"},
+                           {"fps", 120}, {"audio", "phone"}, {"remember", false}, {"auto", false}}),
+             qPrintable(direct.error()));
+    QTRY_VERIFY2_WITH_TIMEOUT(direct.frameReady() && direct.dockVisible(),
+                              qPrintable(direct.error()), 20000);
+    QTest::qWait(2500);
+    QVERIFY(!direct.phoneActive());
+    bool scrolled = true;
+#ifdef Q_OS_WIN
+    if (qEnvironmentVariableIsSet("CLEARPHONE_SETTINGS_SCROLL")) {
+        const auto shell = [&](const QString &command) {
+            QProcess adb;
+            adb.start(QDir(QCoreApplication::applicationDirPath()).filePath("../../../scrcpy/adb.exe"),
+                      {"-s", serial, "shell", command});
+            if (!adb.waitForFinished(6000))
+                return QString();
+            return QString::fromUtf8(adb.readAllStandardOutput());
+        };
+        const auto focus = [&] { return shell("dumpsys window | grep mCurrentFocus"); };
+        shell("am start -W -a android.settings.SETTINGS");
+        QTRY_VERIFY(focus().contains("com.android.settings"));
+        QTest::qWait(1300);
+        const HWND host = reinterpret_cast<HWND>(viewer->winId());
+        const HWND player = GetWindow(host, GW_CHILD);
+        RECT bounds{};
+        QVERIFY(player && GetWindowRect(player, &bounds));
+        SetWindowPos(host, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+        const auto picture = [&] {
+            // Capturing the Qt HWND alone may return a stale child swap chain.
+            // Sample the composited viewer without saving any screenshots.
+            const QPoint topLeft = viewer->mapToGlobal(QPoint()) - viewer->screen()->geometry().topLeft();
+            const QImage image = viewer->screen()->grabWindow(0, topLeft.x(), topLeft.y(),
+                viewer->width(), viewer->height()).toImage();
+            return image.copy(image.width()/10, image.height()/4, image.width()*8/10,
+                              image.height()/2).scaled(64, 96, Qt::IgnoreAspectRatio,
+                                                       Qt::SmoothTransformation).convertToFormat(QImage::Format_Grayscale8);
+        };
+        QTest::qWait(400);
+        const QImage before = picture();
+        QVERIFY(!before.isNull());
+        const int x = (bounds.right - bounds.left)/2, y = (bounds.bottom - bounds.top)/2;
+        POINT saved{};
+        GetCursorPos(&saved);
+        SetCursorPos(bounds.left+x, bounds.top+y);
+        QTest::qWait(120);
+        PostMessageW(player, WM_MOUSEMOVE, 0, MAKELPARAM(x, y));
+        const auto scroll = [&](int direction) {
+            for (int i = 0; i < 5; ++i) {
+                PostMessageW(player, WM_MOUSEWHEEL, MAKEWPARAM(0, direction * WHEEL_DELTA),
+                             MAKELPARAM(bounds.left+x, bounds.top+y));
+                QTest::qWait(100);
+            }
+            QTest::qWait(900);
+            return picture();
+        };
+        const QImage up = scroll(1);
+        const QImage after = scroll(-1);
+        SetCursorPos(saved.x, saved.y);
+        QCOMPARE(up.size(), before.size());
+        QCOMPARE(after.size(), before.size());
+        int changed = 0;
+        for (int i = 0; i < before.sizeInBytes(); ++i)
+            changed += qAbs(int(before.constBits()[i]) - int(up.constBits()[i])) > 12
+                || qAbs(int(up.constBits()[i]) - int(after.constBits()[i])) > 12;
+        qInfo() << "Settings scroll changed samples" << changed;
+        QVERIFY(focus().contains("com.android.settings"));
+        scrolled = changed > 120;
+        QVERIFY(shell("dumpsys SurfaceFlinger | grep isPoweredOn").contains("isPoweredOn=0"));
+        nav(2);
+        const auto leftSettings = [&] {
+            const QString current = focus();
+            return current.contains("Window{") && !current.contains("com.android.settings");
+        };
+        QTRY_VERIFY(leftSettings());
+    }
+#endif
+    for (int i = 0; i < 2; ++i) {
+        nav(0);
+        QTest::qWait(10000);
+        if (direct.phoneActive() || !direct.running() || !direct.dockVisible())
+            break;
+    }
+    const bool retained = direct.running() && direct.dockVisible() && !direct.phoneActive();
+    if (retained)
+        direct.toggleDirect();
+    direct.stop();
+    QVERIFY(retained);
+    QVERIFY2(scrolled, "Settings did not visibly scroll in either direction");
+}
+
+void ClearPhoneTests::directEmulatorPolicy()
+{
+#ifdef Q_OS_WIN
+    const QString serial = qEnvironmentVariable("CLEARPHONE_EMULATOR_SERIAL");
+    if (serial.isEmpty())
+        QSKIP("Set CLEARPHONE_EMULATOR_SERIAL to run the direct-control policy test");
+
+    const QString root = QDir(QCoreApplication::applicationDirPath())
+                             .absoluteFilePath(QStringLiteral("../../.."));
+    const QString adb = QDir(root).filePath(QStringLiteral("scrcpy/adb.exe"));
+    QVERIFY2(QFileInfo::exists(adb), qPrintable(adb));
+
+    const auto adbShell = [&](const QStringList &arguments) {
+        QProcess process;
+        process.start(adb, QStringList{QStringLiteral("-s"), serial, QStringLiteral("shell")}
+                               + arguments);
+        if (!process.waitForFinished(6000))
+            return QString();
+        return QString::fromUtf8(process.readAllStandardOutput());
+    };
+    const auto displayPowered = [&]() -> int {
+        const QString dump =
+            adbShell({QStringLiteral("dumpsys"), QStringLiteral("SurfaceFlinger")});
+        const int on = dump.indexOf(QStringLiteral("isPoweredOn=1"));
+        const int off = dump.indexOf(QStringLiteral("isPoweredOn=0"));
+        if (on >= 0 && (off < 0 || on < off))
+            return 1;
+        return off >= 0 ? 0 : -1;
+    };
+    const auto wakeAndUnlock = [&] {
+        adbShell({QStringLiteral("cmd"), QStringLiteral("display"),
+                  QStringLiteral("power-reset"), QStringLiteral("0")});
+        adbShell({QStringLiteral("input"), QStringLiteral("keyevent"),
+                  QStringLiteral("KEYCODE_WAKEUP")});
+        QTest::qWait(350);
+        adbShell({QStringLiteral("wm"), QStringLiteral("dismiss-keyguard")});
+        QTest::qWait(700);
+    };
+    const auto wakefulness = [&] {
+        const QString dump = adbShell({QStringLiteral("dumpsys"), QStringLiteral("power")});
+        return QRegularExpression(QStringLiteral("mWakefulness=(\\w+)")).match(dump).captured(1);
+    };
+    const auto keyguardShowing = [&] {
+        const QString dump = adbShell({QStringLiteral("dumpsys"), QStringLiteral("window"),
+                                       QStringLiteral("policy")});
+        const int start = dump.indexOf(QStringLiteral("KeyguardServiceDelegate"));
+        if (start < 0)
+            return true;
+        const QString block = dump.mid(start, 1200);
+        return block.contains(QStringLiteral("showing=true"))
+            || block.contains(QStringLiteral("inputRestricted=true"));
+    };
+    struct ScrcpyProcess {
+        quint32 pid = 0;
+        QString commandLine;
+    };
+    const auto scrcpyProcess = [&]() -> ScrcpyProcess {
+        QProcess process;
+        process.start(
+            QStringLiteral("powershell"),
+            {QStringLiteral("-NoProfile"), QStringLiteral("-Command"),
+             QStringLiteral("(Get-CimInstance Win32_Process -Filter "
+                            "\"Name = 'scrcpy.exe'\" | ForEach-Object { "
+                            "\"$($_.ProcessId)#CP#$($_.CommandLine)\" }) -join \"`n\"")});
+        if (!process.waitForFinished(8000))
+            return {};
+        const QString lines = QString::fromUtf8(process.readAllStandardOutput());
+        for (const QString &line : lines.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+            const int separator = line.indexOf(QStringLiteral("#CP#"));
+            if (separator < 0)
+                continue;
+            bool ok = false;
+            const quint32 pid = line.left(separator).toUInt(&ok);
+            const QString commandLine = line.mid(separator + 4);
+            if (ok && commandLine.contains(QStringLiteral("-s ") + serial))
+                return {pid, commandLine};
+        }
+        return {};
+    };
+    const auto scrcpyCommandLine = [&] {
+        return scrcpyProcess().commandLine;
+    };
+    const auto clientRect = [](HWND window) {
+        RECT bounds{};
+        POINT origin{0, 0};
+        if (!window || !GetClientRect(window, &bounds) || !ClientToScreen(window, &origin))
+            return QRect();
+        return QRect(origin.x, origin.y, bounds.right - bounds.left,
+                     bounds.bottom - bounds.top);
+    };
+    // Predict the mirrored video rectangle from the emulator display size and
+    // the 720p option below, fitted into the scrcpy client area like
+    // --render-fit=letterbox.
+    int displayWidth = 1080;
+    int displayHeight = 2400;
+    {
+        const QString dump = adbShell({QStringLiteral("wm"), QStringLiteral("size")});
+        static const QRegularExpression sizePattern(
+            QStringLiteral("^\\s*(?:Physical|Override) size:\\s*(\\d{2,5})\\s*x\\s*(\\d{2,5})\\s*$"),
+            QRegularExpression::MultilineOption);
+        QRegularExpressionMatch last;
+        auto iterator = sizePattern.globalMatch(dump);
+        while (iterator.hasNext())
+            last = iterator.next();
+        if (last.hasMatch()) {
+            displayWidth = last.captured(1).toInt();
+            displayHeight = last.captured(2).toInt();
+        }
+    }
+    const int maxSize = std::min(
+        1280, int(std::floor(720.0 * std::max(displayWidth, displayHeight)
+                             / std::min(displayWidth, displayHeight))));
+    const double videoScale = double(maxSize) / std::max(displayWidth, displayHeight);
+    const QSize videoSize(std::max(1, int(std::lround(displayWidth * videoScale))),
+                          std::max(1, int(std::lround(displayHeight * videoScale))));
+    const auto videoRect = [&](HWND window) {
+        const QRect client = clientRect(window);
+        if (!client.isValid() || client.isEmpty())
+            return QRect();
+        const double fit = std::min(double(client.width()) / videoSize.width(),
+                                    double(client.height()) / videoSize.height());
+        const int width = std::clamp(int(std::lround(videoSize.width() * fit)), 1,
+                                     client.width());
+        const int height = std::clamp(int(std::lround(videoSize.height() * fit)), 1,
+                                      client.height());
+        return QRect(client.x() + (client.width() - width) / 2,
+                     client.y() + (client.height() - height) / 2, width, height);
+    };
+    wakeAndUnlock();
+    QCOMPARE(wakefulness(), QStringLiteral("Awake"));
+
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    DeviceStore store(directory.filePath(QStringLiteral("devices.json")));
+    DirectController direct(&store);
+    QVERIFY(direct.available());
+
+    QQmlEngine engine;
+    engine.rootContext()->setContextProperty("direct", &direct);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(
+        QStringLiteral(CLEARPHONE_QML_DIR "/DirectDock.qml")));
+    QScopedPointer<QObject> rootObject(component.create());
+    QVERIFY2(rootObject, qPrintable(component.errorString()));
+    auto *viewer = qobject_cast<QQuickWindow *>(rootObject.data());
+    QVERIFY(viewer);
+    auto *navigation = viewer->findChild<QQuickItem *>("navigation");
+    QVERIFY(navigation);
+
+    const QVariantMap options{
+        {QStringLiteral("serial"), serial},
+        {QStringLiteral("mode"), QStringLiteral("usb")},
+        {QStringLiteral("res"), QStringLiteral("720p")},
+        {QStringLiteral("fps"), 30},
+        {QStringLiteral("audio"), QStringLiteral("phone")},
+        {QStringLiteral("remember"), false},
+        {QStringLiteral("auto"), false},
+    };
+
+    direct.setDualScreen(false);
+    QVERIFY2(direct.start(options), qPrintable(direct.error()));
+    QTRY_VERIFY_WITH_TIMEOUT(direct.frameReady(), 25000);
+    QTRY_VERIFY_WITH_TIMEOUT(direct.dockVisible(), 5000);
+    QTRY_COMPARE_WITH_TIMEOUT(displayPowered(), 0, 8000);
+    QCOMPARE(wakefulness(), QStringLiteral("Awake"));
+    QVERIFY2(!keyguardShowing(),
+             "single-screen mode must turn only the display off without sleeping or locking");
+    QVERIFY(direct.dockWidth() > 0);
+    QCOMPARE(direct.dockHeight(), 34);
+    QVERIFY(!direct.phoneActive());
+    QVERIFY(!scrcpyCommandLine().contains(QStringLiteral("--turn-screen-off")));
+
+    const ScrcpyProcess processInfo = scrcpyProcess();
+    QVERIFY2(processInfo.pid != 0, "scrcpy process for the emulator was not found");
+    const HWND host = reinterpret_cast<HWND>(viewer->winId());
+    HWND scrcpyWindow = GetWindow(host, GW_CHILD);
+    DWORD pid = 0;
+    while (scrcpyWindow) {
+        GetWindowThreadProcessId(scrcpyWindow, &pid);
+        if (pid == processInfo.pid)
+            break;
+        scrcpyWindow = GetWindow(scrcpyWindow, GW_HWNDNEXT);
+    }
+    QVERIFY(scrcpyWindow);
+    const auto dockAttachedToVideo = [&] {
+        const QRect video = videoRect(scrcpyWindow);
+        const QPoint origin = clientRect(host).topLeft();
+        const qreal scale = viewer->devicePixelRatio();
+        const QRect dock(origin + (navigation->position() * scale).toPoint(),
+                         (navigation->size() * scale).toSize());
+        return video.isValid() && dock.isValid() && navigation->isVisible()
+            && qAbs(dock.left() - video.left()) <= 2
+            && qAbs(dock.width() - video.width()) <= 2
+            && qAbs(dock.top() - (video.top() + video.height())) <= 1;
+    };
+    QTRY_VERIFY(dockAttachedToVideo());
+    RECT frame{};
+    QVERIFY(GetWindowRect(host, &frame));
+    // No event processing or timer tick between a move and the assertion.
+    for (int i = 0; i < 32; ++i) {
+        QVERIFY(SetWindowPos(host, nullptr, frame.left + (i % 2 ? 90 : -90),
+                             frame.top + i, 0, 0, SWP_NOZORDER | SWP_NOSIZE | SWP_NOACTIVATE));
+        QVERIFY(dockAttachedToVideo());
+    }
+    QVERIFY(SetWindowPos(host, nullptr, frame.left, frame.top, 0, 0,
+                         SWP_NOZORDER | SWP_NOSIZE | SWP_NOACTIVATE));
+    const QSize original = viewer->size();
+    viewer->resize(440, 480);
+    QTRY_VERIFY(dockAttachedToVideo());
+    viewer->resize(original);
+    QTRY_VERIFY(dockAttachedToVideo());
+
+    viewer->showMinimized();
+    QTRY_VERIFY(!direct.dockVisible());
+    direct.bringDirect();
+    QTRY_VERIFY(direct.dockVisible() && dockAttachedToVideo());
+
+    const bool checkInput = qEnvironmentVariableIsSet("CLEARPHONE_INPUT_PROBE")
+        && serial.startsWith("emulator-");
+    const auto focusedApp = [&] {
+        return adbShell({"sh", "-c", "'dumpsys window | grep mCurrentFocus'"});
+    };
+    const auto exerciseInput = [&](HWND player) {
+        QVERIFY(player);
+        adbShell({"am", "start", "-W", "-n", "org.clearphone.testinput/.Probe"});
+        QTRY_VERIFY(focusedApp().contains("org.clearphone.testinput"));
+        QTest::qWait(700);
+        const auto events = [&] {
+            return adbShell({"logcat", "-d", "-v", "raw", "-s", "CPInput:I"});
+        };
+        const QString before = events();
+        const QRect box = clientRect(player);
+        const int x = box.width() / 3, y = box.height() / 3;
+        struct CursorRestore {
+            POINT saved{};
+            CursorRestore() { GetCursorPos(&saved); }
+            ~CursorRestore() { SetCursorPos(saved.x, saved.y); }
+        } restore;
+        // SDL checks the native pointer on WM_MOUSELEAVE. Only send button
+        // messages to the test player, never to the global input queue.
+        const auto send = [&](UINT msg, WPARAM buttons, int px, int py) {
+            if (msg == WM_MOUSEMOVE)
+                SetCursorPos(box.x() + px, box.y() + py);
+            PostMessageW(player, msg, buttons, MAKELPARAM(px, py));
+            QTest::qWait(55);
+        };
+        send(WM_MOUSEMOVE, 0, x, y);
+        send(WM_LBUTTONDOWN, MK_LBUTTON, x, y);
+        send(WM_LBUTTONUP, 0, x, y);
+        send(WM_MOUSEMOVE, 0, 2*x, 2*y);
+        send(WM_LBUTTONDOWN, MK_LBUTTON, 2*x, 2*y);
+        QTest::qWait(850);
+        send(WM_LBUTTONUP, 0, 2*x, 2*y);
+        QTest::qWait(300);
+        send(WM_LBUTTONDOWN, MK_LBUTTON, 2*x, 2*y);
+        for (int i = 1; i <= 6; ++i)
+            send(WM_MOUSEMOVE, MK_LBUTTON, 2*x, 2*y - i*y/6);
+        send(WM_LBUTTONUP, 0, 2*x, y);
+        send(WM_MOUSEWHEEL, MAKEWPARAM(0, WHEEL_DELTA), box.left()+2*x, box.top()+y);
+        QTest::qWait(500);
+        const QString after = events();
+        QVERIFY2(after.startsWith(before), "Input probe log rotated during a gesture");
+        const QString log = after.mid(before.size());
+        const auto eventAt = [&](const QString &action, int u, int v) {
+            const QRegularExpression pattern(action + " ([0-9]+) ([0-9]+)");
+            auto matches = pattern.globalMatch(log);
+            while (matches.hasNext()) {
+                const auto match = matches.next();
+                if (qAbs(match.captured(1).toInt() - u) < 16
+                    && qAbs(match.captured(2).toInt() - v) < 16)
+                    return true;
+            }
+            return false;
+        };
+        QVERIFY2(log.contains("CLICK") && eventAt("ACTION_DOWN", displayWidth/3, displayHeight/3),
+                 qPrintable(log));
+        QVERIFY2(log.contains("LONG") && eventAt("ACTION_DOWN", 2*displayWidth/3, 2*displayHeight/3),
+                 qPrintable(log));
+        QVERIFY2(log.count("ACTION_MOVE") >= 2 && eventAt("ACTION_UP", 2*displayWidth/3, displayHeight/3),
+                 qPrintable(log));
+        QVERIFY2(eventAt("ACTION_SCROLL", 2*displayWidth/3, displayHeight/3), qPrintable(log));
+    };
+    const auto navClick = [&](int index) {
+        QTest::mouseClick(viewer, Qt::LeftButton, Qt::NoModifier,
+            navigation->mapToScene(QPointF(navigation->width() * (2*index + 1) / 8,
+                                            navigation->height() / 2)).toPoint());
+    };
+    if (checkInput) {
+        SetWindowPos(host, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+        exerciseInput(scrcpyWindow);
+        viewer->resize(440, 480);
+        QTRY_VERIFY(dockAttachedToVideo());
+        exerciseInput(scrcpyWindow);
+        viewer->resize(original);
+        QTRY_VERIFY(dockAttachedToVideo());
+        QCOMPARE(displayPowered(), 0);
+        adbShell({"am", "start", "-W", "-a", "android.settings.SETTINGS"});
+        QTRY_VERIFY(focusedApp().contains("com.android.settings"));
+        navClick(2);
+        QTRY_VERIFY(focusedApp().contains("org.clearphone.testinput"));
+        navClick(1);
+        QTRY_VERIFY(focusedApp().contains("launcher", Qt::CaseInsensitive));
+        navClick(3);
+        QVERIFY(IsWindowVisible(scrcpyWindow));
+    }
+
+    // Let the display guard observe the scrcpy-induced screen-off before
+    // switching to the phone through the same controller path used by the dock
+    // and hide-viewer shortcut. ADB key injection cannot reproduce the physical
+    // POWER key path under scrcpy's display-power override.
+    QTest::qWait(1500);
+    QSignalSpy firstFrames(&direct, &DirectController::firstFrame);
+    QSignalSpy viewEnded(&direct, &DirectController::viewEnded);
+    if (qEnvironmentVariableIsSet("CLEARPHONE_VIEWER_CAPTURE"))
+        viewer->screen()->grabWindow(viewer->winId()).save(qEnvironmentVariable("CLEARPHONE_VIEWER_CAPTURE"));
+    navClick(0);
+    // Model devices whose task switcher restores power to the panel.
+    adbShell({QStringLiteral("cmd"), QStringLiteral("display"),
+              QStringLiteral("power-reset"), QStringLiteral("0")});
+    QTest::qWait(3200);
+    QVERIFY(!direct.phoneActive());
+    QVERIFY(IsWindowVisible(scrcpyWindow));
+    QVERIFY(direct.dockVisible());
+    QCOMPARE(displayPowered(), 0);
+    QCOMPARE(wakefulness(), QStringLiteral("Awake"));
+    QVERIFY(!keyguardShowing());
+    QCOMPARE(viewEnded.count(), 0);
+    direct.toggleDirect();
+    QTRY_VERIFY_WITH_TIMEOUT(direct.phoneActive(), 6000);
+    QTRY_VERIFY_WITH_TIMEOUT(!direct.dockVisible(), 3000);
+    QTRY_COMPARE_WITH_TIMEOUT(IsWindowVisible(scrcpyWindow) != 0, false, 3000);
+    QTRY_COMPARE_WITH_TIMEOUT(displayPowered(), 1, 4000);
+    QCOMPARE(wakefulness(), QStringLiteral("Awake"));
+    QVERIFY2(!keyguardShowing(), "switching to the phone must not lock it");
+    QVERIFY(direct.running());
+    QVERIFY(!direct.paused());
+    QVERIFY(direct.frameReady());
+    QCOMPARE(firstFrames.count(), 0);
+    QCOMPARE(viewEnded.count(), 0);
+
+    // Returning to the computer turns the phone display off again and restores
+    // both the mirror window and its dock without overlapping.
+    direct.toggleDirect();
+    QTRY_VERIFY_WITH_TIMEOUT(!direct.phoneActive(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(direct.dockVisible(), 4000);
+    QTRY_COMPARE_WITH_TIMEOUT(displayPowered(), 0, 8000);
+    QCOMPARE(wakefulness(), QStringLiteral("Awake"));
+    QVERIFY2(!keyguardShowing(),
+             "returning to the computer must not lock the phone");
+    QTRY_COMPARE_WITH_TIMEOUT(IsWindowVisible(scrcpyWindow) != 0, true, 3000);
+    QTRY_VERIFY_WITH_TIMEOUT(dockAttachedToVideo(), 3000);
+    QVERIFY(direct.running());
+
+    if (checkInput) {
+        exerciseInput(scrcpyWindow);
+        adbShell({"input", "keyevent", "KEYCODE_POWER"});
+        QTRY_VERIFY_WITH_TIMEOUT(direct.phoneActive(), 8000);
+        QTRY_COMPARE(displayPowered(), 1);
+        QTest::qWait(1200);
+        QCOMPARE(displayPowered(), 1);
+        direct.toggleDirect();
+        QTRY_COMPARE(displayPowered(), 0);
+        QTRY_VERIFY(dockAttachedToVideo());
+    }
+    viewer->close();
+    QTRY_VERIFY_WITH_TIMEOUT(!direct.running(), 3000);
+    QVERIFY(!viewer->isVisible());
+    QTRY_COMPARE_WITH_TIMEOUT(displayPowered(), 1, 5000);
+
+    wakeAndUnlock();
+    direct.setDualScreen(true);
+    QVERIFY2(direct.start(options), qPrintable(direct.error()));
+    QTRY_VERIFY_WITH_TIMEOUT(direct.frameReady(), 25000);
+    QVERIFY(!direct.phoneActive());
+    QCOMPARE(displayPowered(), 1);
+    QVERIFY2(!scrcpyCommandLine().contains(QStringLiteral("--turn-screen-off")),
+             "dual-screen mode must keep the phone screen on");
+
+    QTRY_VERIFY(direct.dockVisible());
+    direct.toggleDirect();
+    QTRY_VERIFY(!direct.dockVisible());
+    QCOMPARE(displayPowered(), 1);
+    direct.toggleDirect();
+    QTRY_VERIFY(direct.dockVisible());
+    if (checkInput)
+        exerciseInput(GetWindow(host, GW_CHILD));
+    adbShell({QStringLiteral("input"), QStringLiteral("keyevent"), QStringLiteral("KEYCODE_SLEEP")});
+    QTRY_VERIFY_WITH_TIMEOUT(direct.paused(), 8000);
+    QVERIFY(direct.canRetry());
+    QVERIFY(direct.running());
+    wakeAndUnlock();
+    QTest::qWait(3200);
+    QVERIFY(direct.paused());
+    QVERIFY(direct.canRetry());
+
+    QVERIFY(direct.retry());
+    QTRY_VERIFY_WITH_TIMEOUT(direct.frameReady(), 25000);
+    QVERIFY(!direct.paused());
+    QVERIFY(direct.running());
+    QVERIFY(direct.stop());
+    QTRY_VERIFY_WITH_TIMEOUT(!direct.running(), 3000);
+#else
+    QSKIP("Direct-control emulator policy test is Windows-only");
+#endif
 }
 
 QTEST_MAIN(ClearPhoneTests)

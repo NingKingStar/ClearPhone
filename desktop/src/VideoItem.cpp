@@ -49,7 +49,7 @@ void VideoItem::geometryChange(const QRectF &newGeometry, const QRectF &oldGeome
 
 void VideoItem::paint(QPainter *painter)
 {
-    painter->fillRect(boundingRect(), QColor(QStringLiteral("#12171c")));
+    painter->fillRect(boundingRect(), QColor(QStringLiteral("#0A0B0E")));
     if (!m_frame.isNull() && !m_contentRect.isEmpty()) {
         painter->setRenderHint(QPainter::SmoothPixmapTransform, true);
         painter->drawImage(m_contentRect, m_frame);

@@ -211,7 +211,17 @@ public final class MirrorService extends Service {
         MirrorService m=current;
         allowTouch=enabled&&m!=null&&!m.closing&&active;
         if(!allowTouch)TouchService.release();
-        if(m!=null)m.report("status",allowTouch&&!TouchService.available()?"请在手机系统里启用触控服务。":"");
+        if(m!=null)m.report("status",touchStatusMessage());
+    }
+    static void touchAvailabilityChanged(){
+        MirrorService m=current;
+        if(m!=null)
+            m.report("status",touchStatusMessage());
+    }
+    private static String touchStatusMessage(){
+        if(!allowTouch)return "请在手机开启“允许本次电脑单指触控”。";
+        if(!TouchService.available())return "请在手机无障碍设置开启“轻投屏触控”。";
+        return "";
     }
     private final Runnable watchLock=new Runnable(){
         @Override public void run(){
@@ -784,7 +794,7 @@ public final class MirrorService extends Service {
         if(s==null||s.isClosed())return;
         synchronized(s){OutputStream o=s.getOutputStream();o.write((j.toString()+"\n").getBytes(StandardCharsets.UTF_8));o.flush();}
     }
-    private JSONObject reportData(String event,String msg){boolean ready=acceptingTouch();return object("event",event,"audioAllowed",audioPermission,"touch",ready,"nav",ready,"tap",true,"stroke",true,"liveDrag",true,"touchSlopPx",touchSlop(),"longPressMs",android.view.ViewConfiguration.getLongPressTimeout(),"locked",deviceLocked(),"grantRequired",grantRequired,"message",msg);}
+    private JSONObject reportData(String event,String msg){boolean ready=acceptingTouch();return object("event",event,"epoch",epoch,"audioAllowed",audioPermission,"touch",ready,"nav",ready,"tap",ready,"stroke",ready,"liveDrag",ready,"touchSlopPx",touchSlop(),"longPressMs",android.view.ViewConfiguration.getLongPressTimeout(),"locked",deviceLocked(),"grantRequired",grantRequired,"message",msg,"controlMessage",ready?"":touchStatusMessage());}
     private void report(String event,String msg){
         SSLSocket s=control;if(s==null)return;
         try{work.execute(()->{try{sendLine(s,reportData(event,msg));}catch(Exception ignored){}});}catch(RuntimeException ignored){}
@@ -872,7 +882,7 @@ public final class MirrorService extends Service {
     }
     private void command(JSONObject req){
         switch(req.optString("type")){
-            case "ping":try{boolean ready=acceptingTouch();sendLine(control,object("event","keepalive","drops",drops,"audioAllowed",audioPermission,"touch",ready,"nav",ready,"tap",true,"stroke",true,"liveDrag",true,"touchSlopPx",touchSlop(),"longPressMs",android.view.ViewConfiguration.getLongPressTimeout(),"locked",deviceLocked(),"grantRequired",grantRequired));}catch(Exception ignored){}break;
+            case "ping":try{boolean ready=acceptingTouch();sendLine(control,object("event","keepalive","epoch",epoch,"drops",drops,"audioAllowed",audioPermission,"touch",ready,"nav",ready,"tap",ready,"stroke",ready,"liveDrag",ready,"touchSlopPx",touchSlop(),"longPressMs",android.view.ViewConfiguration.getLongPressTimeout(),"locked",deviceLocked(),"grantRequired",grantRequired,"controlMessage",ready?"":touchStatusMessage()));}catch(Exception ignored){}break;
             case "audio":{
                 boolean enabled=req.optBoolean("enabled",false);
                 media.post(()->{audioRequested=enabled&&audioPermission;updateAudio();});break;
@@ -933,14 +943,14 @@ public final class MirrorService extends Service {
         final String codec;final int w,h,f;
         Choice(String c,int w,int h,int f){codec=c;this.w=w;this.h=h;this.f=f;}
     }
-    private ArrayList<Choice> choices(){
+    private ArrayList<Choice> choices(boolean allowSoftware){
         int longCap=0, shortCap=0;
         switch(quality) {case "4k":longCap=3840;shortCap=2160;break;case "2k":longCap=2560;shortCap=1440;break;case "1080p":longCap=1920;shortCap=1080;break;case "720p":longCap=1280;shortCap=720;break;}
         double scale=longCap==0?1:Math.min(1,Math.min((double)longCap/Math.max(sourceW,sourceH),(double)shortCap/Math.min(sourceW,sourceH)));
         ArrayList<Choice> out=new ArrayList<>();
         for(int f:new int[]{120,60,30})if(f<=requested){
             for(MediaCodecInfo co:new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()){
-                if(!co.isEncoder()||!co.isHardwareAccelerated()||co.isAlias())continue;
+                if(!co.isEncoder()||co.isAlias()||(!allowSoftware&&!co.isHardwareAccelerated()))continue;
                 try{
                     MediaCodecInfo.CodecCapabilities c=co.getCapabilitiesForType(MIME);MediaCodecInfo.VideoCapabilities v=c.getVideoCapabilities();
                     boolean surf=false;for(int format:c.colorFormats) if(format==MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)surf=true;
@@ -958,6 +968,10 @@ public final class MirrorService extends Service {
             }
         }
         return out;
+    }
+    private ArrayList<Choice> choices(){
+        ArrayList<Choice> hardware=choices(false);
+        return hardware.isEmpty()?choices(true):hardware;
     }
     private void configure(){
         if(closing||mp==null||peer==null||sourceW<=0||sourceH<=0||grantRequired||pausedForLock||deviceLocked())return;

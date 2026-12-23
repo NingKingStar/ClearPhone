@@ -1,8 +1,12 @@
 #pragma once
 
+#include <QDeadlineTimer>
 #include <QObject>
 #include <QProcess>
+#include <QPointer>
+#include <QWindow>
 #include <QRect>
+#include <QSize>
 #include <QTimer>
 #include <QVariantList>
 #include <QVariantMap>
@@ -22,8 +26,10 @@ class DirectController : public QObject {
     Q_PROPERTY(bool frameReady READ frameReady NOTIFY statusChanged)
     Q_PROPERTY(bool canRetry READ canRetry NOTIFY statusChanged)
     Q_PROPERTY(bool dockVisible READ dockVisible NOTIFY dockChanged)
-    Q_PROPERTY(int dockX READ dockX NOTIFY dockChanged)
     Q_PROPERTY(int dockY READ dockY NOTIFY dockChanged)
+    Q_PROPERTY(int dockWidth READ dockWidth NOTIFY dockChanged)
+    Q_PROPERTY(int dockHeight READ dockHeight NOTIFY dockChanged)
+    Q_PROPERTY(bool phoneActive READ phoneActive NOTIFY statusChanged)
     Q_PROPERTY(int actualFps READ actualFps NOTIFY statusChanged)
     Q_PROPERTY(QString notice READ notice NOTIFY statusChanged)
     Q_PROPERTY(QString error READ error NOTIFY statusChanged)
@@ -42,8 +48,10 @@ public:
     bool frameReady() const { return m_frameReady; }
     bool canRetry() const { return m_canRetry; }
     bool dockVisible() const { return m_dockVisible; }
-    int dockX() const { return m_dockX; }
     int dockY() const { return m_dockY; }
+    int dockWidth() const { return m_dockWidth; }
+    int dockHeight() const { return m_dockHeight; }
+    bool phoneActive() const { return m_phoneActive; }
     int actualFps() const { return m_actualFps; }
     QString notice() const { return m_notice; }
     QString error() const { return m_error; }
@@ -60,9 +68,12 @@ public:
     Q_INVOKABLE bool wirelessConnect(const QString &endpoint);
     Q_INVOKABLE bool forget(const QString &id);
     Q_INVOKABLE bool setPreference(const QString &id, bool automatic);
+    Q_INVOKABLE void setViewer(QWindow *viewer);
     Q_INVOKABLE void bringDirect();
+    Q_INVOKABLE void toggleDirect();
     Q_INVOKABLE void sendNav(const QString &action);
     Q_INVOKABLE void copyText(const QString &text);
+    void setDualScreen(bool dualScreen) { m_dualScreen = dualScreen; }
     void close();
 
 signals:
@@ -103,13 +114,28 @@ private:
     void processFinished(int exitCode);
     void suspendFor(const QString &reason);
     void beginStandby(const QVariantMap &plan, const QString &reason);
-    bool retryWaiting(bool manual = false);
+    bool retryWaiting();
     void stopProcess(bool keepWaiting);
     void updateDockWindow();
+    void layoutViewer();
+    void releaseViewer();
+    quintptr viewerHandle() const;
+    QPointer<QWindow> m_viewer;
+    quintptr m_videoHandle = 0;
+    bool singleScreenSession() const;
+    int phoneDisplayState(const QString &serial) const;
+    int phoneWakefulness(const QString &serial, QString *sleepReason = nullptr) const;
+    void checkPhoneDisplay();
+    bool setPhoneDisplayPower(const QString &serial, bool on);
+    bool acquireDirectWakeLock(const QString &serial);
+    void releaseDirectWakeLock();
+    void handOverToPhone(bool wakePhone);
+    void takeOverComputer();
     void setNotice(const QString &notice);
     void setError(const QString &error);
     void emitStatus();
-    quintptr findScrcpyWindow(quint64 processId, QRect *rect = nullptr) const;
+    quintptr findScrcpyWindow(quint64 processId, QRect *rect = nullptr,
+                              bool includeHidden = false) const;
 
     DeviceStore *m_store = nullptr;
     QByteArray m_identitySalt;
@@ -128,8 +154,24 @@ private:
     bool m_refreshing = false;
     bool m_stopping = false;
     bool m_autoBlocked = false;
-    int m_dockX = 0;
+    bool m_dualScreen = false;
+    bool m_phoneActive = false;
+    bool m_displayGuardArmed = false;
+    QDeadlineTimer m_recentsWakeDeadline;
+    bool m_recentsPanelOn = false;
+    int m_recentsRetryTicks = 0;
+    int m_recentsOffTicks = 0;
+    int m_displayGuardTicks = 0;
+    int m_sleepIntentTicks = 0;
+    bool m_forceScreenOff = false;
+    bool m_directWakeLock = false;
+    QString m_wakeLockSerial;
+    quint64 m_displayRevision = 0;
+    QProcess *m_displayProbe = nullptr;
+    QByteArray m_displayProbeOutput;
     int m_dockY = 0;
+    int m_dockWidth = 204;
+    int m_dockHeight = 34;
     int m_actualFps = 0;
     QString m_notice;
     QString m_error;
@@ -140,12 +182,11 @@ private:
     QByteArray m_stderrBuffer;
     QTimer m_windowTimer;
     QTimer m_watchTimer;
-    QTimer m_retryTimer;
-    int m_retryDelay = 850;
     int m_revision = 0;
     int m_adbPort = 0;
     quint64 m_scrcpyPid = 0;
     QString m_scrcpyTitle;
+    QSize m_videoSize;
     QVariantMap m_activePlan;
     QVariantMap m_standbyPlan;
     QByteArray m_generation;

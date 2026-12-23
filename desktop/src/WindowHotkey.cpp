@@ -150,10 +150,10 @@ void WindowHotkey::registerHotkey()
     }
 #endif
     if (m_keyName.isEmpty()) {
-        m_statusText = QStringLiteral("两个快捷键都被占用，可手动隐藏");
+        m_statusText = QStringLiteral("快捷键不可用，连接后仍可手动隐藏投屏页");
         m_warning = QStringLiteral("快捷键不可用");
     } else {
-        m_statusText = m_keyName + QStringLiteral(" 隐藏 / 恢复");
+        m_statusText = m_keyName + QStringLiteral(" 隐藏 / 恢复投屏页（仅连接后生效）");
     }
     emit statusChanged();
 }
@@ -258,7 +258,7 @@ bool WindowHotkey::nativeEventFilter(const QByteArray &eventType, void *message,
     const MSG *native = static_cast<const MSG *>(message);
     if (native && native->message == WM_HOTKEY
         && (native->wParam == kHotkeyAlt || native->wParam == kHotkeyAltShift)) {
-        QMetaObject::invokeMethod(this, &WindowHotkey::toggleWindow, Qt::QueuedConnection);
+        QMetaObject::invokeMethod(this, &WindowHotkey::viewerToggleRequested, Qt::QueuedConnection);
         return true;
     }
 #endif

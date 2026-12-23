@@ -1,21 +1,19 @@
 package net.clearphone.mirror;
 
 import android.app.Activity;
+import android.app.Dialog;
 import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.res.ColorStateList;
-import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.Paint;
-import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
-import android.graphics.drawable.StateListDrawable;
 import android.media.projection.MediaProjectionManager;
 import android.os.Build;
 import android.os.Bundle;
@@ -33,6 +31,8 @@ import android.text.style.RelativeSizeSpan;
 import android.text.style.StyleSpan;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
@@ -40,7 +40,7 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
-import android.widget.GridLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Space;
@@ -62,23 +62,33 @@ public final class MainActivity extends Activity {
     private static final int SCAN_PC = 73;
     private static final int RESUME_SCREEN = 74;
 
-    private static final int BG = 0xFFF5F4F0;
-    private static final int SURFACE = 0xFFFFFFFF;
-    private static final int LIGHT = 0xFFFAF9F6;
-    private static final int WARM = 0xFFEBE9E2;
-    private static final int INK = 0xFF161614;
-    private static final int MUTED = 0xFF52514D;
-    private static final int FAINT = 0xFF8A8882;
-    private static final int HAIR = 0x1F161614;
-    private static final int GRAPHITE = 0xFF1C1C1F;
-    private static final int GREEN = 0xFF16A34A;
-    private static final int AMBER = 0xFFC27803;
-    private static final int RED = 0xFFC81E1E;
+    private static final int BG = PlatinumUi.BG;
+    private static final int SHELL = PlatinumUi.SHELL;
+    private static final int SHELF = PlatinumUi.SHELF;
+    private static final int SURFACE = PlatinumUi.SURFACE;
+    private static final int LIGHT = PlatinumUi.LIGHT;
+    private static final int RECESS = PlatinumUi.RECESS;
+    private static final int INK = PlatinumUi.INK;
+    private static final int MUTED = PlatinumUi.MUTED;
+    private static final int FAINT = PlatinumUi.FAINT;
+    private static final int HAIR = PlatinumUi.HAIR;
+    private static final int HAIR_STRONG = PlatinumUi.HAIR_STRONG;
+    private static final int GRAPHITE = PlatinumUi.GRAPHITE;
+    private static final int COPPER = PlatinumUi.COPPER;
+    private static final int COPPER_SOFT = PlatinumUi.COPPER_SOFT;
+    private static final int COPPER_BORDER = PlatinumUi.COPPER_BORDER;
+    private static final int GREEN = PlatinumUi.GREEN;
+    private static final int GREEN_SOFT = PlatinumUi.GREEN_SOFT;
+    private static final int RED = PlatinumUi.RED;
+    private static final int RED_SOFT = PlatinumUi.RED_SOFT;
+    private static final int RED_BORDER = PlatinumUi.RED_BORDER;
+    private static final int ON_DARK = PlatinumUi.ON_DARK;
+    private static final int ON_DARK_MUTED = PlatinumUi.ON_DARK_MUTED;
 
-    private static final int BUTTON_PRIMARY = 0;
-    private static final int BUTTON_SECONDARY = 1;
-    private static final int BUTTON_DANGER = 2;
-    private static final int BUTTON_AMBER = 3;
+    private static final int BUTTON_PRIMARY = PlatinumUi.BUTTON_PRIMARY;
+    private static final int BUTTON_SECONDARY = PlatinumUi.BUTTON_SECONDARY;
+    private static final int BUTTON_DANGER = PlatinumUi.BUTTON_DANGER;
+    private static final int BUTTON_GHOST = PlatinumUi.BUTTON_GHOST;
 
     private static final String CLIP_MARKER = "net.clearphone.mirror.invitation";
     private static final String[] QUALITIES = {"native", "1080p", "720p"};
@@ -99,6 +109,7 @@ public final class MainActivity extends Activity {
     private TextView shareStatus;
     private TextView shareTitle;
     private TextView shareTimer;
+    private TextView shareTimerNote;
     private TextView shareState;
     private TextView shareQuality;
     private TextView shareCap;
@@ -111,25 +122,45 @@ public final class MainActivity extends Activity {
     private TextView accessibilityShareView;
     private TextView diagnosticsView;
     private TextView preparingView;
-    private TextView moreLabel;
     private TextView ipView;
     private Button resumeCapture;
     private Button scanButton;
     private LinearLayout nearbyList;
     private TextView nearbyStatus;
-    private Button nearbyRefresh;
+    private ImageView nearbyRefresh;
     private boolean findingNearby;
     private boolean wasSharing;
     private int nearbyGeneration;
     private LanDiscovery.Request nearbyRequest;
-    private AlertDialog nearbyDialog;
+    private Dialog nearbyDialog;
+    private Dialog computerCodeDialog;
+    private Dialog cp02Dialog;
+    private Dialog settingsDialog;
+    private Button nearbyPrimary;
+    private Button nearbyClose;
+    private TextView nearbySheetStatus;
+    private String nearbyApprovedCode;
+    private boolean nearbyDismissing;
+    private LanDiscovery.Device nearbyDevice;
+    private LinearLayout shareNotice;
+    private LinearLayout touchTile;
+    private LinearLayout audioTile;
+    private TextView touchTitle;
+    private TextView touchSubtitle;
+    private TextView audioTitle;
+    private TextView audioSubtitle;
+    private TextView audioHint;
+    private TextView accessibilityAction;
+    private PlatinumUi.RingStage ringStage;
+    private PlatinumUi.AudioBars audioBars;
+    private TextView cp02CodeView;
+    private View accessStatusDot;
     private final Runnable nearbyRefreshTask = () -> refreshNearby();
     private Button pasteButton;
     private Button createButton;
     private Button connectButton;
     private Button stopButton;
     private LinearLayout pastePanel;
-    private LinearLayout morePanel;
     private EditText pairField;
     private Switch controlSwitch;
     private Switch shareControlSwitch,audioSwitch;
@@ -138,8 +169,11 @@ public final class MainActivity extends Activity {
     private final Button[] frameButtons = new Button[FRAMES.length];
 
     private boolean preparing;
-    private boolean inlineComputer;
-    private boolean moreOpen;
+    private boolean cp02Continuing;
+    private int tileStyleState = -1;
+    private boolean createLabelPreparing;
+    private int accessDotState = -1;
+    private int shareStatusStyleState = -1;
     private boolean refreshing;
     private boolean syncingControl;
     private long resumeTicket;
@@ -171,7 +205,7 @@ public final class MainActivity extends Activity {
         scroll.setClipToPadding(false);
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(20), dp(16), dp(20), dp(36));
+        content.setPadding(dp(20), dp(14), dp(20), dp(36));
         scroll.addView(content, new ScrollView.LayoutParams(-1, -2));
         shell.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
         setContentView(shell);
@@ -192,283 +226,304 @@ public final class MainActivity extends Activity {
     private void buildHome() {
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        addAfter(header, text("轻投屏", 24, INK, true), 0);
+        header.addView(new PlatinumUi.BrandMark(this, INK),
+                new LinearLayout.LayoutParams(dp(30), dp(30)));
+        TextView brand = text("轻投屏", 22, INK, true);
+        LinearLayout.LayoutParams brandParams = new LinearLayout.LayoutParams(-2, -2);
+        brandParams.leftMargin = dp(9);
+        header.addView(brand, brandParams);
+        TextView version = pill("0.12.4", LIGHT, FAINT);
+        version.setTextSize(9);
+        version.setPadding(dp(7), dp(3), dp(7), dp(3));
+        LinearLayout.LayoutParams versionParams = new LinearLayout.LayoutParams(-2, -2);
+        versionParams.leftMargin = dp(8);
+        header.addView(version, versionParams);
         header.addView(new Space(this), new LinearLayout.LayoutParams(0, 1, 1));
-        View led = new View(this);
-        led.setBackground(circle(GREEN));
-        header.addView(led, new LinearLayout.LayoutParams(dp(7), dp(7)));
-        ipView = mono("", 12, MUTED);
-        addAfter(header, ipView, 7);
-        homeStatus = mono("", 1, MUTED);
-        homeStatus.setVisibility(View.GONE);
+        ImageView settings = iconButton(PlatinumUi.GlyphDrawable.GEAR,
+                "设置、画质与诊断", INK, SURFACE, HAIR);
+        settings.setOnClickListener(view -> showSettingsSheet());
+        header.addView(settings, new LinearLayout.LayoutParams(dp(42), dp(42)));
         add(homeView, header, 0, 0);
 
-        LinearLayout sculpture = new LinearLayout(this);
-        sculpture.setOrientation(LinearLayout.HORIZONTAL);
-        sculpture.setGravity(Gravity.CENTER_VERTICAL);
-        sculpture.setPadding(dp(20), dp(18), dp(18), dp(18));
-        GradientDrawable sculptureFill = new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR, new int[]{0xFFFFFFFF, 0xFFF1EFE9});
-        sculptureFill.setCornerRadius(dp(22));
-        sculptureFill.setStroke(dp(1), HAIR);
-        sculpture.setBackground(sculptureFill);
-        LinearLayout sculptureCopy = new LinearLayout(this);
-        sculptureCopy.setOrientation(LinearLayout.VERTICAL);
-        sculptureCopy.addView(text("同网直连，无云中转", 16, INK, true), new LinearLayout.LayoutParams(-1, -2));
-        TextView sculptureDetail = text("每次共享均由系统确认。\n手机端可随时一键停止。", 12, MUTED, false);
-        sculptureDetail.setLineSpacing(dp(2), 1f);
-        sculptureCopy.addView(sculptureDetail, new LinearLayout.LayoutParams(-1, -2));
-        sculpture.addView(sculptureCopy, new LinearLayout.LayoutParams(0, -2, 1));
-        SculptureArtwork sculptureArt = new SculptureArtwork(this);
-        sculptureArt.setContentDescription("手机和电脑在同一局域网中连接");
-        sculpture.addView(sculptureArt, new LinearLayout.LayoutParams(dp(74), dp(74)));
-        add(homeView, sculpture, 13, 0);
+        LinearLayout meta = new LinearLayout(this);
+        meta.setGravity(Gravity.CENTER_VERTICAL);
+        ipView = mono("正在读取本机地址…", 11, FAINT);
+        meta.addView(ipView, new LinearLayout.LayoutParams(0, -2, 1));
+        homeStatus = text("本机待连接", 11, MUTED, true);
+        meta.addView(homeStatus);
+        add(homeView, meta, 6, 2);
 
-        LinearLayout nearby = card(15, SURFACE, HAIR, 18);
-        LinearLayout nearbyHeader = new LinearLayout(this);
-        nearbyHeader.setGravity(Gravity.CENTER_VERTICAL);
-        nearbyHeader.addView(text("附近电脑", 17, INK, true), new LinearLayout.LayoutParams(0,-2,1));
-        nearbyRefresh = button("刷新", BUTTON_SECONDARY);
+        LinearLayout shelf = new LinearLayout(this);
+        shelf.setOrientation(LinearLayout.VERTICAL);
+        shelf.setPadding(dp(15), dp(15), dp(15), dp(14));
+        shelf.setBackground(round(SHELF, 24, HAIR));
+
+        LinearLayout shelfHeader = new LinearLayout(this);
+        shelfHeader.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout shelfCopy = new LinearLayout(this);
+        shelfCopy.setOrientation(LinearLayout.VERTICAL);
+        shelfCopy.addView(section("NEARBY"), new LinearLayout.LayoutParams(-1, -2));
+        shelfCopy.addView(text("附近可直连电脑", 17, INK, true),
+                new LinearLayout.LayoutParams(-1, -2));
+        shelfHeader.addView(shelfCopy, new LinearLayout.LayoutParams(0, -2, 1));
+        nearbyRefresh = iconButton(PlatinumUi.GlyphDrawable.REFRESH,
+                "刷新附近电脑", INK, SURFACE, HAIR);
         nearbyRefresh.setOnClickListener(view -> refreshNearby());
-        nearbyHeader.addView(nearbyRefresh, new LinearLayout.LayoutParams(dp(64),dp(38)));
-        add(nearby, nearbyHeader, 0, 0);
-        nearbyStatus = text("正在查找同一 Wi-Fi 下的电脑…", 12, MUTED, false);
-        add(nearby, nearbyStatus, 7, 0);
+        shelfHeader.addView(nearbyRefresh, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        add(shelf, shelfHeader, 0, 0);
+
+        nearbyStatus = text("正在查找同一 Wi‑Fi 下的电脑…", 11, FAINT, false);
+        nearbyStatus.setPadding(dp(2), dp(7), dp(2), 0);
+        add(shelf, nearbyStatus, 0, 0);
         nearbyList = new LinearLayout(this);
         nearbyList.setOrientation(LinearLayout.VERTICAL);
-        add(nearby, nearbyList, 4, 0);
-        add(homeView, nearby, 13, 0);
+        add(shelf, nearbyList, 2, 0);
+        add(homeView, shelf, 16, 0);
 
-        scanButton = actionButton("扫描电脑二维码", "附近连接不可用时使用",
-                BUTTON_SECONDARY, 0);
-        scanButton.setOnClickListener(view -> {
-            if (!MirrorService.active) startActivityForResult(new Intent(this, PairScanActivity.class), SCAN_PC);
-        });
-        LinearLayout.LayoutParams scanParams = add(homeView, scanButton, 14, 0);
-        scanButton.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-        scanButton.setPadding(dp(18), dp(10), dp(16), dp(10));
-        scanButton.setMinHeight(dp(76));
-        scanParams.height = dp(60);
-        scanButton.setMinHeight(dp(60));
-
-        LinearLayout paired = new LinearLayout(this);
-        paired.setOrientation(LinearLayout.HORIZONTAL);
-        pasteButton = actionButton("粘贴电脑配对码", "手动输入 CP03R", BUTTON_SECONDARY, 1);
-        pasteButton.setOnClickListener(view -> revealComputerCode());
-        pasteButton.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-        pasteButton.setPadding(dp(14), dp(10), dp(10), dp(10));
-        pasteButton.setMinHeight(dp(92));
-        addEqual(paired, pasteButton, 0);
-        pasteButton.getLayoutParams().height = dp(92);
-        createButton = actionButton("生成手机配对码", "让电脑主动连手机", BUTTON_SECONDARY, 2);
-        createButton.setOnClickListener(view -> generateAndShare());
-        createButton.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-        createButton.setPadding(dp(14), dp(10), dp(10), dp(10));
-        createButton.setMinHeight(dp(92));
-        addEqual(paired, createButton, 1);
-        createButton.getLayoutParams().height = dp(92);
-        add(homeView, paired, 10, 0);
-
-        preparingView = text("", 13, MUTED, false);
+        preparingView = text("", 12, MUTED, false);
         preparingView.setGravity(Gravity.CENTER);
+        preparingView.setPadding(dp(12), dp(10), dp(12), dp(10));
+        preparingView.setBackground(round(LIGHT, 14, HAIR));
         preparingView.setVisibility(View.GONE);
-        add(homeView, preparingView, 8, 0);
+        add(homeView, preparingView, 10, 0);
 
-        pastePanel = card(15, SURFACE, 0x26161614, 18);
-        pastePanel.setVisibility(View.GONE);
-        add(homeView, pastePanel, 10, 0);
-        add(pastePanel, text("粘贴完整电脑配对码", 15, INK, true), 0, 0);
-        add(pastePanel, text("配对码只在本机用于验证电脑，不会上传。", 12, MUTED, false), 5, 0);
-        pairField = new EditText(this);
-        pairField.setSingleLine(true);
-        pairField.setSaveEnabled(false);
-        pairField.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD
-                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        pairField.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-        pairField.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING | EditorInfo.IME_ACTION_DONE);
-        pairField.setTextColor(INK);
-        pairField.setHintTextColor(FAINT);
-        pairField.setTextSize(14);
-        pairField.setHint("CP03R 开头的电脑配对码");
-        pairField.setBackground(round(LIGHT, 10, HAIR));
-        pairField.setPadding(dp(13), dp(10), dp(13), dp(10));
-        pairField.setMinHeight(dp(50));
-        pairField.setFilters(new InputFilter[]{new InputFilter.LengthFilter(256)});
-        add(pastePanel, pairField, 12, 0);
-        connectButton = button("验证并连接", BUTTON_PRIMARY);
-        connectButton.setOnClickListener(view -> confirmComputerCode());
-        add(pastePanel, connectButton, 9, 0);
-        pairField.setOnEditorActionListener((view, action, event) -> {
-            if (action == EditorInfo.IME_ACTION_DONE) {
-                confirmComputerCode();
-                return true;
-            }
-            return false;
-        });
+        LinearLayout perms = card(14, SURFACE, HAIR_STRONG, 22);
+        add(homeView, perms, 14, 0);
 
-        LinearLayout control = card(0, SURFACE, HAIR, 18);
-        add(homeView, control, 14, 0);
-        LinearLayout controlRow = new LinearLayout(this);
-        controlRow.setGravity(Gravity.CENTER_VERTICAL);
-        controlRow.setPadding(dp(16), dp(14), dp(16), dp(14));
-        LinearLayout controlTitle = new LinearLayout(this);
-        controlTitle.setOrientation(LinearLayout.VERTICAL);
-        controlTitle.addView(text("共享期间允许电脑控制", 14, INK, true),
+        LinearLayout controlCapsule = new LinearLayout(this);
+        controlCapsule.setGravity(Gravity.CENTER_VERTICAL);
+        controlCapsule.setPadding(dp(13), dp(10), dp(12), dp(10));
+        controlCapsule.setBackground(round(LIGHT, 17, 0));
+        ImageView touchIcon = glyphImage(PlatinumUi.GlyphDrawable.TOUCH, INK);
+        controlCapsule.addView(touchIcon, new LinearLayout.LayoutParams(dp(24), dp(24)));
+        LinearLayout controlCopy = new LinearLayout(this);
+        controlCopy.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams controlCopyParams = new LinearLayout.LayoutParams(0, -2, 1);
+        controlCopyParams.leftMargin = dp(10);
+        controlCopy.addView(text("共享期间允许单指触控", 14, INK, true),
                 new LinearLayout.LayoutParams(-1, -2));
-        TextView controlHint = text("仅画面可见且未锁屏时接收单指触控", 12, FAINT, false);
-        controlTitle.addView(controlHint, new LinearLayout.LayoutParams(-1, -2));
-        controlRow.addView(controlTitle, new LinearLayout.LayoutParams(0, -2, 1));
+        controlCopy.addView(text("仅画面可见且未锁屏时生效", 11, FAINT, false),
+                new LinearLayout.LayoutParams(-1, -2));
+        controlCapsule.addView(controlCopy, controlCopyParams);
         controlSwitch = new Switch(this);
-        styleSwitch(controlSwitch);
+        styleSwitch(controlSwitch, false);
         controlSwitch.setOnCheckedChangeListener((button, checked) -> {
             if (!syncingControl) {
                 MirrorService.setControlPreference(this, checked);
                 draw();
             }
         });
-        controlRow.addView(controlSwitch);
-        control.addView(controlRow, new LinearLayout.LayoutParams(-1, -2));
-        View divider = new View(this);
-        divider.setBackgroundColor(HAIR);
-        control.addView(divider, new LinearLayout.LayoutParams(-1, dp(1)));
-        LinearLayout accessRow = new LinearLayout(this);
-        accessRow.setGravity(Gravity.CENTER_VERTICAL);
-        accessRow.setPadding(dp(16), dp(12), dp(12), dp(12));
-        accessibilityView = text("", 12, MUTED, false);
+        controlCapsule.addView(controlSwitch);
+        add(perms, controlCapsule, 0, 0);
+
+        LinearLayout accessCapsule = new LinearLayout(this);
+        accessCapsule.setGravity(Gravity.CENTER_VERTICAL);
+        accessCapsule.setPadding(dp(13), dp(10), dp(8), dp(10));
+        accessCapsule.setBackground(round(LIGHT, 17, 0));
+        accessStatusDot = new View(this);
+        accessStatusDot.setBackground(circle(GREEN));
+        LinearLayout.LayoutParams dotParams = new LinearLayout.LayoutParams(dp(7), dp(7));
+        dotParams.leftMargin = dp(4);
+        dotParams.rightMargin = dp(7);
+        accessCapsule.addView(accessStatusDot, dotParams);
+        LinearLayout accessCopy = new LinearLayout(this);
+        accessCopy.setOrientation(LinearLayout.VERTICAL);
+        accessCopy.addView(text("无障碍服务「轻投屏触控」", 13, INK, true),
+                new LinearLayout.LayoutParams(-1, -2));
+        accessibilityView = text("", 11, MUTED, false);
         accessibilityView.setMaxLines(2);
-        accessRow.addView(accessibilityView, new LinearLayout.LayoutParams(0, -2, 1));
-        Button openAccessibility = button("设置", BUTTON_SECONDARY);
-        openAccessibility.setOnClickListener(view ->
-                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
-        openAccessibility.setMinHeight(dp(36));
-        accessRow.addView(openAccessibility, new LinearLayout.LayoutParams(dp(64), dp(36)));
-        control.addView(accessRow, new LinearLayout.LayoutParams(-1, -2));
+        accessCopy.addView(accessibilityView, new LinearLayout.LayoutParams(-1, -2));
+        accessCapsule.addView(accessCopy, new LinearLayout.LayoutParams(0, -2, 1));
+        accessibilityAction = button("设置", BUTTON_SECONDARY);
+        accessibilityAction.setTextSize(12);
+        accessibilityAction.setMinHeight(dp(36));
+        accessibilityAction.setMinimumHeight(dp(36));
+        accessibilityAction.setPadding(dp(10), 0, dp(10), 0);
+        accessibilityAction.setOnClickListener(view -> promptAccessibility());
+        accessCapsule.addView(accessibilityAction, new LinearLayout.LayoutParams(dp(58), dp(36)));
+        accessCapsule.setOnClickListener(view -> promptAccessibility());
+        add(perms, accessCapsule, 8, 0);
 
-        LinearLayout moreHeader = new LinearLayout(this);
-        moreHeader.setGravity(Gravity.CENTER_VERTICAL);
-        moreHeader.setBackground(round(SURFACE, 16, HAIR));
-        moreHeader.setPadding(dp(4), dp(8), dp(4), dp(8));
-        moreLabel = text("连接诊断与设置", 13, MUTED, true);
-        moreHeader.addView(moreLabel, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView chevron = text("＋", 18, FAINT, false);
-        moreHeader.addView(chevron);
-        moreHeader.setOnClickListener(view -> {
-            moreOpen = !moreOpen;
-            morePanel.setVisibility(moreOpen ? View.VISIBLE : View.GONE);
-            moreLabel.setText(moreOpen ? "收起诊断与设置" : "连接诊断与设置");
-            chevron.setText(moreOpen ? "－" : "＋");
-        });
-        add(homeView, moreHeader, 12, 0);
-
-        morePanel = card(16, SURFACE, HAIR, 16);
-        morePanel.setVisibility(View.GONE);
-        add(homeView, morePanel, 2, 0);
-        add(morePanel, text("共享画质", 13, MUTED, true), 0, 0);
-        LinearLayout qualities = new LinearLayout(this);
-        qualities.setOrientation(LinearLayout.HORIZONTAL);
-        for (int i = 0; i < QUALITIES.length; i++) {
-            final int index = i;
-            Button choice = optionButton(QUALITY_LABELS[i]);
-            choice.setOnClickListener(view -> {
-                MirrorService.setStreamPreference(this, QUALITIES[index], MirrorService.fpsPreferred(this));
-                updateOptionButtons();
-            });
-            qualityButtons[i] = choice;
-            addEqual(qualities, choice, i);
-        }
-        add(morePanel, qualities, 9, 0);
-        add(morePanel, text("编码上限", 13, MUTED, true), 15, 0);
-        LinearLayout frames = new LinearLayout(this);
-        frames.setOrientation(LinearLayout.HORIZONTAL);
-        for (int i = 0; i < FRAMES.length; i++) {
-            final int index = i;
-            Button choice = optionButton(FRAMES[i] + " fps");
-            choice.setOnClickListener(view -> {
-                MirrorService.setStreamPreference(this, MirrorService.qualityPreferred(this), FRAMES[index]);
-                updateOptionButtons();
-            });
-            frameButtons[i] = choice;
-            addEqual(frames, choice, i);
-        }
-        add(morePanel, frames, 9, 0);
-        add(morePanel, text("连接诊断", 13, MUTED, true), 17, 0);
-        diagnosticsView = mono("", 12, MUTED);
-        diagnosticsView.setLineSpacing(dp(3), 1f);
-        add(morePanel, diagnosticsView, 7, 0);
-
-        stateView = text("", 13, MUTED, false);
+        stateView = text("", 12, MUTED, false);
         stateView.setLineSpacing(dp(3), 1f);
+        stateView.setPadding(dp(14), dp(11), dp(14), dp(11));
+        stateView.setBackground(round(LIGHT, 15, HAIR));
         stateView.setVisibility(View.GONE);
-        add(homeView, stateView, 18, 0);
+        add(homeView, stateView, 10, 0);
+
+        LinearLayout island = new LinearLayout(this);
+        island.setOrientation(LinearLayout.HORIZONTAL);
+        island.setPadding(dp(6), dp(6), dp(6), dp(6));
+        island.setBackground(round(SURFACE, 22, HAIR_STRONG));
+        scanButton = islandButton("扫码连接", "电脑二维码", PlatinumUi.GlyphDrawable.SCAN);
+        scanButton.setOnClickListener(view -> {
+            if (!MirrorService.active) {
+                startActivityForResult(new Intent(this, PairScanActivity.class), SCAN_PC);
+            }
+        });
+        pasteButton = islandButton("粘贴电脑码", "CP03R", PlatinumUi.GlyphDrawable.PASTE);
+        pasteButton.setOnClickListener(view -> revealComputerCode());
+        createButton = islandButton("手机出码", "CP02", PlatinumUi.GlyphDrawable.PHONE);
+        createButton.setOnClickListener(view -> generateAndShare());
+        addSegment(island, scanButton, 0);
+        addSegment(island, pasteButton, 1);
+        addSegment(island, createButton, 2);
+        scanButton.getLayoutParams().height = dp(68);
+        pasteButton.getLayoutParams().height = dp(68);
+        createButton.getLayoutParams().height = dp(68);
+        add(homeView, island, 14, 0);
+
+        TextView footer = text("仅本地网络 · 配对码不保存 · 零云端", 10, FAINT, false);
+        footer.setGravity(Gravity.CENTER);
+        add(homeView, footer, 14, 0);
     }
 
     private void buildSharing() {
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        addAfter(header, text("轻投屏", 24, INK, true), 0);
+        header.addView(new PlatinumUi.BrandMark(this, INK),
+                new LinearLayout.LayoutParams(dp(28), dp(28)));
+        TextView brand = text("轻投屏", 20, INK, true);
+        LinearLayout.LayoutParams brandParams = new LinearLayout.LayoutParams(-2, -2);
+        brandParams.leftMargin = dp(9);
+        header.addView(brand, brandParams);
         header.addView(new Space(this), new LinearLayout.LayoutParams(0, 1, 1));
-        shareStatus = text("● 准备中", 12, MUTED, true);
+        shareStatus = pill("● 准备中", LIGHT, MUTED);
         header.addView(shareStatus);
         add(shareView, header, 0, 0);
 
         LinearLayout session = new LinearLayout(this);
         session.setOrientation(LinearLayout.VERTICAL);
         session.setGravity(Gravity.CENTER_HORIZONTAL);
-        session.setBackground(round(SURFACE, 22, HAIR));
-        session.setPadding(dp(20), dp(25), dp(20), dp(22));
-        add(shareView, session, 14, 0);
-        ApertureArtwork aperture = new ApertureArtwork(this);
-        aperture.setContentDescription("本地屏幕共享");
-        session.addView(aperture, new LinearLayout.LayoutParams(dp(64), dp(64)));
-        shareTitle = text("正在连接", 18, INK, true);
-        shareTitle.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams titleParams = add(session, shareTitle, 12, 0);
-        titleParams.gravity = Gravity.CENTER;
-        shareTimer = mono("已持续 00:00:00 · 仅本地局域网", 12, MUTED);
+        session.setBackground(round(SURFACE, 26, HAIR_STRONG));
+        session.setPadding(dp(16), dp(8), dp(16), dp(20));
+        add(shareView, session, 16, 0);
+
+        FrameLayout ringWrap = new FrameLayout(this);
+        ringStage = new PlatinumUi.RingStage(this);
+        ringStage.setContentDescription("本地屏幕共享中");
+        ringWrap.addView(ringStage, new FrameLayout.LayoutParams(dp(204), dp(204), Gravity.CENTER));
+        LinearLayout timerCopy = new LinearLayout(this);
+        timerCopy.setOrientation(LinearLayout.VERTICAL);
+        timerCopy.setGravity(Gravity.CENTER);
+        shareTimer = mono("00:00:00", 28, INK);
         shareTimer.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams timerParams = add(session, shareTimer, 6, 0);
-        timerParams.gravity = Gravity.CENTER;
+        shareTimer.setIncludeFontPadding(false);
+        timerCopy.addView(shareTimer, new LinearLayout.LayoutParams(-2, -2));
+        shareTimerNote = text("正在建立安全连接", 11, FAINT, false);
+        shareTimerNote.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams noteParams = new LinearLayout.LayoutParams(-2, -2);
+        noteParams.topMargin = dp(3);
+        timerCopy.addView(shareTimerNote, noteParams);
+        ringWrap.addView(timerCopy, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        session.addView(ringWrap, new LinearLayout.LayoutParams(-1, dp(236)));
+
+        shareTitle = text("正在连接", 16, INK, true);
+        shareTitle.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams titleParams = add(session, shareTitle, 0, 18);
+        titleParams.gravity = Gravity.CENTER;
+        TextView stageHint = text("仅本地局域网加密传输，不经过云端", 11, FAINT, false);
+        stageHint.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams hintParams = add(session, stageHint, 4, 18);
+        hintParams.gravity = Gravity.CENTER;
+
+        shareNotice = new LinearLayout(this);
+        shareNotice.setOrientation(LinearLayout.VERTICAL);
+        shareNotice.setPadding(dp(15), dp(14), dp(15), dp(14));
+        shareNotice.setBackground(round(COPPER_SOFT, 19, COPPER_BORDER));
+        LinearLayout noticeHeader = new LinearLayout(this);
+        noticeHeader.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView warningIcon = glyphImage(PlatinumUi.GlyphDrawable.WARNING, COPPER);
+        noticeHeader.addView(warningIcon, new LinearLayout.LayoutParams(dp(20), dp(20)));
+        TextView noticeTitle = text("本次共享需要注意", 13, COPPER, true);
+        LinearLayout.LayoutParams noticeTitleParams = new LinearLayout.LayoutParams(0, -2, 1);
+        noticeTitleParams.leftMargin = dp(8);
+        noticeHeader.addView(noticeTitle, noticeTitleParams);
+        add(shareNotice, noticeHeader, 0, 0);
         shareState = text("", 12, MUTED, false);
         shareState.setLineSpacing(dp(3), 1f);
-        shareState.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams stateParams = add(session, shareState, 8, 0);
-        stateParams.gravity = Gravity.CENTER;
+        add(shareNotice, shareState, 7, 0);
         resumeCapture = button("重新授权屏幕", BUTTON_PRIMARY);
         resumeCapture.setOnClickListener(view -> requestResumeConsent());
-        add(session, resumeCapture, 14, 0);
+        add(shareNotice, resumeCapture, 11, 0);
+        shareNotice.setVisibility(View.GONE);
+        add(shareView, shareNotice, 12, 0);
 
-        GridLines grid = new GridLines(this);
-        grid.setColumnCount(2);
-        grid.setUseDefaultMargins(false);
-        grid.setBackground(round(SURFACE, 18, HAIR));
-        grid.setPadding(dp(1), dp(1), dp(1), dp(1));
-        add(shareView, grid, 14, 0);
-        shareQuality = gridCell(grid, 0, 0, "编码画质");
-        shareCap = gridCell(grid, 0, 1, "硬件编码上限");
-        shareTransport = gridCell(grid, 1, 0, "安全通道");
-        shareTls = gridCell(grid, 1, 1, "电脑证书指纹");
+        LinearLayout strip = new LinearLayout(this);
+        strip.setOrientation(LinearLayout.HORIZONTAL);
+        strip.setBackground(round(SURFACE, 18, HAIR_STRONG));
+        strip.setPadding(0, 0, 0, 0);
+        shareQuality = specCell(strip, "清晰度", 0);
+        shareCap = specCell(strip, "帧率上限", 1);
+        shareTransport = specCell(strip, "连接方式", 2);
+        add(shareView, strip, 14, 0);
+        shareTls = mono("", 11, FAINT);
+        shareTls.setGravity(Gravity.CENTER);
+        add(shareView, shareTls, 8, 4);
         certificate = mono("", 11, FAINT);
         certificate.setVisibility(View.GONE);
 
-        LinearLayout control = card(16, SURFACE, HAIR, 18);
-        add(shareView, control, 14, 0);
-        LinearLayout controlTitle = new LinearLayout(this);
-        controlTitle.setGravity(Gravity.CENTER_VERTICAL);
-        controlTitle.addView(text("允许本次电脑单指触控", 14, INK, true),
-                new LinearLayout.LayoutParams(0, -2, 1));
+        touchTile = new LinearLayout(this);
+        touchTile.setOrientation(LinearLayout.VERTICAL);
+        touchTile.setPadding(dp(15), dp(14), dp(15), dp(14));
+        touchTile.setBackground(round(SURFACE, 22, HAIR_STRONG));
+        LinearLayout touchRow = new LinearLayout(this);
+        touchRow.setGravity(Gravity.CENTER_VERTICAL);
+        touchRow.addView(glyphBox(PlatinumUi.GlyphDrawable.TOUCH, INK),
+                new LinearLayout.LayoutParams(dp(40), dp(40)));
+        LinearLayout touchCopy = new LinearLayout(this);
+        touchCopy.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams touchCopyParams = new LinearLayout.LayoutParams(0, -2, 1);
+        touchCopyParams.leftMargin = dp(11);
+        touchTitle = text("允许本次电脑单指触控", 14, INK, true);
+        touchCopy.addView(touchTitle, new LinearLayout.LayoutParams(-1, -2));
+        touchSubtitle = text("共享开关与无障碍服务需同时满足", 11, FAINT, false);
+        touchCopy.addView(touchSubtitle, new LinearLayout.LayoutParams(-1, -2));
+        touchRow.addView(touchCopy, touchCopyParams);
         shareControlSwitch = new Switch(this);
-        styleSwitch(shareControlSwitch);
+        styleSwitch(shareControlSwitch, false);
         shareControlSwitch.setOnCheckedChangeListener((button, checked) -> {
             if (!syncingControl) {
                 MirrorService.setControlPreference(this, checked);
                 draw();
             }
         });
-        controlTitle.addView(shareControlSwitch);
-        add(control, controlTitle, 0, 0);
+        touchRow.addView(shareControlSwitch);
+        add(touchTile, touchRow, 0, 0);
+        accessibilityShareView = text("", 11, MUTED, false);
+        accessibilityShareView.setLineSpacing(dp(2), 1f);
+        add(touchTile, accessibilityShareView, 9, 0);
+        accessibilityAction = button("打开无障碍设置", BUTTON_SECONDARY);
+        accessibilityAction.setTextSize(12);
+        accessibilityAction.setMinHeight(dp(38));
+        accessibilityAction.setMinimumHeight(dp(38));
+        accessibilityAction.setOnClickListener(view -> promptAccessibility());
+        add(touchTile, accessibilityAction, 9, 0);
+        add(shareView, touchTile, 14, 0);
+
+        audioTile = new LinearLayout(this);
+        audioTile.setOrientation(LinearLayout.VERTICAL);
+        audioTile.setPadding(dp(15), dp(14), dp(15), dp(14));
+        audioTile.setBackground(round(SURFACE, 22, HAIR_STRONG));
+        LinearLayout audioRow = new LinearLayout(this);
+        audioRow.setGravity(Gravity.CENTER_VERTICAL);
+        audioRow.addView(glyphBox(PlatinumUi.GlyphDrawable.AUDIO, INK),
+                new LinearLayout.LayoutParams(dp(40), dp(40)));
+        LinearLayout audioCopy = new LinearLayout(this);
+        audioCopy.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams audioCopyParams = new LinearLayout.LayoutParams(0, -2, 1);
+        audioCopyParams.leftMargin = dp(11);
+        audioTitle = text("允许本次共享媒体声音", 14, INK, true);
+        audioCopy.addView(audioTitle, new LinearLayout.LayoutParams(-1, -2));
+        audioSubtitle = text("仅媒体/游戏声音，不采集麦克风", 11, FAINT, false);
+        audioCopy.addView(audioSubtitle, new LinearLayout.LayoutParams(-1, -2));
+        audioRow.addView(audioCopy, audioCopyParams);
+        audioBars = new PlatinumUi.AudioBars(this);
+        LinearLayout.LayoutParams barsParams = new LinearLayout.LayoutParams(dp(28), dp(24));
+        barsParams.leftMargin = dp(4);
+        audioRow.addView(audioBars, barsParams);
         audioSwitch = new Switch(this);
-        styleSwitch(audioSwitch);
-        audioSwitch.setText("允许本次共享媒体声音");
+        styleSwitch(audioSwitch, false);
         audioSwitch.setOnCheckedChangeListener((button,checked)->{
             if(syncingControl)return;
             MirrorService sharing=MirrorService.audioSession();
@@ -476,28 +531,36 @@ public final class MainActivity extends Activity {
             if(checked&&checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
                 pendingAudio=sharing;
                 requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},701);
-            }else sharing.allowAudio(checked);
+            }else {
+                sharing.allowAudio(checked);
+                draw();
+            }
         });
-        add(control,audioSwitch,10,0);
-        add(control,text("系统会请求录音权限，仅共享允许采集的媒体和游戏声音，不采集麦克风。在电脑设置中选择电脑播放。",12,FAINT,false),4,0);
-        accessibilityShareView = text("", 12, MUTED, false);
-        add(control, accessibilityShareView, 5, 0);
-        Button openAccessibility = button("打开无障碍设置", BUTTON_SECONDARY);
-        openAccessibility.setOnClickListener(view ->
-                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
-        add(control, openAccessibility, 12, 0);
-        View controlDivider = new View(this);
-        controlDivider.setBackgroundColor(HAIR);
-        add(control, controlDivider, 12, 0).height = dp(1);
-        add(control, text("系统隐私保护生效中。锁屏、指纹验证与受保护密码界面不会投射到电脑端。",
-                12, FAINT, false), 10, 0);
+        audioRow.addView(audioSwitch);
+        add(audioTile, audioRow, 0, 0);
+        audioHint = text("开启后系统会请求录音权限，仅共享允许采集的媒体/游戏声音，不采集麦克风。在电脑设置中选择电脑播放。",
+                11, FAINT, false);
+        add(audioTile, audioHint, 8, 0);
+        add(shareView, audioTile, 12, 0);
 
-        LinearLayout diagnostic = card(16, SURFACE, HAIR, 18);
+        LinearLayout diagnostic = card(15, SURFACE, HAIR_STRONG, 18);
         add(shareView, diagnostic, 14, 0);
-        add(diagnostic, text("连接诊断", 13, MUTED, true), 0, 0);
-        shareDiagnostic = mono("", 12, MUTED);
+        LinearLayout diagHeader = new LinearLayout(this);
+        diagHeader.setGravity(Gravity.CENTER_VERTICAL);
+        diagHeader.addView(text("连接诊断", 13, MUTED, true),
+                new LinearLayout.LayoutParams(0, -2, 1));
+        final TextView diagToggle = text("展开", 11, MUTED, true);
+        diagHeader.addView(diagToggle);
+        add(diagnostic, diagHeader, 0, 0);
+        shareDiagnostic = mono("", 11, MUTED);
         shareDiagnostic.setLineSpacing(dp(3), 1f);
-        add(diagnostic, shareDiagnostic, 7, 0);
+        shareDiagnostic.setVisibility(View.GONE);
+        add(diagnostic, shareDiagnostic, 8, 0);
+        diagHeader.setOnClickListener(view -> {
+            boolean show = shareDiagnostic.getVisibility() != View.VISIBLE;
+            shareDiagnostic.setVisibility(show ? View.VISIBLE : View.GONE);
+            diagToggle.setText(show ? "收起" : "展开");
+        });
 
         stopButton = button("停止共享（立即作废配对码）", BUTTON_DANGER);
         stopButton.setOnClickListener(view -> {
@@ -505,194 +568,14 @@ public final class MainActivity extends Activity {
             draw();
         });
         add(shareView, stopButton, 16, 0);
-        add(shareView, text("锁定手机会暂停画面与触控。系统保留共享授权时，解锁后自动恢复。系统结束授权后只需重新确认，无需重新输码。",
-                12, FAINT, false), 12, 2);
-    }
-
-    private TextView gridCell(GridLayout grid, int row, int column, String label) {
-        LinearLayout cell = new LinearLayout(this);
-        cell.setOrientation(LinearLayout.VERTICAL);
-        cell.setPadding(dp(14), dp(13), dp(14), dp(13));
-        add(cell, text(label, 11, FAINT, false), 0, 0);
-        TextView value = text("—", 14, INK, true);
-        value.setMaxLines(2);
-        add(cell, value, 4, 0);
-        GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
-        lp.width = 0;
-        lp.height = -2;
-        lp.columnSpec = GridLayout.spec(column, 1f);
-        lp.rowSpec = GridLayout.spec(row);
-        grid.addView(cell, lp);
-        return value;
-    }
-
-    private static final class BrandMark extends View {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        BrandMark(Context context) { super(context); }
-        @Override protected void onDraw(Canvas canvas) {
-            float w = getWidth(), h = getHeight(), s = Math.min(w, h);
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(INK);
-            canvas.drawRoundRect(s * .07f, s * .19f, s * .70f, s * .66f, s * .12f, s * .12f, paint);
-            paint.setColor(BG);
-            canvas.drawRoundRect(s * .15f, s * .27f, s * .62f, s * .58f, s * .055f, s * .055f, paint);
-            paint.setColor(INK);
-            canvas.drawRoundRect(s * .52f, s * .39f, s * .92f, s * .88f, s * .11f, s * .11f, paint);
-            paint.setColor(SURFACE);
-            canvas.drawRoundRect(s * .59f, s * .46f, s * .85f, s * .79f, s * .045f, s * .045f, paint);
-            paint.setColor(GREEN);
-            canvas.drawCircle(s * .72f, s * .83f, s * .025f, paint);
-        }
-    }
-
-    private static final class HeroArtwork extends View {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        HeroArtwork(Context context) { super(context); }
-        @Override protected void onDraw(Canvas canvas) {
-            float w = getWidth(), h = getHeight(), cx = w * .5f, cy = h * .48f;
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(WARM);
-            canvas.drawCircle(cx, cy, Math.min(w, h) * .38f, paint);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(dp(1));
-            paint.setColor(0x16161614);
-            canvas.drawCircle(cx, cy, Math.min(w, h) * .25f, paint);
-            canvas.drawCircle(cx, cy, Math.min(w, h) * .36f, paint);
-            paint.setStrokeCap(Paint.Cap.ROUND);
-            paint.setStrokeWidth(dp(2));
-            paint.setColor(GREEN);
-            canvas.drawArc(new RectF(cx - w * .16f, cy - h * .25f, cx + w * .16f, cy + h * .07f),
-                    205, 130, false, paint);
-            paint.setColor(0x33161614);
-            canvas.drawArc(new RectF(cx - w * .23f, cy - h * .37f, cx + w * .23f, cy + h * .13f),
-                    208, 124, false, paint);
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(INK);
-            float pw = Math.min(w * .19f, dp(92)), ph = Math.min(h * .43f, dp(132));
-            canvas.drawRoundRect(cx - pw / 2, cy - ph * .27f, cx + pw / 2, cy + ph * .73f,
-                    dp(18), dp(18), paint);
-            paint.setColor(0xFF343439);
-            canvas.drawRoundRect(cx - pw * .40f, cy - ph * .20f, cx + pw * .40f, cy + ph * .62f,
-                    dp(11), dp(11), paint);
-            paint.setColor(GREEN);
-            canvas.drawCircle(cx + pw * .68f, cy + ph * .45f, dp(5), paint);
-            paint.setColor(0x55FFFFFF);
-            canvas.drawCircle(cx, cy + ph * .67f, dp(2), paint);
-        }
-        private float dp(float v) { return v * getResources().getDisplayMetrics().density; }
-    }
-
-    private static final class SculptureArtwork extends View {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        SculptureArtwork(Context context) { super(context); }
-        @Override protected void onDraw(Canvas canvas) {
-            float w = getWidth(), h = getHeight(), d = getResources().getDisplayMetrics().density;
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(0xEFFFFFFF);
-            RectF back = new RectF(w * .10f, h * .18f, w * .76f, h * .65f);
-            canvas.drawRoundRect(back, 13 * d, 13 * d, paint);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(d);
-            paint.setColor(0x20161614);
-            canvas.drawRoundRect(back, 13 * d, 13 * d, paint);
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(0xEB18181B);
-            RectF front = new RectF(w * .55f, h * .34f, w * .94f, h * .90f);
-            canvas.drawRoundRect(front, 13 * d, 13 * d, paint);
-            paint.setColor(GREEN);
-            canvas.drawCircle(w * .745f, h * .82f, 2.6f * d, paint);
-        }
-    }
-
-    private static final class ApertureArtwork extends View {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        ApertureArtwork(Context context) { super(context); }
-        @Override protected void onDraw(Canvas canvas) {
-            float w = getWidth(), h = getHeight(), d = getResources().getDisplayMetrics().density;
-            float cx = w / 2, cy = h / 2;
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(d);
-            paint.setColor(0x4716A34A);
-            canvas.drawCircle(cx, cy, Math.min(w, h) * .44f, paint);
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(LIGHT);
-            canvas.drawCircle(cx, cy, Math.min(w, h) * .39f, paint);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setColor(HAIR);
-            canvas.drawCircle(cx, cy, Math.min(w, h) * .39f, paint);
-            paint.setStrokeCap(Paint.Cap.ROUND);
-            paint.setStrokeWidth(1.7f * d);
-            paint.setColor(INK);
-            RectF monitor = new RectF(w * .25f, h * .32f, w * .75f, h * .63f);
-            canvas.drawRoundRect(monitor, 3 * d, 3 * d, paint);
-            canvas.drawLine(w * .37f, h * .72f, w * .63f, h * .72f, paint);
-            canvas.drawLine(cx, h * .63f, cx, h * .72f, paint);
-        }
-    }
-
-    private static final class GridLines extends GridLayout {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        GridLines(Context context) {
-            super(context);
-            setWillNotDraw(false);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(Math.max(1, getResources().getDisplayMetrics().density));
-            paint.setColor(HAIR);
-        }
-        @Override protected void onDraw(Canvas canvas) {
-            super.onDraw(canvas);
-            canvas.drawLine(getWidth() / 2f, 0, getWidth() / 2f, getHeight(), paint);
-            canvas.drawLine(0, getHeight() / 2f, getWidth(), getHeight() / 2f, paint);
-        }
-    }
-
-    private static final class GlyphDrawable extends Drawable {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final int kind;
-        private final int size;
-        private final float density;
-        GlyphDrawable(Context context, int kind, int color) {
-            this.kind = kind;
-            density = context.getResources().getDisplayMetrics().density;
-            size = Math.round(20 * density);
-            paint.setColor(color);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(1.7f * density);
-            paint.setStrokeCap(Paint.Cap.ROUND);
-            paint.setStrokeJoin(Paint.Join.ROUND);
-        }
-        @Override public void draw(Canvas canvas) {
-            float s = size, inset = 4 * density, half = s / 2;
-            if (kind == 0) {
-                canvas.drawLine(inset, inset + 4 * density, inset, inset, paint);
-                canvas.drawLine(inset, inset, inset + 4 * density, inset, paint);
-                canvas.drawLine(s - inset - 4 * density, inset, s - inset, inset, paint);
-                canvas.drawLine(s - inset, inset, s - inset, inset + 4 * density, paint);
-                canvas.drawLine(s - inset, s - inset - 4 * density, s - inset, s - inset, paint);
-                canvas.drawLine(s - inset, s - inset, s - inset - 4 * density, s - inset, paint);
-                canvas.drawLine(inset + 4 * density, s - inset, inset, s - inset, paint);
-                canvas.drawLine(inset, s - inset, inset, s - inset - 4 * density, paint);
-                canvas.drawLine(inset + 3 * density, half, s - inset - 3 * density, half, paint);
-            } else if (kind == 1) {
-                RectF body = new RectF(inset + 2 * density, inset + density,
-                        s - inset - 2 * density, s - inset);
-                canvas.drawRoundRect(body, 2 * density, 2 * density, paint);
-                canvas.drawLine(s * .38f, inset + density, s * .62f, inset + density, paint);
-            } else {
-                canvas.drawLine(inset, half, s - inset, half, paint);
-                canvas.drawLine(s - inset - 4 * density, half - 4 * density, s - inset, half, paint);
-                canvas.drawLine(s - inset - 4 * density, half + 4 * density, s - inset, half, paint);
-            }
-        }
-        @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); }
-        @Override public void setColorFilter(android.graphics.ColorFilter filter) { paint.setColorFilter(filter); }
-        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
-        @Override public int getIntrinsicWidth() { return size; }
-        @Override public int getIntrinsicHeight() { return size; }
+        TextView privacyNote = text("锁定手机会暂停画面与触控。系统保留共享授权时，解锁后自动恢复；系统结束授权后只需重新确认，无需重新输码。",
+                11, FAINT, false);
+        privacyNote.setLineSpacing(dp(3), 1f);
+        add(shareView, privacyNote, 12, 2);
     }
 
     private int dp(float value) {
-        return Math.round(value * getResources().getDisplayMetrics().density);
+        return PlatinumUi.dp(this, value);
     }
 
     private TextView text(String value, int size, int color, boolean bold) {
@@ -700,7 +583,7 @@ public final class MainActivity extends Activity {
         view.setText(value);
         view.setTextSize(size);
         view.setTextColor(color);
-        if (bold) view.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        view.setTypeface(Typeface.create(bold ? "sans-serif-medium" : "sans-serif", Typeface.NORMAL));
         view.setLineSpacing(dp(3), 1f);
         return view;
     }
@@ -713,7 +596,7 @@ public final class MainActivity extends Activity {
     }
 
     private TextView section(String value) {
-        TextView view = text(value, 12, FAINT, true);
+        TextView view = text(value, 10, FAINT, true);
         view.setLetterSpacing(.08f);
         return view;
     }
@@ -727,28 +610,42 @@ public final class MainActivity extends Activity {
     }
 
     private GradientDrawable round(int color, int radius, int border) {
-        GradientDrawable drawable = new GradientDrawable();
-        drawable.setColor(color);
-        drawable.setCornerRadius(dp(radius));
-        if (border != 0) drawable.setStroke(dp(1), border);
-        return drawable;
+        return PlatinumUi.round(this, color, radius, border);
     }
 
     private GradientDrawable circle(int color) {
-        GradientDrawable drawable = new GradientDrawable();
-        drawable.setShape(GradientDrawable.OVAL);
-        drawable.setColor(color);
-        return drawable;
-    }
-
-    private void addMark(LinearLayout parent, int size) {
-        parent.addView(new BrandMark(this), new LinearLayout.LayoutParams(dp(size), dp(size)));
+        return PlatinumUi.circle(this, color, 0);
     }
 
     private void addAfter(LinearLayout parent, View child, int margin) {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, -2);
         params.leftMargin = dp(margin);
         parent.addView(child, params);
+    }
+
+    private ImageView glyphImage(int kind, int color) {
+        ImageView view = new ImageView(this);
+        view.setImageDrawable(new PlatinumUi.GlyphDrawable(this, kind, color));
+        view.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return view;
+    }
+
+    private ImageView glyphBox(int kind, int color) {
+        ImageView view = glyphImage(kind, color);
+        view.setPadding(dp(9), dp(9), dp(9), dp(9));
+        view.setBackground(round(SHELF, 14, 0));
+        return view;
+    }
+
+    private ImageView iconButton(int kind, String description, int glyphColor, int background, int border) {
+        ImageView view = glyphImage(kind, glyphColor);
+        view.setPadding(dp(8), dp(8), dp(8), dp(8));
+        view.setBackground(PlatinumUi.surfaceRipple(this, round(background, 99, border), 99, false));
+        view.setContentDescription(description);
+        view.setClickable(true);
+        view.setFocusable(true);
+        return view;
     }
 
     private LinearLayout.LayoutParams add(LinearLayout parent, View child, int top, int horizontal) {
@@ -762,40 +659,24 @@ public final class MainActivity extends Activity {
 
     private void addEqual(LinearLayout parent, View child, int index) {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -2, 1);
-        params.leftMargin = index == 0 ? 0 : dp(4);
-        params.rightMargin = dp(4);
+        params.leftMargin = index == 0 ? 0 : dp(3);
+        params.rightMargin = index == 2 ? 0 : dp(3);
+        parent.addView(child, params);
+    }
+
+    private void addSegment(LinearLayout parent, View child, int index) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -2, 1);
+        params.leftMargin = index == 0 ? 0 : dp(2);
+        params.rightMargin = index == 2 ? 0 : dp(2);
         parent.addView(child, params);
     }
 
     private LinearLayout card(int padding, int background, int border, int radius) {
         LinearLayout view = new LinearLayout(this);
         view.setOrientation(LinearLayout.VERTICAL);
-        view.setPadding(dp(padding), dp(padding - 2), dp(padding), dp(padding - 2));
+        view.setPadding(dp(padding), dp(padding), dp(padding), dp(padding));
         view.setBackground(round(background, radius, border));
         return view;
-    }
-
-    private Drawable buttonBackground(int style, boolean enabled) {
-        int fill = style == BUTTON_PRIMARY ? GRAPHITE
-                : style == BUTTON_DANGER ? RED
-                : style == BUTTON_AMBER ? AMBER : SURFACE;
-        int border = style == BUTTON_SECONDARY ? 0x26161614
-                : style == BUTTON_DANGER ? 0x38C81E1E : fill;
-        GradientDrawable normal;
-        if (style == BUTTON_PRIMARY) {
-            normal = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[]{0xFF242428, 0xFF18181B});
-            normal.setCornerRadius(dp(16));
-            normal.setStroke(dp(1), 0x14FFFFFF);
-        } else {
-            normal = round(style == BUTTON_DANGER ? 0xFFFDF2F2 : fill, 16, border);
-        }
-        GradientDrawable disabled = round(WARM, 16, HAIR);
-        StateListDrawable states = new StateListDrawable();
-        states.addState(new int[]{-android.R.attr.state_enabled}, disabled);
-        states.addState(new int[]{}, normal);
-        int ripple = style == BUTTON_SECONDARY ? 0x17161614 : 0x30FFFFFF;
-        return new RippleDrawable(ColorStateList.valueOf(ripple), states, null);
     }
 
     private Button button(String label, int style) {
@@ -804,36 +685,41 @@ public final class MainActivity extends Activity {
         button.setText(label);
         button.setTextSize(14);
         button.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        button.setTextColor(style == BUTTON_DANGER ? RED
-                : style == BUTTON_SECONDARY ? INK : Color.WHITE);
+        int normal = style == BUTTON_PRIMARY ? Color.WHITE
+                : style == BUTTON_DANGER ? RED : INK;
+        button.setTextColor(new ColorStateList(
+                new int[][]{new int[]{-android.R.attr.state_enabled}, new int[]{}},
+                new int[]{FAINT, normal}));
         button.setMinHeight(dp(48));
         button.setStateListAnimator(null);
         button.setPadding(dp(14), dp(8), dp(14), dp(8));
-        button.setBackground(buttonBackground(style, true));
+        button.setBackground(PlatinumUi.buttonBackground(this, style, true));
         return button;
     }
 
-    private Button actionButton(String title, String subtitle, int style, int glyph) {
-        Button button = button("", style);
-        button.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-        button.setTextSize(15);
-        button.setLineSpacing(dp(4), 1f);
-        setActionCopy(button, title, subtitle, style == BUTTON_PRIMARY ? 0xB8FFFFFF : FAINT);
-        button.setCompoundDrawablesWithIntrinsicBounds(
-                new GlyphDrawable(this, glyph, style == BUTTON_PRIMARY ? Color.WHITE : INK),
-                null, null, null);
-        button.setCompoundDrawablePadding(dp(12));
-        return button;
-    }
-
-    private void setActionCopy(Button button, String title, String subtitle, int subtitleColor) {
+    private void setIslandCopy(Button button, String title, String subtitle) {
         SpannableStringBuilder value = new SpannableStringBuilder(title);
         value.setSpan(new StyleSpan(Typeface.BOLD), 0, title.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         int split = value.length();
         value.append("\n").append(subtitle);
-        value.setSpan(new RelativeSizeSpan(.77f), split + 1, value.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        value.setSpan(new ForegroundColorSpan(subtitleColor), split + 1, value.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        value.setSpan(new RelativeSizeSpan(.78f), split + 1, value.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        value.setSpan(new ForegroundColorSpan(FAINT), split + 1, value.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         button.setText(value);
+    }
+
+    private Button islandButton(String title, String subtitle, int glyph) {
+        Button button = button("", BUTTON_GHOST);
+        button.setGravity(Gravity.CENTER);
+        button.setTextSize(11);
+        button.setIncludeFontPadding(false);
+        button.setCompoundDrawablesWithIntrinsicBounds(
+                null, new PlatinumUi.GlyphDrawable(this, glyph, INK), null, null);
+        button.setCompoundDrawablePadding(dp(4));
+        button.setPadding(dp(4), dp(8), dp(4), dp(8));
+        button.setMinHeight(dp(68));
+        button.setMinimumHeight(dp(68));
+        setIslandCopy(button, title, subtitle);
+        return button;
     }
 
     private Button optionButton(String label) {
@@ -842,33 +728,399 @@ public final class MainActivity extends Activity {
         button.setText(label);
         button.setTextSize(13);
         button.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        button.setMinHeight(dp(42));
+        button.setMinHeight(dp(40));
+        button.setMinimumHeight(dp(40));
         button.setStateListAnimator(null);
         button.setPadding(dp(5), dp(4), dp(5), dp(4));
+        button.setBackground(PlatinumUi.buttonBackground(this, BUTTON_GHOST, true));
         return button;
     }
 
-    private void styleSwitch(Switch view) {
+    private void styleSwitch(Switch view, boolean dark) {
         int[][] states = {new int[]{-android.R.attr.state_checked}, new int[]{}};
-        view.setThumbTintList(new ColorStateList(states, new int[]{FAINT, Color.WHITE}));
-        view.setTrackTintList(new ColorStateList(states, new int[]{0x33161614, GRAPHITE}));
+        view.setThumbTintList(new ColorStateList(states,
+                new int[]{dark ? 0xFFB8BEC9 : FAINT, Color.WHITE}));
+        view.setTrackTintList(new ColorStateList(states,
+                new int[]{dark ? 0x33FFFFFF : RECESS, dark ? 0xFF4E5563 : GRAPHITE}));
     }
 
     private void updateOptionButtons() {
         String quality = MirrorService.qualityPreferred(this);
         int fps = MirrorService.fpsPreferred(this);
         for (int i = 0; i < qualityButtons.length; i++) {
-            boolean on = QUALITIES[i].equals(quality);
             Button button = qualityButtons[i];
+            if (button == null) continue;
+            boolean on = QUALITIES[i].equals(quality);
             button.setTextColor(on ? Color.WHITE : MUTED);
-            button.setBackground(round(on ? GRAPHITE : SURFACE, 11, on ? GRAPHITE : HAIR));
+            button.setBackground(on ? PlatinumUi.obsidian(this, 11)
+                    : round(Color.TRANSPARENT, 11, 0));
         }
         for (int i = 0; i < frameButtons.length; i++) {
-            boolean on = FRAMES[i] == fps;
             Button button = frameButtons[i];
+            if (button == null) continue;
+            boolean on = FRAMES[i] == fps;
             button.setTextColor(on ? Color.WHITE : MUTED);
-            button.setBackground(round(on ? GRAPHITE : SURFACE, 11, on ? GRAPHITE : HAIR));
+            button.setBackground(on ? PlatinumUi.obsidian(this, 11)
+                    : round(Color.TRANSPARENT, 11, 0));
         }
+    }
+
+    private TextView specCell(LinearLayout parent, String label, int index) {
+        LinearLayout cell = new LinearLayout(this);
+        cell.setOrientation(LinearLayout.VERTICAL);
+        cell.setPadding(dp(12), dp(11), dp(10), dp(11));
+        add(cell, text(label, 10, FAINT, false), 0, 0);
+        TextView value = text("—", 12, INK, true);
+        value.setMaxLines(2);
+        add(cell, value, 4, 0);
+        parent.addView(cell, new LinearLayout.LayoutParams(0, dp(64), 1));
+        if (index < 2) {
+            View divider = new View(this);
+            divider.setBackgroundColor(HAIR);
+            LinearLayout.LayoutParams dividerParams =
+                    new LinearLayout.LayoutParams(dp(1), dp(64));
+            parent.addView(divider, dividerParams);
+        }
+        return value;
+    }
+
+    private void refreshTiles() {
+        if (audioTile == null || touchTile == null) return;
+        boolean audioOn = audioSwitch.isChecked();
+        boolean touchOn = shareControlSwitch.isChecked();
+        int state = (audioOn ? 1 : 0) | (touchOn ? 2 : 0);
+        if (state == tileStyleState) return;
+        tileStyleState = state;
+
+        audioTile.setBackground(audioOn ? PlatinumUi.obsidian(this, 22)
+                : round(SURFACE, 22, HAIR_STRONG));
+        audioTitle.setTextColor(audioOn ? ON_DARK : INK);
+        audioSubtitle.setTextColor(audioOn ? ON_DARK_MUTED : FAINT);
+        audioHint.setTextColor(audioOn ? ON_DARK_MUTED : FAINT);
+        styleSwitch(audioSwitch, audioOn);
+        audioBars.setActive(audioOn, audioOn ? 0xFFD5B06A : FAINT);
+
+        touchTile.setBackground(touchOn ? PlatinumUi.obsidian(this, 22)
+                : round(SURFACE, 22, HAIR_STRONG));
+        touchTitle.setTextColor(touchOn ? ON_DARK : INK);
+        touchSubtitle.setTextColor(touchOn ? ON_DARK_MUTED : FAINT);
+        accessibilityShareView.setTextColor(touchOn ? ON_DARK_MUTED : MUTED);
+        styleSwitch(shareControlSwitch, touchOn);
+        accessibilityAction.setTextColor(touchOn ? ON_DARK : INK);
+        accessibilityAction.setBackground(touchOn
+                ? PlatinumUi.surfaceRipple(this, round(0x1AFFFFFF, 12, 0x33FFFFFF), 12, true)
+                : PlatinumUi.buttonBackground(this, BUTTON_SECONDARY, true));
+    }
+
+    private LinearLayout buildSettingsBody() {
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+
+        add(body, section("共享画质"), 0, 1);
+        LinearLayout qualities = new LinearLayout(this);
+        qualities.setOrientation(LinearLayout.HORIZONTAL);
+        qualities.setPadding(dp(4), dp(4), dp(4), dp(4));
+        qualities.setBackground(round(RECESS, 14, 0));
+        for (int i = 0; i < QUALITIES.length; i++) {
+            final int index = i;
+            Button choice = optionButton(QUALITY_LABELS[i]);
+            choice.setOnClickListener(view -> {
+                MirrorService.setStreamPreference(this, QUALITIES[index],
+                        MirrorService.fpsPreferred(this));
+                updateOptionButtons();
+            });
+            qualityButtons[i] = choice;
+            addSegment(qualities, choice, i);
+        }
+        add(body, qualities, 8, 0);
+        add(body, text("原始优先保持屏幕分辨率；其他档位为编码上限。", 11, FAINT, false), 6, 1);
+
+        add(body, section("帧率上限（fps）"), 18, 1);
+        LinearLayout frames = new LinearLayout(this);
+        frames.setOrientation(LinearLayout.HORIZONTAL);
+        frames.setPadding(dp(4), dp(4), dp(4), dp(4));
+        frames.setBackground(round(RECESS, 14, 0));
+        for (int i = 0; i < FRAMES.length; i++) {
+            final int index = i;
+            Button choice = optionButton(String.valueOf(FRAMES[index]));
+            choice.setOnClickListener(view -> {
+                MirrorService.setStreamPreference(this, MirrorService.qualityPreferred(this),
+                        FRAMES[index]);
+                updateOptionButtons();
+            });
+            frameButtons[i] = choice;
+            addSegment(frames, choice, i);
+        }
+        add(body, frames, 8, 0);
+        add(body, text("帧率是编码上限，不代表实际达到的帧率。", 11, FAINT, false), 6, 1);
+
+        View divider = new View(this);
+        divider.setBackgroundColor(HAIR);
+        add(body, divider, 18, 0).height = dp(1);
+
+        LinearLayout diagHeader = new LinearLayout(this);
+        diagHeader.setGravity(Gravity.CENTER_VERTICAL);
+        diagHeader.addView(text("连接诊断", 13, MUTED, true),
+                new LinearLayout.LayoutParams(0, -2, 1));
+        final TextView diagToggle = text("展开", 11, MUTED, true);
+        diagHeader.addView(diagToggle);
+        add(body, diagHeader, 14, 0);
+        diagnosticsView = mono("", 11, MUTED);
+        diagnosticsView.setLineSpacing(dp(3), 1f);
+        diagnosticsView.setText(MirrorService.diagnostic
+                + "\n证书指纹 " + fingerprint(MirrorService.tlsFingerprint));
+        diagnosticsView.setVisibility(View.GONE);
+        add(body, diagnosticsView, 8, 0);
+        diagHeader.setOnClickListener(view -> {
+            boolean show = diagnosticsView.getVisibility() != View.VISIBLE;
+            diagnosticsView.setVisibility(show ? View.VISIBLE : View.GONE);
+            diagToggle.setText(show ? "收起" : "展开");
+        });
+
+        updateOptionButtons();
+        return body;
+    }
+
+    private void showSettingsSheet() {
+        settingsDialog = showSheet("画质、帧率与诊断", buildSettingsBody(), 0.78f, null);
+        settingsDialog.setOnDismissListener(dialog -> settingsDialog = null);
+    }
+
+    private LinearLayout buildComputerCodeBody() {
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        add(body, text("粘贴电脑端「扫码连接」里复制的完整配对码。仅在本机校验，不上传、不保存。",
+                12, MUTED, false), 0, 1);
+
+        pairField = new EditText(this);
+        pairField.setSingleLine(true);
+        pairField.setSaveEnabled(false);
+        pairField.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        pairField.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        pairField.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+                | EditorInfo.IME_ACTION_DONE);
+        pairField.setTextColor(INK);
+        pairField.setHintTextColor(FAINT);
+        pairField.setTextSize(12);
+        pairField.setTypeface(Typeface.create("monospace", Typeface.NORMAL));
+        pairField.setHint("CP03R| 开头的完整电脑配对码");
+        pairField.setBackground(round(LIGHT, 14, HAIR_STRONG));
+        pairField.setPadding(dp(12), dp(10), dp(12), dp(10));
+        pairField.setMinHeight(dp(54));
+        pairField.setFilters(new InputFilter[]{new InputFilter.LengthFilter(256)});
+        add(body, pairField, 12, 0);
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        Button clip = button("从剪贴板粘贴", BUTTON_SECONDARY);
+        clip.setOnClickListener(view -> pasteIntoPairField());
+        addSegment(actions, clip, 0);
+        connectButton = button("核验指纹并连接", BUTTON_PRIMARY);
+        connectButton.setOnClickListener(view -> confirmComputerCode());
+        addSegment(actions, connectButton, 1);
+        add(body, actions, 12, 0);
+
+        pairField.setOnEditorActionListener((view, action, event) -> {
+            if (action == EditorInfo.IME_ACTION_DONE) {
+                confirmComputerCode();
+                return true;
+            }
+            return false;
+        });
+        pastePanel = body;
+        return body;
+    }
+
+    private void showComputerCodeSheet() {
+        computerCodeDialog = showSheet("粘贴电脑配对码", buildComputerCodeBody(), 0.62f, null);
+        computerCodeDialog.setOnDismissListener(dialog -> computerCodeDialog = null);
+    }
+
+    private void pasteIntoPairField() {
+        if (pairField == null) return;
+        try {
+            ClipboardManager manager = getSystemService(ClipboardManager.class);
+            ClipData data = manager == null ? null : manager.getPrimaryClip();
+            CharSequence raw = data == null || data.getItemCount() == 0
+                    ? null : data.getItemAt(0).coerceToText(this);
+            if (raw == null || raw.length() > 256) {
+                pairField.setError("剪贴板里没有可用的电脑配对码。");
+                return;
+            }
+            String candidate = raw.toString().trim();
+            ReversePair.parse(candidate);
+            pairField.setText(candidate);
+            pairField.setSelection(candidate.length());
+            pairField.setError(null);
+        } catch (IllegalArgumentException error) {
+            pairField.setError("剪贴板内容不是完整的 CP03R 配对码。");
+        } catch (RuntimeException ignored) {
+            pairField.setError("无法读取剪贴板，请手动粘贴。");
+        }
+    }
+
+    private boolean copyInvitationToClipboard(String value) {
+        try {
+            ClipboardManager clipboard = getSystemService(ClipboardManager.class);
+            if (clipboard == null) return false;
+            ClipData item = ClipData.newPlainText("轻投屏配对码", value);
+            PersistableBundle extra = new PersistableBundle();
+            extra.putBoolean("android.content.extra.IS_SENSITIVE", true);
+            extra.putBoolean(CLIP_MARKER, true);
+            item.getDescription().setExtras(extra);
+            clipboard.setPrimaryClip(item);
+            ui.postDelayed(() -> clearOwnedClipboard(value), MirrorService.INVITATION_TTL);
+            return true;
+        } catch (RuntimeException error) {
+            return false;
+        }
+    }
+
+    private void showInvitationSheet(final String value) {
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout codeCard = new LinearLayout(this);
+        codeCard.setOrientation(LinearLayout.VERTICAL);
+        codeCard.setPadding(dp(15), dp(14), dp(15), dp(14));
+        codeCard.setBackground(round(LIGHT, 18, HAIR_STRONG));
+        codeCard.addView(text("手机配对码 CP02", 11, MUTED, true),
+                new LinearLayout.LayoutParams(-1, -2));
+        cp02CodeView = mono(value, 15, INK);
+        cp02CodeView.setTextIsSelectable(true);
+        cp02CodeView.setHorizontallyScrolling(false);
+        cp02CodeView.setLineSpacing(dp(3), 1f);
+        add(codeCard, cp02CodeView, 7, 0);
+        add(body, codeCard, 6, 0);
+
+        final TextView inviteStatus = text("", 11, FAINT, false);
+        add(body, inviteStatus, 9, 1);
+        if (copyInvitationToClipboard(value)) {
+            inviteStatus.setText("已复制到剪贴板；90 秒内有效，仅用于本次本地配对。");
+        } else {
+            inviteStatus.setText("90 秒内有效，仅用于本次本地配对。");
+        }
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        Button copy = button("复制配对码", BUTTON_SECONDARY);
+        copy.setOnClickListener(view -> {
+            boolean ok = copyInvitationToClipboard(value);
+            inviteStatus.setText(ok ? "已复制到剪贴板；90 秒内有效。"
+                    : "未能写入剪贴板，请选择上方配对码手动复制。");
+        });
+        addSegment(actions, copy, 0);
+        Button close = button("关闭", BUTTON_GHOST);
+        close.setOnClickListener(view -> {
+            Dialog dialog = cp02Dialog;
+            cp02Dialog = null;
+            if (dialog != null) dialog.dismiss();
+        });
+        addSegment(actions, close, 1);
+        Button go = button("继续共享", BUTTON_PRIMARY);
+        go.setOnClickListener(view -> {
+            cp02Continuing = true;
+            Dialog dialog = cp02Dialog;
+            cp02Dialog = null;
+            if (dialog != null) dialog.dismiss();
+            cp02Continuing = false;
+            begin(null);
+        });
+        addSegment(actions, go, 2);
+        add(body, actions, 14, 0);
+        add(body, text("继续后会打开系统屏幕共享确认。配对码不会保存到磁盘。", 11, FAINT, false),
+                10, 1);
+
+        cp02Dialog = showSheet("手机出码 CP02", body, 0.68f, null);
+        cp02Dialog.setOnDismissListener(dialog -> {
+            if (cp02Dialog == dialog) cp02Dialog = null;
+            if (!cp02Continuing && invitation != null) abandonInvitation();
+        });
+    }
+
+    private void abandonInvitation() {
+        String value = invitation;
+        invitation = null;
+        if (value != null) {
+            MirrorService.expireInvitation(value);
+            clearOwnedClipboard(value);
+        }
+        if (!MirrorService.active && preparingView != null) {
+            preparingView.setText("配对码已失效，可重新生成。");
+            preparingView.setVisibility(View.VISIBLE);
+        }
+        draw();
+    }
+
+    private Dialog showSheet(CharSequence title, View body, float fraction,
+                             DialogInterface.OnCancelListener cancelListener) {
+        final Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout sheet = new LinearLayout(this);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setBackground(PlatinumUi.roundTop(this, SURFACE, 28));
+        sheet.setPadding(dp(20), dp(10), dp(20), dp(22));
+
+        View handle = new View(this);
+        handle.setBackground(round(RECESS, 2, 0));
+        LinearLayout.LayoutParams handleParams =
+                new LinearLayout.LayoutParams(dp(38), dp(4));
+        handleParams.gravity = Gravity.CENTER_HORIZONTAL;
+        handleParams.bottomMargin = dp(12);
+        sheet.addView(handle, handleParams);
+
+        if (title != null && title.length() > 0) {
+            LinearLayout head = new LinearLayout(this);
+            head.setGravity(Gravity.CENTER_VERTICAL);
+            head.addView(text(title.toString(), 18, INK, true),
+                    new LinearLayout.LayoutParams(0, -2, 1));
+            ImageView close = iconButton(PlatinumUi.GlyphDrawable.CLOSE,
+                    "关闭弹层", INK, LIGHT, 0);
+            close.setOnClickListener(view -> dialog.dismiss());
+            head.addView(close, new LinearLayout.LayoutParams(dp(38), dp(38)));
+            LinearLayout.LayoutParams headParams = new LinearLayout.LayoutParams(-1, -2);
+            headParams.bottomMargin = dp(12);
+            sheet.addView(head, headParams);
+        }
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(false);
+        scroll.setClipToPadding(false);
+        scroll.addView(body, new ScrollView.LayoutParams(-1, -2));
+        sheet.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        sheet.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        dialog.setContentView(sheet);
+        dialog.setCanceledOnTouchOutside(true);
+        dialog.setCancelable(true);
+        if (cancelListener != null) dialog.setOnCancelListener(cancelListener);
+
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            window.setDimAmount(.32f);
+            window.setGravity(Gravity.BOTTOM);
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        }
+        dialog.show();
+        if (window != null) {
+            int height = Math.round(getResources().getDisplayMetrics().heightPixels * fraction);
+            window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, height);
+        }
+        return dialog;
+    }
+
+    private boolean isRemembered(String address) {
+        return getSharedPreferences("sharing_preferences", MODE_PRIVATE)
+                .getBoolean("nearby_trusted_" + address.replace('.', '_'), false);
+    }
+
+    private void rememberNearby(String address) {
+        getSharedPreferences("sharing_preferences", MODE_PRIVATE).edit()
+                .putBoolean("nearby_trusted_" + address.replace('.', '_'), true)
+                .apply();
     }
 
     private static String qualityLabel(String value) {
@@ -895,26 +1147,10 @@ public final class MainActivity extends Activity {
                 }
                 return;
             }
-            try {
-                ClipboardManager clipboard = getSystemService(ClipboardManager.class);
-                if (clipboard == null) throw new IllegalStateException();
-                ClipData item = ClipData.newPlainText("轻投屏配对码", value);
-                PersistableBundle extra = new PersistableBundle();
-                extra.putBoolean("android.content.extra.IS_SENSITIVE", true);
-                extra.putBoolean(CLIP_MARKER, true);
-                item.getDescription().setExtras(extra);
-                clipboard.setPrimaryClip(item);
-                invitation = value;
-                preparingView.setText("配对码已复制到剪贴板，请在系统窗口选择共享范围。");
-                ui.postDelayed(() -> clearOwnedClipboard(value), MirrorService.INVITATION_TTL);
-                begin(null);
-            } catch (RuntimeException error) {
-                invitation = null;
-                MirrorService.expireInvitation(value);
-                clearOwnedClipboard(value);
-                preparingView.setText("未能打开系统共享，请重试。");
-            }
+            invitation = value;
+            preparingView.setText("配对码已准备好，请在底部弹层确认是否继续共享。");
             draw();
+            showInvitationSheet(value);
         });
     }
 
@@ -966,15 +1202,26 @@ public final class MainActivity extends Activity {
                     nearbyStatus.setText(MirrorService.currentLanAddress(this) == null
                             ? "请先连接 Wi-Fi。"
                             : "暂无电脑。请在电脑轻投屏选择「局域网投屏」，开启附近连接。");
+                    LinearLayout empty = new LinearLayout(this);
+                    empty.setOrientation(LinearLayout.VERTICAL);
+                    empty.setGravity(Gravity.CENTER_HORIZONTAL);
+                    empty.setPadding(dp(16), dp(18), dp(16), dp(18));
+                    empty.setBackground(round(SURFACE, 18, HAIR));
+                    empty.addView(glyphBox(PlatinumUi.GlyphDrawable.MONITOR, FAINT),
+                            new LinearLayout.LayoutParams(dp(44), dp(44)));
+                    TextView emptyTitle = text("还没有发现电脑", 14, INK, true);
+                    emptyTitle.setGravity(Gravity.CENTER);
+                    add(empty, emptyTitle, 10, 0).gravity = Gravity.CENTER_HORIZONTAL;
+                    TextView emptyHint = text("让电脑端打开「局域网投屏」，并确认两端在同一 Wi‑Fi。",
+                            11, FAINT, false);
+                    emptyHint.setGravity(Gravity.CENTER);
+                    emptyHint.setLineSpacing(dp(2), 1f);
+                    add(empty, emptyHint, 4, 4);
+                    add(nearbyList, empty, 8, 0);
                 } else {
-                    nearbyStatus.setText("点击电脑名称，无需扫码或输入配对码。");
+                    nearbyStatus.setText("轻点电脑卡片即可发起连接，无需扫码或输入配对码。");
                     for(LanDiscovery.Device device : found) {
-                        Button b = actionButton(device.name, device.address + "  ·  点击连接", BUTTON_PRIMARY, 2);
-                        b.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-                        b.setPadding(dp(14),dp(10),dp(14),dp(10));
-                        b.setMinHeight(dp(64));
-                        b.setOnClickListener(v -> connectNearby(device));
-                        add(nearbyList,b,8,0);
+                        nearbyList.addView(nearbyCard(device), nearbyCardParams());
                     }
                 }
                 ui.postDelayed(nearbyRefreshTask, 6500);
@@ -982,68 +1229,151 @@ public final class MainActivity extends Activity {
         }, "clearphone-discovery").start();
     }
 
+    private LinearLayout.LayoutParams nearbyCardParams() {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.topMargin = dp(8);
+        return params;
+    }
+
+    private View nearbyCard(final LanDiscovery.Device device) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setPadding(dp(12), dp(12), dp(12), dp(12));
+        card.setBackground(PlatinumUi.surfaceRipple(this, round(SURFACE, 18, HAIR), 18, false));
+        card.addView(glyphBox(PlatinumUi.GlyphDrawable.MONITOR, INK),
+                new LinearLayout.LayoutParams(dp(42), dp(42)));
+
+        LinearLayout copy = new LinearLayout(this);
+        copy.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams copyParams = new LinearLayout.LayoutParams(0, -2, 1);
+        copyParams.leftMargin = dp(11);
+        copy.addView(text(device.name, 15, INK, true),
+                new LinearLayout.LayoutParams(-1, -2));
+        copy.addView(mono(device.address + " · 局域网", 11, FAINT),
+                new LinearLayout.LayoutParams(-1, -2));
+        card.addView(copy, copyParams);
+
+        TextView badge = isRemembered(device.address)
+                ? pill("已信任", COPPER_SOFT, COPPER)
+                : pill("可直连", LIGHT, MUTED);
+        badge.setTextSize(10);
+        badge.setPadding(dp(8), dp(4), dp(8), dp(4));
+        card.addView(badge);
+        card.setContentDescription("连接电脑 " + device.name + "，" + device.address);
+        card.setOnClickListener(view -> connectNearby(device));
+        return card;
+    }
+
     private void cancelNearby() {
-        LanDiscovery.Request r = nearbyRequest; nearbyRequest=null;
-        if(r!=null)r.cancel();
-        AlertDialog dialog=nearbyDialog;nearbyDialog=null;
-        if(dialog!=null)dialog.dismiss();
-        if(refreshing&&!isDestroyed())ui.post(nearbyRefreshTask);
+        if (nearbyDismissing) return;
+        nearbyDismissing = true;
+        LanDiscovery.Request request = nearbyRequest;
+        nearbyRequest = null;
+        if (request != null) request.cancel();
+        Dialog dialog = nearbyDialog;
+        nearbyDialog = null;
+        if (dialog != null) dialog.dismiss();
+        nearbyApprovedCode = null;
+        nearbyDevice = null;
+        nearbyDismissing = false;
+        if (refreshing && !isDestroyed()) ui.post(nearbyRefreshTask);
     }
 
     private void connectNearby(LanDiscovery.Device device) {
         if(MirrorService.active||preparing||invitation!=null||nearbyRequest!=null||pendingCode!=null)return;
         ui.removeCallbacks(nearbyRefreshTask);
         final String id=LanDiscovery.newRequestId();
-        final LanDiscovery.Request r=new LanDiscovery.Request();nearbyRequest=r;
-        nearbyDialog=new AlertDialog.Builder(this)
-                .setTitle("连接 " + device.name)
-                .setMessage("请核对电脑上显示的确认标识是否一致，再在电脑点「允许连接」。无需输入标识。\n\n"
-                        + LanDiscovery.check(device.pin,id) + "\n\n仅连接你信任的电脑。")
-                .setNegativeButton("取消",(dialog,which)->cancelNearby())
-                .setOnCancelListener(dialog->cancelNearby()).create();
-        nearbyDialog.show();draw();
+        final LanDiscovery.Request request = new LanDiscovery.Request();
+        nearbyRequest = request;
+        nearbyDevice = device;
+        nearbyApprovedCode = null;
+        showNearbySheet(device, id);
+        draw();
         new Thread(() -> {
             String code;
-            try{code=r.pair(getApplicationContext(),device,id,Build.MODEL);}
+            try{code=request.pair(getApplicationContext(),device,id,Build.MODEL);}
             catch(Exception e){code=null;}
             final String result=code;
             ui.post(()->{
-                if(nearbyRequest!=r||isDestroyed()||!refreshing)return;
-                nearbyRequest=null;
-                AlertDialog dialog=nearbyDialog;nearbyDialog=null;if(dialog!=null)dialog.dismiss();
+                if (nearbyRequest != request || isDestroyed()) return;
+                nearbyRequest = null;
                 if(result==null){
-                    nearbyStatus.setText("连接未获批准或已超时。请重试，也可使用备用扫码。");
-                    ui.postDelayed(nearbyRefreshTask,3500);draw();return;
+                    if (nearbySheetStatus != null) {
+                        nearbySheetStatus.setText("连接未获批准或已超时。关闭后可重试，也可使用扫码或粘贴配对码。");
+                    }
+                    if (nearbyPrimary != null) nearbyPrimary.setEnabled(false);
+                    draw();
+                    return;
                 }
-                // The existing Android MediaProjection consent remains mandatory.
-                begin(result);draw();
+                nearbyApprovedCode = result;
+                rememberNearby(device.address);
+                if (nearbySheetStatus != null) {
+                    nearbySheetStatus.setText("电脑已允许连接。确认后将继续 Android 系统屏幕共享授权。");
+                }
+                if (nearbyPrimary != null) nearbyPrimary.setEnabled(true);
+                draw();
             });
         },"clearphone-nearby-pair").start();
     }
 
+    private void showNearbySheet(final LanDiscovery.Device device, final String id) {
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        add(body, text("核对电脑端显示的确认码是否与下方一致，再在电脑点「允许连接」。仅连接你信任的电脑。",
+                12, MUTED, false), 0, 1);
+
+        LinearLayout codeCard = new LinearLayout(this);
+        codeCard.setOrientation(LinearLayout.VERTICAL);
+        codeCard.setPadding(dp(16), dp(16), dp(16), dp(16));
+        codeCard.setBackground(round(COPPER_SOFT, 18, COPPER_BORDER));
+        TextView codeLabel = text("确认码", 10, COPPER, true);
+        codeLabel.setGravity(Gravity.CENTER);
+        codeCard.addView(codeLabel, new LinearLayout.LayoutParams(-1, -2));
+        TextView code = mono(LanDiscovery.check(device.pin, id), 26, COPPER);
+        code.setGravity(Gravity.CENTER);
+        code.setLetterSpacing(.12f);
+        add(codeCard, code, 8, 0);
+        add(body, codeCard, 14, 0);
+
+        nearbySheetStatus = text("等待电脑端显示确认码并允许连接…", 12, MUTED, false);
+        add(body, nearbySheetStatus, 12, 1);
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        nearbyClose = button("关闭", BUTTON_SECONDARY);
+        nearbyClose.setOnClickListener(view -> cancelNearby());
+        addSegment(actions, nearbyClose, 0);
+        nearbyPrimary = button("确认并开始共享", BUTTON_PRIMARY);
+        nearbyPrimary.setEnabled(false);
+        nearbyPrimary.setOnClickListener(view -> {
+            if (nearbyApprovedCode == null) return;
+            String approved = nearbyApprovedCode;
+            nearbyApprovedCode = null;
+            Dialog dialog = nearbyDialog;
+            nearbyDialog = null;
+            nearbyDismissing = true;
+            if (dialog != null) dialog.dismiss();
+            nearbyDismissing = false;
+            begin(approved);
+        });
+        addSegment(actions, nearbyPrimary, 1);
+        add(body, actions, 14, 0);
+        add(body, text("本机会保留这台电脑的局域网地址标记，但每次连接仍会重新确认。",
+                11, FAINT, false), 10, 1);
+
+        nearbyDialog = showSheet("连接 " + device.name, body, 0.64f,
+                dialog -> cancelNearby());
+    }
+
     private void revealComputerCode() {
         if (MirrorService.active || preparing || invitation != null) return;
-        inlineComputer = true;
-        draw();
-        // Clipboard access follows the explicit Paste tap. The field still
-        // needs a separate Connect tap and local validation.
-        try {
-            ClipboardManager manager = getSystemService(ClipboardManager.class);
-            ClipData data = manager == null ? null : manager.getPrimaryClip();
-            CharSequence raw = data == null || data.getItemCount() != 1 ? null : data.getItemAt(0).getText();
-            if (raw != null && raw.length() <= 256) {
-                String candidate = raw.toString().trim();
-                ReversePair.parse(candidate);
-                pairField.setText(candidate);
-                pairField.setSelection(candidate.length());
-            }
-        } catch (RuntimeException ignored) {
-        }
-        pairField.requestFocus();
+        showComputerCodeSheet();
     }
 
     private void confirmComputerCode() {
         if (MirrorService.active || preparing || invitation != null) return;
+        if (pairField == null) return;
         String value = pairField.getText().toString().trim();
         try {
             ReversePair.parse(value);
@@ -1054,6 +1384,9 @@ public final class MainActivity extends Activity {
         pairField.setText("");
         InputMethodManager keyboard = getSystemService(InputMethodManager.class);
         if (keyboard != null) keyboard.hideSoftInputFromWindow(pairField.getWindowToken(), 0);
+        Dialog dialog = computerCodeDialog;
+        computerCodeDialog = null;
+        if (dialog != null) dialog.dismiss();
         begin(value);
     }
 
@@ -1071,6 +1404,35 @@ public final class MainActivity extends Activity {
         pendingCode = value;
         Intent intent = manager.createScreenCaptureIntent();
         startActivityForResult(intent, value == null ? SCREEN : SCREEN_REVERSE);
+    }
+
+    private void promptAccessibility() {
+        if (TouchService.available()) {
+            startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+            return;
+        }
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        add(body, text("在“已下载的服务”里找到“轻投屏触控（ClearPhone）”并开启。",
+                13, MUTED, false), 0, 1);
+        add(body, text("若 Android 提示受限设置，请先在系统应用信息页右上角选择“允许受限设置”。启用后电脑端会自动恢复触控，无需重新连接。",
+                12, FAINT, false), 10, 1);
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        Button cancel = button("取消", BUTTON_SECONDARY);
+        addSegment(actions, cancel, 0);
+        Button open = button("打开设置", BUTTON_PRIMARY);
+        addSegment(actions, open, 1);
+        add(body, actions, 16, 0);
+        final Dialog dialog = showSheet("开启单指触控", body, 0.46f, null);
+        cancel.setOnClickListener(view -> dialog.dismiss());
+        open.setOnClickListener(view -> {
+            dialog.dismiss();
+            try {
+                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+            } catch (RuntimeException ignored) {
+            }
+        });
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
@@ -1100,6 +1462,7 @@ public final class MainActivity extends Activity {
             return;
         }
         if (request != SCREEN && request != SCREEN_REVERSE) return;
+        cp02Continuing = false;
         String value = pendingCode;
         pendingCode = null;
         String invite = request == SCREEN ? invitation : null;
@@ -1133,6 +1496,17 @@ public final class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         refreshing = true;
+        if (!MirrorService.active && invitation != null
+                && !MirrorService.invitationIsPending(invitation)) {
+            if (cp02Dialog != null) {
+                cp02Continuing = true;
+                Dialog dialog = cp02Dialog;
+                cp02Dialog = null;
+                dialog.dismiss();
+                cp02Continuing = false;
+            }
+            abandonInvitation();
+        }
         ui.removeCallbacks(refresh);
         ui.post(refresh);
         ui.post(nearbyRefreshTask);
@@ -1147,6 +1521,34 @@ public final class MainActivity extends Activity {
         super.onPause();
     }
 
+    @Override protected void onDestroy() {
+        if (nearbyDialog != null) {
+            Dialog dialog = nearbyDialog;
+            nearbyDialog = null;
+            nearbyDismissing = true;
+            dialog.dismiss();
+            nearbyDismissing = false;
+        }
+        if (computerCodeDialog != null) {
+            Dialog dialog = computerCodeDialog;
+            computerCodeDialog = null;
+            dialog.dismiss();
+        }
+        if (settingsDialog != null) {
+            Dialog dialog = settingsDialog;
+            settingsDialog = null;
+            dialog.dismiss();
+        }
+        if (cp02Dialog != null) {
+            cp02Continuing = true;
+            Dialog dialog = cp02Dialog;
+            cp02Dialog = null;
+            dialog.dismiss();
+            cp02Continuing = false;
+        }
+        super.onDestroy();
+    }
+
     private void draw() {
         if (homeStatus == null || shareStatus == null) return;
         boolean active = MirrorService.active;
@@ -1154,6 +1556,33 @@ public final class MainActivity extends Activity {
         wasSharing=active;
         homeView.setVisibility(active ? View.GONE : View.VISIBLE);
         shareView.setVisibility(active ? View.VISIBLE : View.GONE);
+        if (active) {
+            if (preparingView != null) preparingView.setText("");
+            if (computerCodeDialog != null) {
+                Dialog dialog = computerCodeDialog;
+                computerCodeDialog = null;
+                dialog.dismiss();
+            }
+            if (nearbyDialog != null) {
+                Dialog dialog = nearbyDialog;
+                nearbyDialog = null;
+                nearbyDismissing = true;
+                dialog.dismiss();
+                nearbyDismissing = false;
+            }
+            if (cp02Dialog != null) {
+                cp02Continuing = true;
+                Dialog dialog = cp02Dialog;
+                cp02Dialog = null;
+                dialog.dismiss();
+                cp02Continuing = false;
+            }
+            if (settingsDialog != null) {
+                Dialog dialog = settingsDialog;
+                settingsDialog = null;
+                dialog.dismiss();
+            }
+        }
 
         boolean accessibility = TouchService.available();
         boolean control = MirrorService.controlPreferred(this);
@@ -1164,14 +1593,26 @@ public final class MainActivity extends Activity {
         if (controlSwitch.isChecked() != control) controlSwitch.setChecked(control);
         if (shareControlSwitch.isChecked() != control) shareControlSwitch.setChecked(control);
         syncingControl = false;
-        String access = accessibility ? "无障碍服务已启用" : "无障碍服务尚未启用";
-        accessibilityView.setText(access + " · " + (control ? "允许共享时控制" : "电脑控制已关闭"));
-        accessibilityShareView.setText(access + " · " + (control ? "电脑控制已开启" : "电脑控制已关闭"));
+        int accessState = accessibility ? 1 : 0;
+        if (accessState != accessDotState) {
+            accessDotState = accessState;
+            accessStatusDot.setBackground(circle(accessibility ? GREEN : COPPER));
+        }
+        accessibilityView.setText(accessibility
+                ? (control ? "轻投屏触控已开启" : "无障碍已开启 · 共享触控关闭")
+                : "尚未开启 · 需授权无障碍服务");
+        accessibilityShareView.setText(accessibility
+                ? (control ? "触控已就绪：共享开关与无障碍服务均已满足"
+                        : "触控未就绪：请开启「允许本次电脑单指触控」")
+                : "触控未就绪：请在系统无障碍中开启「轻投屏触控」");
+        refreshTiles();
 
         String ip = MirrorService.currentLanAddress(this);
         ipView.setText(ip == null ? "等待 Wi‑Fi 地址" : ip);
-        diagnosticsView.setText(MirrorService.diagnostic
-                + "\n证书指纹 " + fingerprint(MirrorService.tlsFingerprint));
+        if (diagnosticsView != null) {
+            diagnosticsView.setText(MirrorService.diagnostic
+                    + "\n证书指纹 " + fingerprint(MirrorService.tlsFingerprint));
+        }
         updateOptionButtons();
 
         boolean inactive = !active && !preparing && invitation == null && nearbyRequest == null && pendingCode == null;
@@ -1179,14 +1620,17 @@ public final class MainActivity extends Activity {
         scanButton.setEnabled(inactive);
         pasteButton.setEnabled(inactive);
         createButton.setEnabled(inactive);
-        connectButton.setEnabled(inactive);
-        pairField.setEnabled(inactive);
-        homeStatus.setText(preparing ? "正在准备" : "本机待连接");
+        if (connectButton != null) connectButton.setEnabled(inactive);
+        if (pairField != null) pairField.setEnabled(inactive);
+        homeStatus.setText(preparing ? "正在准备"
+                : invitation != null ? "等待确认" : "本机待连接");
         preparingView.setVisibility(preparing || invitation != null || preparingView.getText().length() > 0
                 ? View.VISIBLE : View.GONE);
-        setActionCopy(createButton, preparing ? "正在准备配对码…" : "生成手机配对码",
-                "让电脑主动连手机", FAINT);
-        pastePanel.setVisibility(!active && inlineComputer ? View.VISIBLE : View.GONE);
+        if (createLabelPreparing != preparing) {
+            createLabelPreparing = preparing;
+            setIslandCopy(createButton, preparing ? "正在准备" : "手机出码",
+                    preparing ? "本地 TLS" : "CP02");
+        }
         String idleStatus = MirrorService.status == null ? "" : MirrorService.status.trim();
         stateView.setVisibility(idleStatus.isEmpty() || "未共享。".equals(idleStatus)
                 ? View.GONE : View.VISIBLE);
@@ -1196,27 +1640,37 @@ public final class MainActivity extends Activity {
         boolean grant = MirrorService.grantRequired;
         String tls = MirrorService.tlsNegotiated == null || MirrorService.tlsNegotiated.isEmpty()
                 ? "TLS" : MirrorService.tlsNegotiated.replace("TLSv", "TLS ");
-        shareStatus.setText(grant ? "等待授权" : paused ? "锁屏暂停" : "正在共享");
-        shareStatus.setTextColor(grant || paused ? AMBER : GREEN);
-        shareTitle.setText(grant ? "原电脑仍已配对" : paused ? "手机已锁屏 · 画面与控制暂停" : "正在共享到你的电脑");
+        shareStatus.setText(grant ? "● 等待授权" : paused ? "● 锁屏暂停" : "● 正在共享");
+        shareStatus.setTextColor(grant || paused ? COPPER : GREEN);
+        int statusStyle = grant || paused ? 1 : 0;
+        if (statusStyle != shareStatusStyleState) {
+            shareStatusStyleState = statusStyle;
+            shareStatus.setBackground(round(statusStyle == 1 ? COPPER_SOFT : GREEN_SOFT, 99, 0));
+        }
+        ringStage.setAccent(grant || paused ? COPPER : GREEN);
+        shareTitle.setText(grant ? "原电脑仍已配对"
+                : paused ? "手机已锁屏 · 画面与控制暂停" : "正在共享到你的电脑");
         shareState.setText(grant
                 ? "Android 结束了上一次采集。重新同意系统共享即可恢复，无需重新扫码或输码。"
                 : paused ? "原电脑的加密认证通道仍在局域网保持中。锁屏期间不采集画面也不接受触控，解锁后自动恢复。"
                 : MirrorService.status);
+        shareNotice.setVisibility(grant || paused ? View.VISIBLE : View.GONE);
         shareDiagnostic.setText(MirrorService.diagnostic);
         long started = MirrorService.startedAt;
         long elapsed = started > 0 ? Math.max(0, (SystemClock.elapsedRealtime() - started) / 1000L) : 0;
         String clock = String.format(Locale.US, "%02d:%02d:%02d",
                 elapsed / 3600, (elapsed / 60) % 60, elapsed % 60);
-        shareTimer.setText(paused || grant ? "本地连接已保留 · 解锁后恢复" : "已持续 " + clock + " · 仅本地局域网");
+        shareTimer.setText(clock);
+        shareTimerNote.setText(paused || grant ? "本地连接已保留 · 解锁后恢复" : "已持续 · 仅本地局域网");
+        shareTimerNote.setTextColor(paused || grant ? COPPER : FAINT);
         String quality = MirrorService.qualityPreferred(this);
         int requested = MirrorService.fpsPreferred(this);
         shareQuality.setText(qualityLabel(quality));
         shareCap.setText(paused ? "已暂停" : MirrorService.activeFrameLimit > 0
                 ? MirrorService.activeFrameLimit + " fps" : "准备中 · 上限 " + requested);
-        shareTransport.setText("控制 + 画面 " + tls);
+        shareTransport.setText("局域网 " + tls);
         shareTls.setText(MirrorService.tlsFingerprint == null || MirrorService.tlsFingerprint.isEmpty()
-                ? "等待握手" : fingerprint(MirrorService.tlsFingerprint));
+                ? "等待握手" : "证书 " + fingerprint(MirrorService.tlsFingerprint));
         certificate.setText(MirrorService.tlsFingerprint == null || MirrorService.tlsFingerprint.isEmpty()
                 ? "证书固定在本次配对中" : "固定证书 " + fingerprint(MirrorService.tlsFingerprint));
         resumeCapture.setVisibility(grant ? View.VISIBLE : View.GONE);

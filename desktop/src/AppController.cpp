@@ -9,6 +9,7 @@
 #include <QSet>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QStringList>
 
 #include <algorithm>
 
@@ -71,6 +72,23 @@ AppController::AppController(QObject *parent)
     m_selectedInterface = settings.value(QStringLiteral("lan/interface")).toString();
     const QString quality = settings.value(QStringLiteral("lan/quality"), QStringLiteral("auto")).toString();
     const int fps = settings.value(QStringLiteral("lan/fps"), 60).toInt();
+    m_dualScreen = settings.value(QStringLiteral("display/dualScreen"), false).toBool();
+    static const QStringList directQualities{
+        QStringLiteral("native"), QStringLiteral("4k"), QStringLiteral("2k"),
+        QStringLiteral("1080p"), QStringLiteral("720p"),
+    };
+    const QString directQuality =
+        settings.value(QStringLiteral("direct/quality"), QStringLiteral("1080p")).toString();
+    if (directQualities.contains(directQuality))
+        m_directQuality = directQuality;
+    const int directFps = settings.value(QStringLiteral("direct/fps"), 60).toInt();
+    if (directFps == 30 || directFps == 60 || directFps == 120)
+        m_directFps = directFps;
+    const QString directAudio =
+        settings.value(QStringLiteral("direct/audio"), QStringLiteral("phone")).toString();
+    if (directAudio == QStringLiteral("phone") || directAudio == QStringLiteral("pc"))
+        m_directAudio = directAudio;
+    m_direct.setDualScreen(m_dualScreen);
     m_mirror.setQualitySetting(quality);
     m_mirror.setFpsLimit(fps);
 
@@ -100,7 +118,7 @@ AppController::~AppController()
 QString AppController::version() const
 {
     return QCoreApplication::applicationVersion().isEmpty()
-        ? QStringLiteral("0.13.0")
+        ? QStringLiteral("0.13.3")
         : QCoreApplication::applicationVersion();
 }
 
@@ -199,6 +217,53 @@ void AppController::setSelectedInterface(const QString &address)
     QSettings settings(dataFile(QStringLiteral("settings.ini")), QSettings::IniFormat);
     settings.setValue(QStringLiteral("lan/interface"), address);
     emit selectedInterfaceChanged();
+}
+
+void AppController::setDualScreen(bool dualScreen)
+{
+    if (m_dualScreen == dualScreen)
+        return;
+    m_dualScreen = dualScreen;
+    m_direct.setDualScreen(dualScreen);
+    QSettings settings(dataFile(QStringLiteral("settings.ini")), QSettings::IniFormat);
+    settings.setValue(QStringLiteral("display/dualScreen"), dualScreen);
+    emit dualScreenChanged();
+}
+
+void AppController::setDirectQuality(const QString &quality)
+{
+    static const QStringList choices{
+        QStringLiteral("native"), QStringLiteral("4k"), QStringLiteral("2k"),
+        QStringLiteral("1080p"), QStringLiteral("720p"),
+    };
+    if (!choices.contains(quality) || m_directQuality == quality)
+        return;
+    m_directQuality = quality;
+    QSettings settings(dataFile(QStringLiteral("settings.ini")), QSettings::IniFormat);
+    settings.setValue(QStringLiteral("direct/quality"), quality);
+    emit directSettingsChanged();
+}
+
+void AppController::setDirectFps(int fps)
+{
+    if ((fps != 30 && fps != 60 && fps != 120) || m_directFps == fps)
+        return;
+    m_directFps = fps;
+    QSettings settings(dataFile(QStringLiteral("settings.ini")), QSettings::IniFormat);
+    settings.setValue(QStringLiteral("direct/fps"), fps);
+    emit directSettingsChanged();
+}
+
+void AppController::setDirectAudio(const QString &audio)
+{
+    if ((audio != QStringLiteral("phone") && audio != QStringLiteral("pc"))
+        || m_directAudio == audio) {
+        return;
+    }
+    m_directAudio = audio;
+    QSettings settings(dataFile(QStringLiteral("settings.ini")), QSettings::IniFormat);
+    settings.setValue(QStringLiteral("direct/audio"), audio);
+    emit directSettingsChanged();
 }
 
 QVariantMap AppController::currentInterface(const QString &address) const

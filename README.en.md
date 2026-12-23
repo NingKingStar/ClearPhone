@@ -1,13 +1,15 @@
 # ClearPhone
 
-[Download for Windows x64](https://github.com/NingKingStar/ClearPhone/releases/download/v0.13.0/ClearPhone-Windows-x64-0.13.0.zip) · [中文](README.md) · [All releases](https://github.com/NingKingStar/ClearPhone/releases) · [Download Android 0.12.1 preview APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Android-0.12.1-preview.apk)
+[Download for Windows x64](https://github.com/NingKingStar/ClearPhone/releases/download/v0.13.3/ClearPhone-Windows-x64-0.13.3.zip) · [中文](README.md) · [All releases](https://github.com/NingKingStar/ClearPhone/releases) · [Download Android 0.12.1 preview APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Android-0.12.1-preview.apk)
 
-View and control your own Android phone on Windows. ClearPhone 0.13.0 rewrites the desktop application with **Qt 6.8 Quick and C++20**. It no longer depends on Node.js, Edge, Chrome, or .NET/C#. The existing Android 0.12.1 APK, protocol, and installation model are unchanged and continue to work with this Qt desktop application.
+View and control your own Android phone on Windows. ClearPhone 0.13.3 uses **Qt 6.8 Quick and C++20** and no longer depends on Node.js, Edge, Chrome, or .NET/C#. This release includes the Windows portable build and Android 0.12.4 source. The local APK signature differs from the published 0.12.1 signature, so no new APK is distributed. Existing Android installations can continue to be used. Android 0.12.4 introduces the shared Liquid Platinum redesign, remains compatible with the existing LAN pairing and mirroring protocol, and falls back to software encoding at the same quality when a hardware H.264 encoder is unavailable.
 
 The desktop app keeps two main workflows:
 
-- **Direct control**: connect over wireless or USB debugging and use the bundled scrcpy and adb. It supports remembered devices, automatic startup connection, quality and frame rate, audio, lock recovery, screen controls, the system tray, and hide shortcuts.
+- **Direct control**: connect over wireless or USB debugging and use the bundled scrcpy and adb. It supports remembered devices, automatic startup connection, quality and frame rate, audio, single-screen or dual-screen display, manual reconnect, screen controls, the system tray, and a hide-viewer shortcut.
 - **LAN mirroring**: does not require ADB. It supports nearby discovery, QR or pairing codes, pasting a phone CP02 pairing code, trusted devices, touch input, synchronized audio, lock recovery, and a 90-second connection retry window.
+
+The desktop and Android apps share the **Liquid Platinum** visual and interaction system: a silver-mist device stage, white hairline parameter panels, and anodized obsidian primary actions; the video viewer and scanner use a low-reflection dark stage. Simulated keys sit flush directly below the phone picture with the exact same width, with no gap and without covering it. The Android home screen separates nearby computers, touch and accessibility permissions, and fallback connection entries, while quality, frame rate, audio, and diagnostics live in bottom sheets. The 34-pixel-high navigation bar uses logical pixels and shows icons with labels on hover.
 
 ## Quick start
 
@@ -32,9 +34,13 @@ On the first direct connection, enable **记住此设备** (Remember device) and
 
 Direct-control audio plays on the phone by default and can be sent to the PC before starting. For LAN mirroring, allow media audio on the phone's session screen and grant Android's recording permission, then select PC playback in the desktop connection settings. This handles only media and game audio that the phone permits sharing and does not use the microphone. Older phone clients support phone playback only.
 
-Video and input pause while the phone is locked or sharing permission is unavailable. Direct control resumes after the phone is unlocked and online while debugging authorization, device identity, and the connection remain valid. Explicitly ending the session, revoking authorization, or changing the device prevents automatic recovery. After manually hiding the window, restore it with the global hide shortcut shown in the UI or the tray icon.
+Direct control uses one screen by default: while you control the phone from the PC, ClearPhone turns only the display panel off without sleeping the device or triggering the lock screen. To use the phone, press its power button once (or wake the display) to take over: the computer-side direct window and bottom navigation hide automatically and the phone is immediately usable. While you operate the phone, the computer view stays hidden and never pops up on its own. Click **直控** on the desktop/tray or use the hide-viewer shortcut to return to the computer; the phone display turns off again. ClearPhone retries the non-locking display power command if the first attempt is delayed and never falls back to a sleep key that engages the keyguard. Both screens display at the same time only when **两端同亮 / 两端同时亮屏** (Both screens on) is explicitly enabled on the direct-control page or in Display and hotkeys and the next direct-control session starts.
 
-The custom title bar provides minimize, hide to tray, and exit. The viewer bar provides Recents, Home, Back, and connection settings. The window limits its initial size to the current display and can be resized during direct control.
+Video pauses when the phone locks or the debugging connection drops. Single-screen mode keeps the session without automatically reconnecting or popping up a window; dual-screen mode requires clicking **恢复连接** (Reconnect) after the phone is unlocked or the device returns.
+
+The global hide-viewer shortcut controls only the computer-side phone view. It does nothing before a connection starts, and after connection it hides or restores the view without disconnecting. LAN mirroring hides the main viewer page; direct control hides the phone picture and bottom navigation together while keeping the process running. Left-clicking the tray icon still shows or hides the whole ClearPhone window.
+
+The custom title bar provides minimize, hide to tray, and exit. The direct-control navigation bar (Recents, Home, Back, Return to direct control) shares a window with the phone picture and stays directly below it as the window moves or resizes. The LAN viewer's Recents, Home, and Back buttons likewise sit below the phone picture in the layout rather than over it, and are dimmed until touch is ready. The window limits its initial size to the current display and can be resized during direct control.
 
 ## LAN mirroring
 
@@ -52,7 +58,9 @@ Enable **记住手机** (Remember phone) during first approval if desired. The P
 
 The desktop app can also generate a QR code and computer pairing code for scanning or manual entry on the phone. Alternatively, copy the complete CP02 pairing code from the phone, paste it into **局域网投屏 → 粘贴配对码** (LAN mirroring → Paste pairing code), and approve sharing on the phone. Older Android clients can still use the QR or pairing-code path. First-time wireless ADB pairing still follows Android's separate authorization flow.
 
-Viewing does not require an accessibility service. For touch input, enable ClearPhone's accessibility service and its in-app control switch on the phone. While sharing permission and the control connection remain valid, video resumes automatically after unlock. If Android revokes the media-projection grant on lock, approve sharing on the phone first. Nearby, QR, and computer-code sessions retry a dropped control connection for up to 90 seconds when both ends detect a lock or pending sharing consent. Explicit disconnection, timeout, or an address change requires a new pairing. Pasting a phone CP02 code extends only the lock heartbeat wait; a lost control connection still requires pairing again.
+Viewing does not require an accessibility service. For touch input, two conditions must both hold on the phone: **允许本次电脑单指触控** (Allow single-finger computer touch) is on in the sharing screen, and **轻投屏触控（ClearPhone）** is enabled in Android's accessibility settings. Touch is executed by the phone-side accessibility service (LAN mode does not inject taps through ADB). When either condition is missing, the top-left of the PC viewer shows the exact reason reported by the phone (for example, computer control disabled or accessibility not enabled); click the hint to re-check immediately. The PC also refreshes touch status automatically after connecting, so enabling it on the phone does not require reconnecting.
+
+While sharing permission and the control connection remain valid, video resumes automatically after unlock. If Android revokes the media-projection grant on lock, approve sharing on the phone first. Nearby, QR, and computer-code sessions retry a dropped control connection for up to 90 seconds when both ends detect a lock or pending sharing consent. Explicit disconnection, timeout, or an address change requires a new pairing. Pasting a phone CP02 code extends only the lock heartbeat wait; a lost control connection still requires pairing again.
 
 ## Source and development
 
@@ -80,7 +88,7 @@ $env:QT_QPA_PLATFORM = "offscreen"
 & .\desktop\build\Release\ClearPhoneTests.exe
 ```
 
-QtTest covers pairing codes and binary packet parsing, device storage, certificate and RSA/P-256 identity, TLS loopback, mirroring and input in both connection directions, nearby approval, H.264 decoding, and the media flow. On the development machine with an OpenH264 encoder, the current tree passes 12 entries including QtTest initialization and cleanup. Without that encoder, the two tests that require encoding report an explicit skip.
+QtTest covers pairing codes and binary packet parsing, device storage, display preferences, certificate and RSA/P-256 identity, TLS loopback, mirroring and input in both connection directions, nearby approval, H.264 decoding, raw touch events in the video surface, and the media flow. Device tests are skipped by default. Set `CLEARPHONE_EMULATOR_SERIAL` for emulator tests and `CLEARPHONE_LAN_CODE_FILE` for the LAN test. Without an OpenH264 encoder, the two tests that require encoding report an explicit skip.
 
 ### Build the portable package
 
@@ -91,17 +99,21 @@ powershell -ExecutionPolicy Bypass -File .\desktop\package-windows.ps1
 The script builds Release, runs `windeployqt` to collect Qt runtime libraries and QML plugins, copies the four FFmpeg DLLs, scrcpy, documentation, and licenses, performs an offscreen startup check on the staged files, and then produces:
 
 ```text
-dist\ClearPhone-Windows-x64-0.13.0.zip
+dist\ClearPhone-Windows-x64-0.13.3.zip
 dist\SHA256SUMS.txt
 ```
+
+The script also copies the current Android preview APK into `dist` and writes the SHA-256 values for both the Windows package and the APK into `dist\SHA256SUMS.txt`. Use `-AndroidApk` to select a different APK.
 
 Use `-QtDir` to select another Qt installation or `-SkipBuild` to reuse an existing Release build. Before publishing, fully extract the package on a Windows machine without Qt or FFmpeg development paths and verify real-window, device, and network workflows.
 
 ### Verification scope
 
-Automation currently covers protocols, identity and authentication, TLS, both mirroring directions, nearby approval, video decoding, and the main media flow. The real Windows GUI has been checked for startup layout, adapter enumeration, page transitions, QR code and countdown, scrolling settings, waiting state, and return flow. The standalone portable package also receives a clean-environment startup smoke test.
+On Windows, run `desktop/tests/input-probe/build.ps1` and install `desktop/build/input-probe/probe.apk` on the test emulator. Set `CLEARPHONE_EMULATOR_SERIAL` and `CLEARPHONE_INPUT_PROBE=1`, then run `ClearPhoneTests.exe directEmulatorPolicy` to check click, long press, drag and wheel coordinates with the panel off, after resizing, after handover and with both displays on. Set `CLEARPHONE_RECENTS_TEST_SERIAL` to the same emulator serial and `CLEARPHONE_SETTINGS_SCROLL=1`, then run `ClearPhoneTests.exe directRecentsOnDevice` to check Settings scrolling and two consecutive Recents actions. Keep the viewer unobstructed. These tests move the pointer and change display power.
 
-The verification environment has no physical Android phone, so this project does not claim that wireless debugging, background retention, accessibility, audio capture, and MediaProjection behavior have passed on every vendor's system. Vendor implementations differ; verify these system features on each target phone before release.
+Automation currently covers protocols, identity and authentication, TLS, both mirroring directions, nearby approval, video decoding, raw gesture events, and the main media flow. The real Windows GUI has been checked for startup layout, adapter enumeration, page transitions, QR code and countdown, scrolling settings, waiting state, and return flow. The Android emulator LAN test (`lanEmulatorFlow`, a mock PC TLS server plus the real APK) exercises the complete pairing and TLS path, video frames, touch-capability flips when accessibility is toggled, continuous real drag gestures scrolling the Settings list, and Android Home navigation. The direct-control emulator policy test (`directEmulatorPolicy`) covers single/dual-screen arguments, one-power-press takeover of the phone, turning the phone display off when returning to the PC, shortcut hide/restore, lock pause and manual recovery, and the navigation bar attaching flush below the video frame with matching width and no overlap. The standalone portable package also receives a clean-environment startup smoke test.
+
+Input events were checked on a physical phone. List scrolling and switching between recent apps still need full device testing. Wireless debugging, background operation, accessibility, audio capture and MediaProjection behavior may vary by vendor.
 
 ## Project layout
 
@@ -110,7 +122,7 @@ The verification environment has no physical Android phone, so this project does
 - `desktop/tests/`: QtTest automated tests.
 - `desktop/third_party/`: qrcodegen source and locally placed FFmpeg development files.
 - `desktop/licenses/`: third-party license texts shipped with the desktop app.
-- `android/`: Android 0.12.1 source, tests, and build scripts with unchanged business behavior and protocol.
+- `android/`: Android 0.12.4 source, tests, and build scripts; the original protocol is preserved and a software-encoding fallback is included.
 - `scrcpy/`: scrcpy 5.1, adb, and runtime files used by direct control.
 - `docs/history/`: historical connection and wireless design notes; they do not describe the current Qt implementation.
 - `dist/`: locally generated portable packages and checksums; excluded from Git.
@@ -124,4 +136,4 @@ ClearPhone's own source code uses the [MIT license](LICENSE). Third-party compon
 - **qrcodegen**: Project Nayuki's MIT-licensed QR code implementation, covered by `desktop/third_party/qrcodegen/LICENSE.txt`.
 - **scrcpy 5.1**: standalone program and runtime files, covered by `scrcpy/LICENSE.txt`.
 
-The Android preview APK keeps the separate `net.clearphone.mirror.link121` application ID and original test signature. Updating an existing 0.10 APK in place still requires the original publisher's application ID and private signing key.
+The Android preview APK keeps the separate `net.clearphone.mirror.link121` application ID. Every release must increment `versionCode` and use the same signing key. Switching from a different test signature requires uninstalling the old app once; later releases can then update in place. Updating an existing 0.10 APK still requires its original application ID and private signing key.

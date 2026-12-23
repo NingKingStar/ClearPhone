@@ -1,8 +1,8 @@
 import QtQuick
 
 Text {
-    color: "#73706a"
-    font.pixelSize: 11
+    color: "#848B99"
+    font.pixelSize: 10
     font.weight: Font.DemiBold
-    font.letterSpacing: 0.5
+    font.letterSpacing: 1.0
 }

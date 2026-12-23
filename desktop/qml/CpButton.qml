@@ -6,18 +6,27 @@ Button {
     property bool primary: false
     property bool danger: false
     property bool quiet: false
+    property bool dark: false
 
-    implicitHeight: 38
+    implicitHeight: 40
     implicitWidth: 96
     hoverEnabled: true
     font.pixelSize: 13
     font.weight: Font.DemiBold
+    scale: down ? 0.97 : 1
+
+    Behavior on scale {
+        NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+    }
 
     contentItem: Text {
         text: control.text
         color: control.enabled
-            ? (control.quiet ? "#54514c" : (control.primary || control.danger ? "#ffffff" : "#262522"))
-            : "#9d9992"
+            ? (control.dark
+               ? (control.primary || control.danger ? "#FFFFFF" : "#EEF1F5")
+               : (control.quiet ? "#4E5563"
+                  : (control.primary || control.danger ? "#FFFFFF" : "#12151C")))
+            : (control.dark ? "#626B79" : "#A0A6B2")
         font: control.font
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
@@ -25,20 +34,32 @@ Button {
     }
 
     background: Rectangle {
-        radius: 10
-        color: {
-            if (!control.enabled)
-                return "#e9e6e0"
-            if (control.primary)
-                return control.down ? "#102b20" : (control.hovered ? "#245b42" : "#173c2c")
-            if (control.danger)
-                return control.down ? "#7e2820" : (control.hovered ? "#ac4034" : "#99362d")
-            if (control.quiet)
-                return control.down ? "#dedbd4" : (control.hovered ? "#e9e6e0" : "transparent")
-            return control.down ? "#dedbd4" : (control.hovered ? "#f0eee8" : "#ffffff")
+        radius: control.primary ? 12 : 10
+        gradient: Gradient {
+            GradientStop {
+                position: 0.0
+                color: control.primary
+                       ? (control.hovered ? "#292E3A" : "#21252F")
+                       : (control.dark
+                          ? (control.hovered ? "#1C2029" : "#151820")
+                          : (control.hovered ? "#F7F8FB" : "#FFFFFF"))
+            }
+            GradientStop {
+                position: 1.0
+                color: control.primary
+                       ? "#12151C"
+                       : (control.dark
+                          ? (control.hovered ? "#151820" : "#101217")
+                          : (control.hovered ? "#F1F3F8" : "#FFFFFF"))
+            }
         }
-        border.width: control.quiet || !control.enabled ? 0 : 1
-        border.color: control.primary ? "#173c2c" : control.danger ? "#99362d" : "#d9d6cf"
-        Behavior on color { ColorAnimation { duration: 90 } }
+        opacity: control.enabled ? 1 : 0.48
+        border.width: control.quiet ? 0 : 1
+        border.color: control.primary
+                      ? "#0CFFFFFF"
+                      : (control.danger
+                         ? "#47C2352C"
+                         : (control.dark ? "#1FFFFFFF" : "#2412151C"))
+        Behavior on border.color { ColorAnimation { duration: 160 } }
     }
 }

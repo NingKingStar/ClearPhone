@@ -312,9 +312,11 @@ void MirrorSession::resetInternal(bool keepConfig)
     m_navAllowed = false;
     m_tapAllowed = false;
     m_liveDragAllowed = false;
+    m_controlHint.clear();
     m_videoLive = false;
     m_dropForSync = false;
     m_interacting = false;
+    m_pingTimer.setInterval(4000);
     m_sessionMode.clear();
     m_pairCode.clear();
     m_expiresAt = 0;
@@ -926,6 +928,7 @@ void MirrorSession::onLine(QTcpSocket *socket, const QJsonObject &message)
         setHint(QStringLiteral("正在接收画面"), QStringLiteral("安全连接已建立，正在等待第一帧。"));
         emit hintChanged();
         emit controlStatusChanged();
+        sendConfigNow();
         if (m_sessionMode == QStringLiteral("reverse")) {
             requestVideo();
         } else if (m_sessionMode == QStringLiteral("phone")) {
@@ -967,6 +970,8 @@ void MirrorSession::applyControlStatus(const QJsonObject &message)
         m_locked = message.value(QStringLiteral("locked")).toBool();
     if (message.contains(QStringLiteral("grantRequired")))
         m_grantRequired = message.value(QStringLiteral("grantRequired")).toBool();
+    if (message.contains(QStringLiteral("controlMessage")))
+        m_controlHint = message.value(QStringLiteral("controlMessage")).toString();
     if (m_locked || m_grantRequired) {
         m_touchAllowed = m_navAllowed = false;
     }
@@ -978,6 +983,10 @@ void MirrorSession::applyControlStatus(const QJsonObject &message)
         closeAudio();
         emit notice(QStringLiteral("手机未允许共享媒体声音，电脑播放已停止。"));
     }
+    const bool fullyReady = m_touchAllowed && m_navAllowed;
+    const int pingInterval = fullyReady ? 4000 : 900;
+    if (m_pingTimer.interval() != pingInterval || !m_pingTimer.isActive())
+        m_pingTimer.start(pingInterval);
     emit controlStatusChanged();
 }
 
@@ -1119,6 +1128,16 @@ void MirrorSession::onFrameDecoded(const QImage &image, quint32 epoch, qint64 pt
         m_videoRetry = 0;
         setHint({}, {});
         emit videoChanged();
+        const int revision = m_revision;
+        sendControl({{QStringLiteral("type"), QStringLiteral("ping")}});
+        for (const int delay : {220, 900}) {
+            QTimer::singleShot(delay, this, [this, revision] {
+                if (revision == m_revision && m_connected && !paused() && m_videoLive
+                    && (!m_touchAllowed || !m_navAllowed)) {
+                    sendControl({{QStringLiteral("type"), QStringLiteral("ping")}});
+                }
+            });
+        }
     }
     emit frameChanged();
 }
@@ -1239,7 +1258,8 @@ void MirrorSession::setFpsLimit(int limit)
 
 void MirrorSession::sendNav(const QString &action)
 {
-    if (!m_connected || paused() || !m_navAllowed || !m_videoLive
+    if (!m_connected || paused() || !m_videoLive
+        || !m_navAllowed
         || (action != QStringLiteral("back") && action != QStringLiteral("home")
             && action != QStringLiteral("recents"))) {
         return;
@@ -1253,9 +1273,9 @@ void MirrorSession::sendTouch(const QJsonObject &event)
 {
     const QString kind = event.value(QStringLiteral("kind")).toString();
     static const QStringList allowed{
-        QStringLiteral("tap"), QStringLiteral("drag-start"), QStringLiteral("hold-start"),
-        QStringLiteral("move"), QStringLiteral("up"), QStringLiteral("keep"),
-        QStringLiteral("cancel"),
+        QStringLiteral("down"), QStringLiteral("tap"), QStringLiteral("drag-start"),
+        QStringLiteral("hold-start"), QStringLiteral("move"), QStringLiteral("up"),
+        QStringLiteral("keep"), QStringLiteral("cancel"),
     };
     if (!allowed.contains(kind) || !m_control)
         return;
@@ -1267,7 +1287,9 @@ void MirrorSession::sendTouch(const QJsonObject &event)
                      {QStringLiteral("y"), 0}});
         return;
     }
-    if (!m_connected || paused() || !m_videoLive || !m_touchAllowed || m_epoch == 0)
+    if (!m_connected || paused() || !m_videoLive || m_epoch == 0)
+        return;
+    if (!m_touchAllowed)
         return;
     if (kind == QStringLiteral("tap") && !m_tapAllowed)
         return;
@@ -1286,7 +1308,15 @@ void MirrorSession::sendTouch(const QJsonObject &event)
     message.insert(QStringLiteral("type"), QStringLiteral("touch"));
     message.insert(QStringLiteral("kind"), kind);
     message.insert(QStringLiteral("epoch"), static_cast<qint64>(m_epoch));
+    if (kind == QStringLiteral("down"))
+        message.insert(QStringLiteral("lease"), true);
     sendControl(message);
+}
+
+void MirrorSession::refreshControlStatus()
+{
+    if (m_connected && m_control)
+        sendControl({{QStringLiteral("type"), QStringLiteral("ping")}});
 }
 
 void MirrorSession::setInteracting(bool interacting)

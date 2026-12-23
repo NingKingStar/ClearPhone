@@ -3,10 +3,9 @@ import QtQuick.Controls
 
 CheckBox {
     id: control
-
-    implicitHeight: 30
-    spacing: 8
     hoverEnabled: true
+    spacing: 9
+    implicitHeight: 30
     font.pixelSize: 12
 
     indicator: Rectangle {
@@ -15,16 +14,16 @@ CheckBox {
         implicitWidth: 18
         implicitHeight: 18
         radius: 5
-        color: control.checked ? "#173c2c" : "#ffffff"
+        color: control.checked ? "#12151C" : "#F6F7FB"
         border.width: 1
-        border.color: control.checked ? "#173c2c" : "#c9c5bd"
+        border.color: "#2412151C"
 
         Text {
             anchors.centerIn: parent
             visible: control.checked
             text: "✓"
-            color: "#ffffff"
-            font.pixelSize: 12
+            color: "#FFFFFF"
+            font.pixelSize: 11
             font.bold: true
         }
     }
@@ -32,7 +31,7 @@ CheckBox {
     contentItem: Text {
         leftPadding: control.indicator.width + control.spacing
         text: control.text
-        color: control.enabled ? "#4d4a46" : "#99958e"
+        color: control.enabled ? "#4E5563" : "#A0A6B2"
         font: control.font
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight

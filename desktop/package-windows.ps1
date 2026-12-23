@@ -2,7 +2,8 @@ param(
     [string]$QtDir = 'C:\Qt\6.8.3\msvc2022_64',
     [string]$BuildDir = (Join-Path $PSScriptRoot 'build'),
     [string]$OutputDir = (Join-Path (Split-Path $PSScriptRoot -Parent) 'dist'),
-    [string]$Version = '0.13.0',
+    [string]$Version = '0.13.3',
+    [string]$AndroidApk = (Join-Path (Split-Path $PSScriptRoot -Parent) 'ClearPhone-Android-0.12.4-preview.apk'),
     [string]$CMake = '',
     [switch]$SkipBuild,
     [switch]$KeepStage
@@ -17,6 +18,12 @@ $scrcpyDir = Join-Path $repoRoot 'scrcpy'
 $packageName = "ClearPhone-Windows-x64-$Version"
 $stageDir = Join-Path $OutputDir $packageName
 $zipPath = Join-Path $OutputDir "$packageName.zip"
+$androidApkPath = [System.IO.Path]::GetFullPath($AndroidApk)
+$androidApkName = Split-Path -Leaf $androidApkPath
+
+if (-not (Test-Path -LiteralPath $androidApkPath)) {
+    throw "Android APK not found: $androidApkPath"
+}
 
 if (-not $SkipBuild) {
     if (-not $CMake) {
@@ -64,6 +71,8 @@ if (-not $resolvedStage.StartsWith($outputPrefix, [System.StringComparison]::Ord
 if (-not (Test-Path -LiteralPath $resolvedOutput)) {
     New-Item -ItemType Directory -Path $resolvedOutput -Force | Out-Null
 }
+Copy-Item -LiteralPath $androidApkPath `
+    -Destination (Join-Path $resolvedOutput $androidApkName) -Force
 if (Test-Path -LiteralPath $resolvedStage) {
     Remove-Item -LiteralPath $resolvedStage -Recurse -Force
 }
@@ -171,11 +180,15 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 )
 
 $hash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+$androidHash = (Get-FileHash -LiteralPath (Join-Path $resolvedOutput $androidApkName) `
+    -Algorithm SHA256).Hash.ToLowerInvariant()
 Set-Content -LiteralPath (Join-Path $resolvedOutput 'SHA256SUMS.txt') `
-    -Value "$hash  $packageName.zip" -Encoding ASCII
+    -Value @("$hash  $packageName.zip", "$androidHash  $androidApkName") -Encoding ASCII
 if (-not $KeepStage) {
     Remove-Item -LiteralPath $resolvedStage -Recurse -Force
 }
 
 Write-Output "Built $zipPath"
 Write-Output "SHA256 $hash"
+Write-Output "Copied $(Join-Path $resolvedOutput $androidApkName)"
+Write-Output "SHA256 $androidHash"

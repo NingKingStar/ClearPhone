@@ -6,6 +6,7 @@
 #include <QClipboard>
 #include <QCoreApplication>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFileInfo>
 #include <QGuiApplication>
@@ -15,10 +16,12 @@
 #include <QNetworkInterface>
 #include <QRandomGenerator>
 #include <QRegularExpression>
+#include <QScreen>
 #include <QStandardPaths>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QThread>
+#include <QWindow>
 
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -96,6 +99,49 @@ QString commandError(const DirectController *, QProcess &process)
     return QStringLiteral("命令未能完成。");
 }
 
+int displayStateFromDumps(const QString &text)
+{
+    static const QRegularExpression poweredPattern(QStringLiteral("isPoweredOn=([01])"));
+    const QRegularExpressionMatch powered = poweredPattern.match(text);
+    if (powered.hasMatch())
+        return powered.captured(1) == QStringLiteral("1") ? 1 : 0;
+    static const QRegularExpression statePatterns[]{
+        QRegularExpression(QStringLiteral("^[ \\t]*mState[ \\t]*=[ \\t]*(ON|OFF)[ \\t]*\\r?$"),
+                           QRegularExpression::MultilineOption),
+        QRegularExpression(QStringLiteral("^[ \\t]*mScreenState[ \\t]*=[ \\t]*(ON|OFF)[ \\t]*\\r?$"),
+                           QRegularExpression::MultilineOption),
+        QRegularExpression(QStringLiteral("^[ \\t]*Display State[ \\t]*=[ \\t]*(ON|OFF)[ \\t]*\\r?$"),
+                           QRegularExpression::MultilineOption),
+    };
+    for (const QRegularExpression &pattern : statePatterns) {
+        const QRegularExpressionMatch state = pattern.match(text);
+        if (state.hasMatch())
+            return state.captured(1) == QStringLiteral("ON") ? 1 : 0;
+    }
+    return -1;
+}
+
+int wakefulnessFromDumps(const QString &text, QString *sleepReason = nullptr)
+{
+    if (sleepReason)
+        sleepReason->clear();
+    static const QRegularExpression wakePattern(
+        QStringLiteral("^[ \\t]*mWakefulness=([A-Za-z]+)"),
+        QRegularExpression::MultilineOption);
+    const QRegularExpressionMatch wake = wakePattern.match(text);
+    if (!wake.hasMatch())
+        return -1;
+    if (sleepReason) {
+        static const QRegularExpression reasonPattern(
+            QStringLiteral("^[ \\t]*mLastSleepReason=([A-Za-z0-9_]+)"),
+            QRegularExpression::MultilineOption);
+        const QRegularExpressionMatch reason = reasonPattern.match(text);
+        if (reason.hasMatch())
+            *sleepReason = reason.captured(1).toLower();
+    }
+    return wake.captured(1) == QStringLiteral("Awake") ? 1 : 0;
+}
+
 } // namespace
 
 DirectController::DirectController(DeviceStore *store, QObject *parent)
@@ -114,23 +160,10 @@ DirectController::DirectController(DeviceStore *store, QObject *parent)
     m_notice = m_available ? QStringLiteral("正在查找已授权的设备…")
                            : QStringLiteral("本机缺少官方 scrcpy 组件，请使用完整 Windows 便携包。");
 
-    m_windowTimer.setInterval(250);
+    m_windowTimer.setInterval(100);
     connect(&m_windowTimer, &QTimer::timeout, this, &DirectController::updateDockWindow);
-    m_watchTimer.setInterval(950);
-    connect(&m_watchTimer, &QTimer::timeout, this, [this] {
-        if (!m_running || m_paused || m_busy || m_checkingGuard || !m_scrcpy)
-            return;
-        const QString serial = m_activePlan.value(QStringLiteral("serial")).toString();
-        if (serial.isEmpty())
-            return;
-        m_checkingGuard = true;
-        const bool unlocked = phoneUnlocked(serial);
-        m_checkingGuard = false;
-        if (!unlocked && m_running && !m_paused)
-            suspendFor(QStringLiteral("locked"));
-    });
-    m_retryTimer.setSingleShot(true);
-    connect(&m_retryTimer, &QTimer::timeout, this, [this] { retryWaiting(false); });
+    m_watchTimer.setInterval(450);
+    connect(&m_watchTimer, &QTimer::timeout, this, &DirectController::checkPhoneDisplay);
 }
 
 DirectController::~DirectController()
@@ -217,6 +250,7 @@ DirectController::CommandResult DirectController::runCommand(
     timeout.start(timeoutMs);
     loop.exec();
     if (result.timedOut) {
+        process.waitForFinished(500);
         result.err = QStringLiteral("命令执行超时。");
         return result;
     }
@@ -317,7 +351,10 @@ QVariantList DirectController::parseDeviceRows(const QString &text) const
         const QString meta = match.captured(3);
         const QString transportId = transportPattern.match(meta).captured(1);
         QString model = modelPattern.match(meta).captured(1).replace(QLatin1Char('_'), QLatin1Char(' '));
-        QString mode = serial.startsWith(QStringLiteral("emulator-")) ? QStringLiteral("emulator")
+        const bool emulator = serial.startsWith(QStringLiteral("emulator-"));
+        if (emulator && !model.isEmpty())
+            model += QStringLiteral(" · 模拟器");
+        const QString mode = emulator ? QStringLiteral("usb")
             : (serial.contains(QStringLiteral("_adb-tls-connect"), Qt::CaseInsensitive)
                || serial.contains(QRegularExpression(QStringLiteral(":\\d+$")))) ? QStringLiteral("wireless")
                                                                                 : QStringLiteral("usb");
@@ -439,6 +476,320 @@ bool DirectController::phoneUnlocked(const QString &serial) const
                     QStringLiteral("dumpsys"), QStringLiteral("window"), QStringLiteral("policy")},
         adbEnvironment(), QDir(m_root).filePath(QStringLiteral("scrcpy")), 1500);
     return result.code == 0 && keyguardOpen(result.out);
+}
+
+bool DirectController::singleScreenSession() const
+{
+    return !m_activePlan.value(QStringLiteral("dualScreen"), m_dualScreen).toBool();
+}
+
+int DirectController::phoneDisplayState(const QString &serial) const
+{
+    if (serial.isEmpty())
+        return -1;
+    const QString directory = QDir(m_root).filePath(QStringLiteral("scrcpy"));
+    CommandResult result = runCommand(
+        m_adbPath, {QStringLiteral("-s"), serial, QStringLiteral("shell"),
+                    QStringLiteral("dumpsys"), QStringLiteral("SurfaceFlinger")},
+        adbEnvironment(), directory, 1600);
+    if (result.code == 0) {
+        const int state = displayStateFromDumps(result.out);
+        if (state >= 0)
+            return state;
+    }
+    result = runCommand(
+        m_adbPath, {QStringLiteral("-s"), serial, QStringLiteral("shell"),
+                    QStringLiteral("dumpsys"), QStringLiteral("display")},
+        adbEnvironment(), directory, 1600);
+    return result.code == 0 ? displayStateFromDumps(result.out) : -1;
+}
+
+int DirectController::phoneWakefulness(const QString &serial, QString *sleepReason) const
+{
+    if (sleepReason)
+        sleepReason->clear();
+    if (serial.isEmpty())
+        return -1;
+    const CommandResult result = runCommand(
+        m_adbPath, {QStringLiteral("-s"), serial, QStringLiteral("shell"),
+                    QStringLiteral("dumpsys"), QStringLiteral("power")},
+        adbEnvironment(), QDir(m_root).filePath(QStringLiteral("scrcpy")), 1600);
+    if (result.code != 0)
+        return -1;
+    return wakefulnessFromDumps(result.out, sleepReason);
+}
+
+void DirectController::checkPhoneDisplay()
+{
+    if (!m_frameReady || !m_running || m_paused || m_busy || m_stopping
+        || m_checkingGuard || !m_scrcpy || m_displayProbe)
+        return;
+    const QString serial = m_activePlan.value(QStringLiteral("serial")).toString();
+    if (serial.isEmpty())
+        return;
+    if (!singleScreenSession()) {
+        m_checkingGuard = true;
+        const bool unlocked = phoneUnlocked(serial);
+        m_checkingGuard = false;
+        if (!unlocked && m_running && !m_paused)
+            suspendFor(QStringLiteral("locked"));
+        return;
+    }
+    // Keep the handset usable until the desktop has a visible picture.
+    if (m_phoneActive || (!m_displayGuardArmed && !m_dockVisible))
+        return;
+
+    const auto displayRevision = m_displayRevision;
+    QProcess *probe = new QProcess(this);
+    m_displayProbe = probe;
+    m_displayProbeOutput.clear();
+    probe->setProgram(m_adbPath);
+    probe->setArguments({QStringLiteral("-s"), serial, QStringLiteral("shell"),
+                         QStringLiteral("dumpsys power; dumpsys SurfaceFlinger | grep isPoweredOn || dumpsys display")});
+    probe->setWorkingDirectory(QDir(m_root).filePath(QStringLiteral("scrcpy")));
+    probe->setProcessEnvironment(adbEnvironment());
+    connect(probe, &QProcess::readyReadStandardOutput, this, [this, probe] {
+        if (probe == m_displayProbe)
+            m_displayProbeOutput.append(probe->readAllStandardOutput());
+    });
+    connect(probe, &QProcess::finished, this,
+            [this, probe, serial, displayRevision](int exitCode, QProcess::ExitStatus) {
+        if (probe != m_displayProbe)
+            return;
+        m_displayProbe = nullptr;
+        m_displayProbeOutput.append(probe->readAllStandardOutput());
+        probe->deleteLater();
+        if (displayRevision != m_displayRevision || exitCode != 0 || !m_running || m_paused || m_phoneActive)
+            return;
+
+        struct GuardReset {
+            bool &flag;
+            ~GuardReset() { flag = false; }
+        } reset{m_checkingGuard};
+        m_checkingGuard = true;
+        const QString dump = QString::fromUtf8(m_displayProbeOutput);
+        const int state = displayStateFromDumps(dump);
+        QString sleepReason;
+        const int wakefulness = wakefulnessFromDumps(dump, &sleepReason);
+        if (!m_displayGuardArmed) {
+            if (state == 0) {
+                m_displayGuardArmed = true;
+                m_displayGuardTicks = 0;
+                m_sleepIntentTicks = 0;
+                m_forceScreenOff = false;
+            } else if (state == 1 && (m_forceScreenOff || ++m_displayGuardTicks >= 2)) {
+                m_displayGuardTicks = 0;
+                if (setPhoneDisplayPower(serial, false)) {
+                    m_displayGuardArmed = true;
+                    m_forceScreenOff = false;
+                    acquireDirectWakeLock(serial);
+                } else {
+                    setNotice(QStringLiteral("无法自动熄灭手机屏幕，请检查设备连接或使用双端亮屏。"));
+                }
+            }
+            return;
+        }
+        const bool userSleep = wakefulness == 0
+            && (sleepReason == QStringLiteral("power_button")
+                || sleepReason == QStringLiteral("sleep_button")
+                || sleepReason == QStringLiteral("4")
+                || sleepReason == QStringLiteral("6"));
+        if (userSleep) {
+            // scrcpy keeps Android awake while only the physical display is off.
+            // One physical power press therefore sleeps the device; recognize it
+            // immediately and hand the display back instead of requiring a second press.
+            m_sleepIntentTicks = 0;
+            handOverToPhone(true);
+            return;
+        }
+        if (state == 1) {
+            m_displayGuardTicks = 0;
+            m_sleepIntentTicks = 0;
+            // Some launchers wake the display when opening Recents. The
+            // desktop requested that transition, so retain control.
+            if (!m_recentsWakeDeadline.hasExpired() || m_recentsPanelOn) {
+                m_recentsPanelOn = true;
+                m_recentsOffTicks = 0;
+                if (++m_recentsRetryTicks % 3 == 1)
+                    setPhoneDisplayPower(serial, false);
+                return;
+            }
+            handOverToPhone(false);
+            return;
+        }
+        if (state != 0)
+            return;
+        if (m_recentsPanelOn && ++m_recentsOffTicks >= 3) {
+            m_recentsPanelOn = false;
+            m_recentsOffTicks = 0;
+        }
+
+        if (wakefulness == 0) {
+            // Some devices cannot create the shell wake lock. Recover once Android
+            // times out so the computer can keep controlling while the panel stays off.
+            if (++m_displayGuardTicks >= 2) {
+                m_displayGuardTicks = 0;
+                if (setPhoneDisplayPower(serial, false)) {
+                    m_displayGuardArmed = true;
+                    acquireDirectWakeLock(serial);
+                }
+            }
+        } else {
+            m_displayGuardTicks = 0;
+        }
+    });
+    QTimer::singleShot(2200, probe, [this, probe] {
+        if (probe == m_displayProbe)
+            probe->kill();
+    });
+    probe->start();
+}
+
+bool DirectController::acquireDirectWakeLock(const QString &serial)
+{
+    if (serial.isEmpty())
+        return false;
+    if (m_directWakeLock && m_wakeLockSerial == serial)
+        return true;
+    if (m_directWakeLock)
+        releaseDirectWakeLock();
+    const CommandResult result = runCommand(
+        m_adbPath, {QStringLiteral("-s"), serial, QStringLiteral("shell"),
+                    QStringLiteral("cmd"), QStringLiteral("power"),
+                    QStringLiteral("set-wakelock"), QStringLiteral("acquire"),
+                    QStringLiteral("-d"), QStringLiteral("0"),
+                    QStringLiteral("PARTIAL_WAKE_LOCK")},
+        adbEnvironment(), QDir(m_root).filePath(QStringLiteral("scrcpy")), 1600);
+    if (result.code == 0 && result.out.contains(QStringLiteral("held=true"))
+        && !result.out.contains(QStringLiteral("Exception"), Qt::CaseInsensitive)) {
+        m_directWakeLock = true;
+        m_wakeLockSerial = serial;
+        return true;
+    }
+    return false;
+}
+
+void DirectController::releaseDirectWakeLock()
+{
+    const QString serial = m_wakeLockSerial;
+    const bool held = m_directWakeLock;
+    m_directWakeLock = false;
+    m_wakeLockSerial.clear();
+    if (!held || serial.isEmpty())
+        return;
+    runCommand(m_adbPath,
+               {QStringLiteral("-s"), serial, QStringLiteral("shell"),
+                QStringLiteral("cmd"), QStringLiteral("power"),
+                QStringLiteral("set-wakelock"), QStringLiteral("release"),
+                QStringLiteral("-d"), QStringLiteral("0"),
+                QStringLiteral("PARTIAL_WAKE_LOCK")},
+               adbEnvironment(), QDir(m_root).filePath(QStringLiteral("scrcpy")), 1200);
+}
+
+bool DirectController::setPhoneDisplayPower(const QString &serial, bool on)
+{
+    if (serial.isEmpty())
+        return false;
+    const QString directory = QDir(m_root).filePath(QStringLiteral("scrcpy"));
+    const auto waitForState = [&](int expected, int timeoutMs) {
+        QElapsedTimer timer;
+        timer.start();
+        for (;;) {
+            if (phoneDisplayState(serial) == expected)
+                return true;
+            if (timer.elapsed() >= timeoutMs)
+                return false;
+            QThread::msleep(80);
+        }
+    };
+    const auto revision = m_displayRevision;
+    if (on && phoneWakefulness(serial) != 1)
+        runCommand(m_adbPath, {"-s", serial, "shell", "input", "keyevent", "KEYCODE_WAKEUP"},
+                   adbEnvironment(), directory, 1600);
+#ifdef Q_OS_WIN
+    // scrcpy handles Right Ctrl+O (off) and Right Ctrl+Shift+O (on)
+    // even with phone keyboard forwarding disabled. Target only this player.
+    const HWND video = reinterpret_cast<HWND>(m_videoHandle ? m_videoHandle :
+        findScrcpyWindow(m_scrcpyPid, nullptr, true));
+    DWORD pid = 0;
+    if (revision != m_displayRevision || !video || !GetWindowThreadProcessId(video, &pid)
+        || pid != m_scrcpyPid)
+        return false;
+    const auto key = [video](UINT vk, UINT scan, bool down) {
+        PostMessageW(video, down ? WM_KEYDOWN : WM_KEYUP, vk,
+                     1 | (scan << 16) | (down ? 0 : 0xc0000000u));
+    };
+    key(VK_CONTROL, 0x11d, true);
+    if (on)
+        key(VK_SHIFT, 0x2a, true);
+    key('O', 0x18, true);
+    key('O', 0x18, false);
+    if (on)
+        key(VK_SHIFT, 0x2a, false);
+    key(VK_CONTROL, 0x11d, false);
+    return waitForState(on ? 1 : 0, 1600);
+#else
+    return false;
+#endif
+}
+
+void DirectController::handOverToPhone(bool wakePhone)
+{
+    // runCommand processes events while waiting. Invalidate pending panel
+    // observations before a late Recents retry can undo the handover.
+    ++m_displayRevision;
+    m_phoneActive = true;
+#ifdef Q_OS_WIN
+    const HWND window = reinterpret_cast<HWND>(viewerHandle());
+    if (window && IsWindowVisible(window))
+        ShowWindow(window, SW_HIDE);
+#endif
+
+    m_recentsPanelOn = false;
+    m_recentsWakeDeadline = QDeadlineTimer();
+    m_displayGuardTicks = 0;
+    m_sleepIntentTicks = 0;
+    m_forceScreenOff = false;
+    updateDockWindow();
+    const bool woke = !wakePhone || setPhoneDisplayPower(m_activePlan.value("serial").toString(), true);
+    releaseDirectWakeLock();
+    setNotice(woke ? QStringLiteral("已切换到手机操作，电脑端画面已隐藏。按快捷键或从托盘可回到电脑控制。")
+                   : QStringLiteral("电脑端画面已隐藏，但未能点亮手机屏幕；请按手机电源键唤醒。"));
+    emitStatus();
+}
+
+void DirectController::takeOverComputer()
+{
+    if (!m_running || m_paused || !m_scrcpy)
+        return;
+    const QString serial = m_activePlan.value(QStringLiteral("serial")).toString();
+    ++m_displayRevision;
+    bool poweredOff = true;
+    if (singleScreenSession()) {
+        poweredOff = setPhoneDisplayPower(serial, false);
+        m_displayGuardArmed = poweredOff;
+        m_forceScreenOff = !poweredOff;
+        m_displayGuardTicks = 0;
+        if (poweredOff)
+            acquireDirectWakeLock(serial);
+    }
+    m_phoneActive = false;
+    m_sleepIntentTicks = 0;
+#ifdef Q_OS_WIN
+    const HWND window = reinterpret_cast<HWND>(viewerHandle());
+    if (window) {
+        if (IsIconic(window))
+            ShowWindow(window, SW_RESTORE);
+        ShowWindow(window, SW_SHOW);
+        SetForegroundWindow(window);
+    }
+#endif
+    updateDockWindow();
+    if (singleScreenSession() && !poweredOff)
+        setNotice(QStringLiteral("已显示电脑端画面，但未能自动熄灭手机屏幕。"));
+    else
+        setNotice(QStringLiteral("正在通过电脑控制手机。"));
+    emitStatus();
 }
 
 int DirectController::targetSize(const QString &resolution, const QString &wmSize) const
@@ -785,6 +1136,11 @@ bool DirectController::startInternal(const QVariantMap &options, bool resuming)
               << QStringLiteral("--max-fps=") + QString::number(fps)
               << QStringLiteral("--print-fps")
               << QStringLiteral("--verbosity=info");
+    if (!m_dualScreen) {
+        // Use scrcpy's panel override, leaving the Android logical display
+        // active so its windows remain touchable.
+        arguments << QStringLiteral("--stay-awake");
+    }
     if (maxSize > 0)
         arguments << QStringLiteral("--max-size=") + QString::number(maxSize);
 
@@ -793,15 +1149,25 @@ bool DirectController::startInternal(const QVariantMap &options, bool resuming)
     m_scrcpyPid = 0;
     m_frameReady = false;
     m_textureReported = false;
+    m_videoSize = {};
     m_transportLost = false;
     m_hadFrame = false;
     m_actualFps = 0;
+    m_phoneActive = false;
+    m_displayGuardArmed = false;
+    m_displayGuardTicks = 0;
+    m_sleepIntentTicks = 0;
+    m_forceScreenOff = !m_dualScreen;
+    m_recentsPanelOn = false;
+    m_recentsWakeDeadline = QDeadlineTimer();
     m_stdoutBuffer.clear();
     m_stderrBuffer.clear();
     process->setProgram(m_scrcpyPath);
     process->setArguments(arguments);
     process->setWorkingDirectory(QDir(m_root).filePath(QStringLiteral("scrcpy")));
-    process->setProcessEnvironment(adbEnvironment());
+    auto environment = adbEnvironment();
+    environment.insert("SDL_MOUSE_FOCUS_CLICKTHROUGH", "1");
+    process->setProcessEnvironment(environment);
     process->setProcessChannelMode(QProcess::SeparateChannels);
     const int generation = ++m_revision;
     connect(process, &QProcess::readyReadStandardOutput, this, [this, process] {
@@ -853,7 +1219,10 @@ bool DirectController::startInternal(const QVariantMap &options, bool resuming)
         m_scrcpy = nullptr;
         return false;
     }
+    ++m_displayRevision;
     m_scrcpyPid = process->processId();
+    if (!m_dualScreen)
+        acquireDirectWakeLock(serial);
     m_activePlan = {
         {QStringLiteral("serial"), serial},
         {QStringLiteral("profileId"), profile},
@@ -868,6 +1237,7 @@ bool DirectController::startInternal(const QVariantMap &options, bool resuming)
         {QStringLiteral("auto"), options.value(QStringLiteral("auto")).toBool()},
         {QStringLiteral("title"), m_scrcpyTitle},
         {QStringLiteral("resuming"), resuming},
+        {QStringLiteral("dualScreen"), m_dualScreen},
     };
     m_running = true;
     m_paused = false;
@@ -878,7 +1248,8 @@ bool DirectController::startInternal(const QVariantMap &options, bool resuming)
     setNotice(QStringLiteral("正在打开独立控制窗口…"));
     emitStatus();
     QTimer::singleShot(12000, this, [this, generation] {
-        if (generation == m_revision && m_scrcpy && !m_textureReported && !m_paused) {
+        if (generation == m_revision && m_scrcpy && !m_paused
+            && (!m_textureReported || (m_viewer && !m_videoHandle))) {
             setError(QStringLiteral("scrcpy 启动超时，没有收到可用画面。"));
             stopProcess(false);
             setNotice(QStringLiteral("未收到画面，直控已停止。"));
@@ -923,6 +1294,16 @@ void DirectController::parseScrcpyLine(const QByteArray &rawLine)
     const int height = dimension.captured(2).toInt();
     if (width < 1 || height < 1 || width > 32768 || height > 32768)
         return;
+    const bool rotated = !m_videoSize.isEmpty()
+        && (m_videoSize.width() > m_videoSize.height()) != (width > height);
+    m_videoSize = QSize(width, height);
+    if (rotated && m_videoHandle && m_viewer && m_viewer->visibility() == QWindow::Windowed) {
+        const QSize bounds = m_viewer->screen()->availableSize() - QSize(32, 64 + m_dockHeight);
+        const QSize target = QSize(m_viewer->height() - m_dockHeight, m_viewer->width())
+                                 .boundedTo(bounds);
+        m_viewer->resize(target.width(), target.height() + m_dockHeight);
+    }
+    layoutViewer();
     const bool opening = !m_textureReported;
     m_textureReported = true;
     m_frameReady = true;
@@ -967,7 +1348,15 @@ void DirectController::processFinished(int exitCode)
     m_running = false;
     m_frameReady = false;
     m_dockVisible = false;
+    m_videoSize = {};
+    m_phoneActive = false;
+    m_displayGuardArmed = false;
+    m_displayGuardTicks = 0;
+    m_sleepIntentTicks = 0;
+    m_forceScreenOff = false;
+    releaseDirectWakeLock();
     m_windowTimer.stop();
+    releaseViewer();
     m_watchTimer.stop();
     emit dockChanged();
     emit viewEnded();
@@ -990,14 +1379,12 @@ void DirectController::beginStandby(const QVariantMap &plan, const QString &reas
     m_paused = true;
     m_running = true;
     m_frameReady = false;
-    m_canRetry = false;
-    m_retryDelay = 850;
+    m_canRetry = true;
     setError({});
     setNotice(reason == QStringLiteral("locked")
-                  ? QStringLiteral("手机锁屏，画面与触控暂停。解锁后恢复原连接。")
-                  : QStringLiteral("手机暂不可达，保留当前会话，等待原设备恢复。"));
+                  ? QStringLiteral("手机锁屏，画面与触控暂停。解锁后点击“恢复连接”。")
+                  : QStringLiteral("手机暂不可达，已保留当前会话。设备恢复后点击“恢复连接”。"));
     emitStatus();
-    m_retryTimer.start(m_retryDelay);
 }
 
 void DirectController::suspendFor(const QString &reason)
@@ -1007,26 +1394,28 @@ void DirectController::suspendFor(const QString &reason)
     QVariantMap plan = m_activePlan;
     plan.remove(QStringLiteral("resuming"));
     stopProcess(true);
+    m_phoneActive = false;
+    m_displayGuardArmed = false;
+    m_displayGuardTicks = 0;
+    m_sleepIntentTicks = 0;
     beginStandby(plan, reason);
 }
 
-bool DirectController::retryWaiting(bool manual)
+bool DirectController::retryWaiting()
 {
     if (m_standbyPlan.isEmpty() || m_scrcpy || m_busy)
         return false;
-    if (manual) {
-        m_canRetry = false;
-        m_retryDelay = 850;
-        m_autoBlocked = false;
-        setNotice(QStringLiteral("正在查找原设备…"));
-        emitStatus();
-    }
+    m_canRetry = false;
+    m_autoBlocked = false;
+    setNotice(QStringLiteral("正在查找原设备…"));
+    emitStatus();
     m_busy = true;
     QString adbError;
     if (!ensureAdb(&adbError)) {
         m_busy = false;
-        setNotice(adbError);
-        m_retryTimer.start(3500);
+        m_canRetry = true;
+        setNotice(QStringLiteral("ADB 暂不可用，设备恢复后点击“恢复连接”。"));
+        emitStatus();
         return false;
     }
     const CommandResult result = runCommand(
@@ -1034,7 +1423,9 @@ bool DirectController::retryWaiting(bool manual)
         QDir(m_root).filePath(QStringLiteral("scrcpy")), 4500);
     if (result.code != 0) {
         m_busy = false;
-        m_retryTimer.start(3500);
+        m_canRetry = true;
+        setNotice(QStringLiteral("ADB 连接失败，设备恢复后点击“恢复连接”。"));
+        emitStatus();
         return false;
     }
     m_devices = parseDeviceRows(result.out);
@@ -1068,15 +1459,16 @@ bool DirectController::retryWaiting(bool manual)
     }
     if (matches.size() != 1) {
         m_busy = false;
-        m_retryDelay = std::min(30000, int(m_retryDelay * 1.7));
-        m_retryTimer.start(m_retryDelay);
+        m_canRetry = true;
+        setNotice(QStringLiteral("没有找到原设备。设备恢复后点击“恢复连接”。"));
+        emitStatus();
         return false;
     }
     const QString serial = matches.first().value(QStringLiteral("serial")).toString();
     if (!phoneUnlocked(serial)) {
         m_busy = false;
-        m_retryTimer.start(850);
-        setNotice(QStringLiteral("手机锁屏，已暂停画面和触控。解锁后自动恢复。"));
+        m_canRetry = true;
+        setNotice(QStringLiteral("手机锁屏或熄屏，请点亮解锁后点击“恢复连接”。"));
         emitStatus();
         return false;
     }
@@ -1086,8 +1478,8 @@ bool DirectController::retryWaiting(bool manual)
     m_busy = false;
     const bool resumed = startInternal(options, true);
     if (!resumed) {
-        m_retryTimer.start(1200);
-        setNotice(QStringLiteral("原设备已经解锁，正在等待新画面。"));
+        m_canRetry = true;
+        setNotice(QStringLiteral("原设备已解锁，但启动未成功，请点击“恢复连接”重试。"));
         emitStatus();
     }
     return resumed;
@@ -1096,28 +1488,50 @@ bool DirectController::retryWaiting(bool manual)
 void DirectController::stopProcess(bool keepWaiting)
 {
     ++m_revision;
+    ++m_displayRevision;
     m_stopping = true;
-    m_windowTimer.stop();
     m_watchTimer.stop();
+    if (m_displayProbe) {
+        QProcess *probe = m_displayProbe;
+        m_displayProbe = nullptr;
+        probe->disconnect(this);
+        connect(probe, &QProcess::finished, probe, &QObject::deleteLater);
+        if (probe->state() == QProcess::NotRunning)
+            probe->deleteLater();
+        else
+            probe->kill();
+    }
+    releaseDirectWakeLock();
+    m_windowTimer.stop();
+    releaseViewer();
     QProcess *process = m_scrcpy;
     m_scrcpy = nullptr;
     m_scrcpyPid = 0;
     m_frameReady = false;
     m_dockVisible = false;
+    m_videoSize = {};
+    m_phoneActive = false;
+    m_displayGuardArmed = false;
+    m_displayGuardTicks = 0;
+    m_sleepIntentTicks = 0;
+    m_forceScreenOff = false;
     if (!keepWaiting) {
         m_running = false;
         m_paused = false;
         m_standbyPlan.clear();
-        m_retryTimer.stop();
     }
     if (process) {
         process->disconnect(this);
-        process->terminate();
-        QTimer::singleShot(450, process, [process] {
-            if (process->state() != QProcess::NotRunning)
-                process->kill();
+        connect(process, &QProcess::finished, process, &QObject::deleteLater);
+        if (process->state() == QProcess::NotRunning) {
             process->deleteLater();
-        });
+        } else {
+            process->terminate();
+            QTimer::singleShot(450, process, [process] {
+                if (process->state() != QProcess::NotRunning)
+                    process->kill();
+            });
+        }
     }
     m_stopping = false;
     emit dockChanged();
@@ -1129,7 +1543,6 @@ bool DirectController::stop()
     m_autoBlocked = true;
     m_activePlan.clear();
     m_standbyPlan.clear();
-    m_retryTimer.stop();
     stopProcess(false);
     setError({});
     setNotice(QStringLiteral("已停止直接控制。"));
@@ -1141,7 +1554,7 @@ bool DirectController::retry()
 {
     if (m_standbyPlan.isEmpty())
         return false;
-    return retryWaiting(true);
+    return retryWaiting();
 }
 
 bool DirectController::connectSaved(const QString &id)
@@ -1162,6 +1575,7 @@ bool DirectController::connectSaved(const QString &id)
     }
     if (record.isEmpty() || record.value(QStringLiteral("mode")).toString() == QStringLiteral("lan"))
         return false;
+    const QString wantedId = id.isEmpty() ? record.value(QStringLiteral("id")).toString() : id;
     m_busy = true;
     refreshDevices();
     const QString mode = record.value(QStringLiteral("mode")).toString();
@@ -1173,7 +1587,7 @@ bool DirectController::connectSaved(const QString &id)
             continue;
         }
         const QString serial = device.value(QStringLiteral("serial")).toString();
-        if (profileId(deviceIdentity(serial), mode) == id)
+        if (profileId(deviceIdentity(serial), mode) == wantedId)
             matches.append(device);
     }
     if (matches.size() != 1) {
@@ -1188,7 +1602,7 @@ bool DirectController::connectSaved(const QString &id)
     QVariantMap options = record;
     options.insert(QStringLiteral("serial"), serial);
     options.insert(QStringLiteral("remember"), true);
-    options.insert(QStringLiteral("expected"), id);
+    options.insert(QStringLiteral("expected"), wantedId);
     m_busy = false;
     return start(options);
 }
@@ -1215,7 +1629,8 @@ bool DirectController::setPreference(const QString &id, bool automatic)
     return true;
 }
 
-quintptr DirectController::findScrcpyWindow(quint64 processId, QRect *rect) const
+quintptr DirectController::findScrcpyWindow(quint64 processId, QRect *rect,
+                                            bool includeHidden) const
 {
 #ifdef Q_OS_WIN
     struct Search {
@@ -1223,12 +1638,14 @@ quintptr DirectController::findScrcpyWindow(quint64 processId, QRect *rect) cons
         HWND handle = nullptr;
         QRect rect;
         QString wantedTitle;
+        bool includeHidden = false;
     } search;
     search.processId = static_cast<DWORD>(processId);
     search.wantedTitle = m_scrcpyTitle;
+    search.includeHidden = includeHidden;
     EnumWindows([](HWND window, LPARAM parameter) -> BOOL {
         auto *state = reinterpret_cast<Search *>(parameter);
-        if (!IsWindowVisible(window))
+        if (!state->includeHidden && (!IsWindowVisible(window) || IsIconic(window)))
             return TRUE;
         DWORD process = 0;
         GetWindowThreadProcessId(window, &process);
@@ -1237,16 +1654,27 @@ quintptr DirectController::findScrcpyWindow(quint64 processId, QRect *rect) cons
         wchar_t title[512]{};
         GetWindowTextW(window, title, 511);
         const QString text = QString::fromWCharArray(title);
+        const bool iconic = IsIconic(window) != 0;
         RECT bounds{};
-        if (!GetWindowRect(window, &bounds) || bounds.right - bounds.left < 160
-            || bounds.bottom - bounds.top < 160) {
-            return TRUE;
+        QRect candidateRect;
+        if (!iconic) {
+            if (!GetWindowRect(window, &bounds))
+                return TRUE;
+            candidateRect = QRect(bounds.left, bounds.top, bounds.right - bounds.left,
+                                  bounds.bottom - bounds.top);
+            if (text != state->wantedTitle
+                && (candidateRect.width() < 160 || candidateRect.height() < 160))
+                return TRUE;
         }
-        state->handle = window;
-        state->rect = QRect(bounds.left, bounds.top, bounds.right - bounds.left,
-                            bounds.bottom - bounds.top);
-        if (text == state->wantedTitle)
+        if (text == state->wantedTitle) {
+            state->handle = window;
+            state->rect = candidateRect;
             return FALSE;
+        }
+        if (!state->handle) {
+            state->handle = window;
+            state->rect = candidateRect;
+        }
         return TRUE;
     }, reinterpret_cast<LPARAM>(&search));
     if (rect)
@@ -1254,54 +1682,197 @@ quintptr DirectController::findScrcpyWindow(quint64 processId, QRect *rect) cons
     return reinterpret_cast<quintptr>(search.handle);
 #else
     Q_UNUSED(processId);
+    Q_UNUSED(includeHidden);
     if (rect)
         *rect = {};
     return 0;
 #endif
 }
 
-void DirectController::updateDockWindow()
+void DirectController::setViewer(QWindow *viewer)
 {
-    if (!m_scrcpyPid || !m_running || m_paused) {
-        if (m_dockVisible) {
-            m_dockVisible = false;
-            emit dockChanged();
-        }
+    if (m_viewer == viewer)
         return;
-    }
-    QRect rect;
-    const quintptr window = findScrcpyWindow(m_scrcpyPid, &rect);
-    if (!window || !rect.isValid()) {
-        if (m_dockVisible) {
-            m_dockVisible = false;
-            emit dockChanged();
-        }
+    if (m_viewer)
+        disconnect(m_viewer, nullptr, this, nullptr);
+    m_viewer = viewer;
+    if (!viewer)
         return;
-    }
-    constexpr int dockWidth = 204;
-    constexpr int dockHeight = 58;
-    const int nextX = rect.left() + std::max(0, (rect.width() - dockWidth) / 2);
-    const int nextY = std::max(rect.top(), rect.bottom() - dockHeight - 6);
-    const bool changed = !m_dockVisible || nextX != m_dockX || nextY != m_dockY;
-    m_dockX = nextX;
-    m_dockY = nextY;
-    m_dockVisible = true;
+    connect(viewer, &QWindow::visibilityChanged, this, [this] {
+        if (m_videoHandle)
+            updateDockWindow();
+    });
+    connect(viewer, &QWindow::widthChanged, this, &DirectController::layoutViewer);
+    connect(viewer, &QWindow::heightChanged, this, &DirectController::layoutViewer);
+    connect(viewer, &QWindow::screenChanged, this, &DirectController::layoutViewer);
+}
+
+quintptr DirectController::viewerHandle() const
+{
+    return m_videoHandle && m_viewer ? quintptr(m_viewer->winId())
+                                     : findScrcpyWindow(m_scrcpyPid, nullptr, true);
+}
+
+void DirectController::releaseViewer()
+{
+#ifdef Q_OS_WIN
+    // QProcess::terminate looks for top-level windows. The embedded SDL
+    // window needs its own close message before the process is reaped.
+    HWND video = reinterpret_cast<HWND>(m_videoHandle);
+    if (video && m_viewer && GetParent(video) == reinterpret_cast<HWND>(m_viewer->winId()))
+        PostMessageW(video, WM_CLOSE, 0, 0);
+#endif
+    m_videoHandle = 0;
+    if (m_viewer)
+        m_viewer->hide();
+}
+
+void DirectController::layoutViewer()
+{
+#ifdef Q_OS_WIN
+    if (!m_videoHandle || !m_viewer || m_videoSize.isEmpty())
+        return;
+    const HWND host = reinterpret_cast<HWND>(m_viewer->winId());
+    const HWND video = reinterpret_cast<HWND>(m_videoHandle);
+    RECT client{};
+    if (GetParent(video) != host || !GetClientRect(host, &client) || IsIconic(host))
+        return;
+    const double scale = m_viewer->devicePixelRatio();
+    const int bar = qRound(m_dockHeight * scale);
+    const QSize area(client.right, client.bottom - bar);
+    if (area.isEmpty())
+        return;
+    const QSize size = m_videoSize.scaled(area, Qt::KeepAspectRatio).expandedTo(QSize(1, 1));
+    const int left = (area.width() - size.width()) / 2;
+    const int top = (area.height() - size.height()) / 2;
+    const int width = qRound(size.width() / scale);
+    const int y = qRound((top + size.height()) / scale);
+    const bool changed = m_dockWidth != width || m_dockY != y;
+    m_dockWidth = width;
+    m_dockY = y;
+    // Only resize in client coordinates. Windows moves both surfaces as a unit.
+    SetWindowPos(video, HWND_TOP, left, top, size.width(), size.height(),
+                 SWP_NOACTIVATE | SWP_SHOWWINDOW);
     if (changed)
         emit dockChanged();
+#endif
+}
+
+void DirectController::updateDockWindow()
+{
+#ifdef Q_OS_WIN
+    if (!m_scrcpyPid || !m_running || m_paused || !m_frameReady)
+        return;
+    if (!m_viewer) {
+        // Headless controller clients leave the native player standalone.
+        const bool visible = !m_phoneActive && findScrcpyWindow(m_scrcpyPid);
+        if (m_dockVisible != visible) {
+            m_dockVisible = visible;
+            emit dockChanged();
+        }
+        return;
+    }
+    if (!m_videoHandle && !m_phoneActive) {
+        QRect frame;
+        const auto handle = findScrcpyWindow(m_scrcpyPid, &frame);
+        if (!handle || !frame.isValid())
+            return;
+        const HWND video = reinterpret_cast<HWND>(handle);
+        const HWND host = reinterpret_cast<HWND>(m_viewer->winId());
+        const LONG_PTR style = GetWindowLongPtrW(video, GWL_STYLE);
+        SetWindowLongPtrW(video, GWL_STYLE,
+                          (style & ~(WS_POPUP | WS_OVERLAPPEDWINDOW)) | WS_CHILD);
+        SetLastError(ERROR_SUCCESS);
+        if (!SetParent(video, host) && GetLastError() != ERROR_SUCCESS) {
+            SetWindowLongPtrW(video, GWL_STYLE, style);
+            setError(QStringLiteral("无法将投屏画面嵌入直控窗口。"));
+            return;
+        }
+        m_windowTimer.stop(); // Discovery only. The native parent owns all movement.
+        m_videoHandle = handle;
+        SetWindowPos(video, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE
+                     | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        const double scale = m_viewer->devicePixelRatio();
+        const QRect work = m_viewer->screen()->availableGeometry();
+        const QMargins margins = m_viewer->frameMargins();
+        const QSize available = work.size() - QSize(margins.left() + margins.right(),
+            margins.top() + margins.bottom() + m_dockHeight);
+        const QSize initial = m_videoSize.scaled((frame.size() / scale).boundedTo(available),
+                                                Qt::KeepAspectRatio);
+        m_viewer->resize(initial.width(), initial.height() + m_dockHeight);
+        m_viewer->setFramePosition(work.center() - QPoint(m_viewer->frameGeometry().width() / 2,
+                                                         m_viewer->frameGeometry().height() / 2));
+        m_viewer->showNormal();
+        // STARTUPINFO may suppress the first ShowWindow on Windows.
+        if (!IsWindowVisible(host))
+            ShowWindow(host, SW_SHOWNORMAL);
+        m_viewer->requestActivate();
+        layoutViewer();
+        if (!IsWindowVisible(video)) {
+            setError(QStringLiteral("直控画面未显示，已停止连接。"));
+            stopProcess(false);
+            return;
+        }
+    }
+    const HWND host = reinterpret_cast<HWND>(m_viewer->winId());
+    const bool visible = m_videoHandle && !m_phoneActive && IsWindowVisible(host)
+        && !IsIconic(host);
+    if (visible != m_dockVisible) {
+        m_dockVisible = visible;
+        emit dockChanged();
+    }
+#endif
 }
 
 void DirectController::bringDirect()
 {
     if (!m_scrcpyPid)
         return;
+    if (m_phoneActive) {
+        takeOverComputer();
+        return;
+    }
 #ifdef Q_OS_WIN
-    const HWND window = reinterpret_cast<HWND>(findScrcpyWindow(m_scrcpyPid));
+    const HWND window = reinterpret_cast<HWND>(viewerHandle());
     if (!window)
         return;
     if (IsIconic(window))
         ShowWindow(window, SW_RESTORE);
     ShowWindow(window, SW_SHOW);
     SetForegroundWindow(window);
+    updateDockWindow();
+#endif
+}
+
+void DirectController::toggleDirect()
+{
+    if (!m_scrcpyPid)
+        return;
+    if (m_phoneActive) {
+        takeOverComputer();
+        return;
+    }
+#ifdef Q_OS_WIN
+    const HWND window = reinterpret_cast<HWND>(viewerHandle());
+    if (!window)
+        return;
+    if (singleScreenSession()) {
+        if (IsWindowVisible(window) && !IsIconic(window)) {
+            handOverToPhone(true);
+            return;
+        }
+        takeOverComputer();
+        return;
+    }
+    if (IsWindowVisible(window) && !IsIconic(window)) {
+        ShowWindow(window, SW_HIDE);
+    } else {
+        if (IsIconic(window))
+            ShowWindow(window, SW_RESTORE);
+        ShowWindow(window, SW_SHOW);
+        SetForegroundWindow(window);
+    }
+    updateDockWindow();
 #endif
 }
 
@@ -1317,6 +1888,13 @@ void DirectController::sendNav(const QString &action)
     if (!keys.contains(action))
         return;
     const QString serial = m_activePlan.value(QStringLiteral("serial")).toString();
+    // runCommand pumps events, so arm before sending the key. Once the
+    // launcher lights the panel, wait for three consecutive OFF samples
+    // before treating another display wake as a handover.
+    if (action == QStringLiteral("recents") && singleScreenSession() && !m_phoneActive) {
+        m_recentsWakeDeadline = QDeadlineTimer(5000);
+        m_recentsRetryTicks = 0;
+    }
     runCommand(m_adbPath,
                {QStringLiteral("-s"), serial, QStringLiteral("shell"),
                 QStringLiteral("input"), QStringLiteral("keyevent"), keys.value(action)},
@@ -1352,9 +1930,11 @@ void DirectController::copyText(const QString &text)
 
 void DirectController::close()
 {
-    m_retryTimer.stop();
-    m_windowTimer.stop();
+    ++m_displayRevision;
     m_watchTimer.stop();
+    releaseDirectWakeLock();
+    m_windowTimer.stop();
+    releaseViewer();
     QProcess *process = m_scrcpy;
     m_scrcpy = nullptr;
     if (process) {
@@ -1376,6 +1956,17 @@ void DirectController::close()
             server->waitForFinished(1000);
         }
         server->deleteLater();
+    }
+    const QList<QProcess *> remaining = findChildren<QProcess *>();
+    for (QProcess *child : remaining) {
+        if (child == process || child == server || child->state() == QProcess::NotRunning)
+            continue;
+        child->disconnect(this);
+        child->terminate();
+        if (!child->waitForFinished(450)) {
+            child->kill();
+            child->waitForFinished(1000);
+        }
     }
     m_adbPort = 0;
 }

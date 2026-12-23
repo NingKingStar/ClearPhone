@@ -14,8 +14,8 @@ android {
         applicationId clearPhoneApplicationId
         minSdk 29
         targetSdk 35
-        versionCode 13
-        versionName '0.12.1-preview'
+        versionCode 16
+        versionName '0.12.4-preview'
     }
 
     sourceSets {

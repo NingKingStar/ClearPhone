@@ -39,11 +39,13 @@ class MirrorSession : public QObject {
     Q_PROPERTY(bool navAllowed READ navAllowed NOTIFY controlStatusChanged)
     Q_PROPERTY(bool tapAllowed READ tapAllowed NOTIFY controlStatusChanged)
     Q_PROPERTY(bool liveDragAllowed READ liveDragAllowed NOTIFY controlStatusChanged)
+    Q_PROPERTY(QString controlHint READ controlHint NOTIFY controlStatusChanged)
     Q_PROPERTY(bool audioAllowed READ audioAllowed NOTIFY controlStatusChanged)
     Q_PROPERTY(bool audioActive READ audioActive NOTIFY audioChanged)
     Q_PROPERTY(int touchSlop READ touchSlop NOTIFY controlStatusChanged)
     Q_PROPERTY(int longPressMs READ longPressMs NOTIFY controlStatusChanged)
     Q_PROPERTY(bool videoLive READ videoLive NOTIFY videoChanged)
+    Q_PROPERTY(bool frameAvailable READ frameAvailable NOTIFY frameChanged)
     Q_PROPERTY(QImage frame READ frame NOTIFY frameChanged)
     Q_PROPERTY(int epoch READ epoch NOTIFY videoChanged)
     Q_PROPERTY(int sourceWidth READ sourceWidth NOTIFY videoChanged)
@@ -75,11 +77,13 @@ public:
     bool navAllowed() const { return m_navAllowed && !paused(); }
     bool tapAllowed() const { return m_tapAllowed; }
     bool liveDragAllowed() const { return m_liveDragAllowed; }
+    QString controlHint() const { return m_controlHint; }
     bool audioAllowed() const { return m_audioAllowed; }
     bool audioActive() const { return m_audioSink != nullptr; }
     int touchSlop() const { return m_touchSlop; }
     int longPressMs() const { return m_longPressMs; }
     bool videoLive() const { return m_videoLive; }
+    bool frameAvailable() const { return !m_frame.isNull(); }
     QImage frame() const { return m_frame; }
     int epoch() const { return static_cast<int>(m_epoch); }
     int sourceWidth() const { return m_sourceWidth; }
@@ -109,6 +113,7 @@ public slots:
     void sendSync();
     void sendNav(const QString &action);
     void sendTouch(const QJsonObject &event);
+    Q_INVOKABLE void refreshControlStatus();
     void setInteracting(bool interacting);
 
 signals:
@@ -225,6 +230,7 @@ private:
     bool m_navAllowed = false;
     bool m_tapAllowed = false;
     bool m_liveDragAllowed = false;
+    QString m_controlHint;
     bool m_locked = false;
     bool m_grantRequired = false;
     bool m_videoLive = false;

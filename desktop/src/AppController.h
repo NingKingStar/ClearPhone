@@ -17,6 +17,13 @@ class AppController : public QObject {
                    NOTIFY selectedInterfaceChanged)
     Q_PROPERTY(QString notice READ notice NOTIFY noticeChanged)
     Q_PROPERTY(bool noticeIsError READ noticeIsError NOTIFY noticeChanged)
+    Q_PROPERTY(bool dualScreen READ dualScreen WRITE setDualScreen NOTIFY dualScreenChanged)
+    Q_PROPERTY(QString directQuality READ directQuality WRITE setDirectQuality
+                   NOTIFY directSettingsChanged)
+    Q_PROPERTY(int directFps READ directFps WRITE setDirectFps
+                   NOTIFY directSettingsChanged)
+    Q_PROPERTY(QString directAudio READ directAudio WRITE setDirectAudio
+                   NOTIFY directSettingsChanged)
     Q_PROPERTY(QString version READ version CONSTANT)
 
 public:
@@ -29,6 +36,14 @@ public:
     void setSelectedInterface(const QString &address);
     QString notice() const { return m_notice; }
     bool noticeIsError() const { return m_noticeIsError; }
+    bool dualScreen() const { return m_dualScreen; }
+    void setDualScreen(bool dualScreen);
+    QString directQuality() const { return m_directQuality; }
+    void setDirectQuality(const QString &quality);
+    int directFps() const { return m_directFps; }
+    void setDirectFps(int fps);
+    QString directAudio() const { return m_directAudio; }
+    void setDirectAudio(const QString &audio);
     QString version() const;
 
     DirectController *direct() { return &m_direct; }
@@ -52,6 +67,8 @@ signals:
     void profilesChanged();
     void selectedInterfaceChanged();
     void noticeChanged();
+    void dualScreenChanged();
+    void directSettingsChanged();
 
 private:
     void setNotice(const QString &message, bool isError = false);
@@ -65,6 +82,10 @@ private:
     QString m_selectedInterface;
     QString m_notice;
     bool m_noticeIsError = false;
+    bool m_dualScreen = false;
+    QString m_directQuality = QStringLiteral("1080p");
+    int m_directFps = 60;
+    QString m_directAudio = QStringLiteral("phone");
     bool m_shuttingDown = false;
 };
 

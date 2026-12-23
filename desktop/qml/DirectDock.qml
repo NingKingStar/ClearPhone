@@ -1,34 +1,42 @@
 import QtQuick
+import QtQuick.Controls as Controls
 import QtQuick.Layouts
 
 Window {
     id: dock
-    visible: direct.dockVisible
-    x: direct.dockX
-    y: direct.dockY
-    width: 204
-    height: 58
-    flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
-    color: "transparent"
+    objectName: "directDock"
+    title: "轻投屏 · 直接控制"
+    transientParent: null
+    minimumWidth: 160
+    minimumHeight: 180
+    color: "black"
+    Component.onCompleted: direct.setViewer(dock)
+    onClosing: function(event) {
+        event.accepted = false
+        direct.stop()
+    }
 
     Rectangle {
-        anchors.fill: parent
-        radius: 16
-        color: "#f21b1c20"
-        border.width: 1
-        border.color: "#2dffffff"
+        objectName: "navigation"
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: direct.dockWidth
+        height: direct.dockHeight
+        y: direct.dockY
+        color: "#14171F"
+        clip: true
 
         RowLayout {
             anchors.fill: parent
-            anchors.margins: 5
-            spacing: 3
+            anchors.leftMargin: 2
+            anchors.rightMargin: 2
+            spacing: 0
 
             Repeater {
                 model: [
-                    { glyph: "≡", label: "最近任务", action: "recents" },
-                    { glyph: "○", label: "桌面", action: "home" },
-                    { glyph: "◀", label: "返回", action: "back" },
-                    { glyph: "⚙", label: "回到直控窗口", action: "window" }
+                    { icon: "recents", label: "多任务", action: "recents" },
+                    { icon: "home", label: "桌面", action: "home" },
+                    { icon: "back", label: "返回", action: "back" },
+                    { icon: "window", label: "直控", action: "window" }
                 ]
                 delegate: Item {
                     Layout.fillWidth: true
@@ -36,19 +44,47 @@ Window {
 
                     Rectangle {
                         anchors.fill: parent
-                        radius: 12
-                        color: button.pressed ? "#30ffffff" : (button.hovered ? "#20ffffff" : "transparent")
+                        anchors.margins: 2
+                        radius: 10
+                        color: button.pressed
+                               ? "#28FFFFFF"
+                               : (button.containsMouse ? "#14FFFFFF" : "transparent")
+                        Behavior on color { ColorAnimation { duration: 150 } }
                     }
-                    Text {
+
+                    ViewerGlyph {
                         anchors.centerIn: parent
-                        text: modelData.glyph
-                        color: "#f6f6f7"
-                        font.pixelSize: modelData.action === "window" ? 18 : 20
+                        width: 20
+                        height: 16
+                        icon: modelData.icon
+                        glyphColor: button.pressed || button.containsMouse ? "#FFFFFF" : "#C5CCD8"
+                        glyphWidth: 1.6
+                        scale: button.pressed ? 0.94 : 1
+                        Behavior on scale {
+                            NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
+                        }
                     }
+
+                    Rectangle {
+                        visible: index > 0
+                        anchors.left: parent.left
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 1
+                        height: 14
+                        color: "#12FFFFFF"
+                    }
+
                     MouseArea {
                         id: button
                         anchors.fill: parent
                         hoverEnabled: true
+                        preventStealing: true
+                        cursorShape: Qt.PointingHandCursor
+                        Accessible.role: Accessible.Button
+                        Accessible.name: modelData.label
+                        Controls.ToolTip.text: modelData.label
+                        Controls.ToolTip.delay: 600
+                        Controls.ToolTip.visible: containsMouse && !pressed
                         onClicked: {
                             if (modelData.action === "window")
                                 direct.bringDirect()

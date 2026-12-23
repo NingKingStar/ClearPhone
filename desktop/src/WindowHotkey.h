@@ -42,6 +42,7 @@ public:
 signals:
     void optionChanged();
     void statusChanged();
+    void viewerToggleRequested();
 
 protected:
     bool nativeEventFilter(const QByteArray &eventType, void *message, qintptr *result) override;

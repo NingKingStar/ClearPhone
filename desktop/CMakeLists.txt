@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(ClearPhone VERSION 0.13.0 LANGUAGES CXX)
+project(ClearPhone VERSION 0.13.3 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -92,7 +92,12 @@ qt_add_qml_module(ClearPhone
         qml/CpCombo.qml
         qml/CpField.qml
         qml/CpCheck.qml
+        qml/CpToggle.qml
+        qml/CpSegmented.qml
+        qml/CpChipRuler.qml
         qml/SectionTitle.qml
+        qml/SetupView.qml
+        qml/ViewerGlyph.qml
         qml/VideoFrame.qml
 )
 
@@ -103,11 +108,16 @@ set_target_properties(ClearPhone PROPERTIES
 
 enable_testing()
 add_executable(ClearPhoneTests
+    src/VideoItem.cpp
     tests/tst_clearphone.cpp
 )
 target_link_libraries(ClearPhoneTests PRIVATE
     clearphone_core
     Qt6::Test
+    Qt6::Quick
+)
+target_compile_definitions(ClearPhoneTests PRIVATE
+    CLEARPHONE_QML_DIR="${CMAKE_CURRENT_SOURCE_DIR}/qml"
 )
 add_test(NAME ClearPhoneTests COMMAND ClearPhoneTests)
 

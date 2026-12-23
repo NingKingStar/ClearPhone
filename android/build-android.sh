@@ -32,7 +32,7 @@ else
   (umask 077; python3 -c 'import secrets;print(secrets.token_hex(24))' > "$PASS")
   keytool -genkeypair -noprompt -keystore "$KEY" -storetype PKCS12 -storepass:file "$PASS" -keyalg RSA -keysize 2048 -alias clearphonedev -validity 365 -dname "CN=ClearPhone Prototype" 2>&1
 fi
-DEST="$OUT/ClearPhone-Android-0.12.1-preview.apk"
+DEST="$OUT/ClearPhone-Android-0.12.4-preview.apk"
 "$BT/apksigner" sign --ks "$KEY" --ks-pass "file:$PASS" --ks-key-alias clearphonedev --v4-signing-enabled false --out "$DEST" "$W/aligned.apk"
 "$BT/apksigner" verify --verbose --print-certs "$DEST"
 "$BT/aapt2" dump badging "$DEST" | sed -n '1,10p'

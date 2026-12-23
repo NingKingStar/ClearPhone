@@ -10,19 +10,45 @@
 #include <QQuickWindow>
 #include <QTimer>
 #include <QtQml>
+#include <memory>
+#ifdef Q_OS_WIN
+#include <QWinEventNotifier>
+#include <windows.h>
+#endif
 
 int main(int argc, char *argv[])
 {
     QApplication application(argc, argv);
     QCoreApplication::setOrganizationName(QStringLiteral("ClearPhone"));
     QCoreApplication::setApplicationName(QStringLiteral("ClearPhone"));
-    QCoreApplication::setApplicationVersion(QStringLiteral("0.13.0"));
+    QCoreApplication::setApplicationVersion(QStringLiteral("0.13.3"));
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 
     qmlRegisterType<VideoItem>("ClearPhone.Native", 1, 0, "VideoItem");
 
-    clearphone::AppController controller;
     WindowHotkey hotkey;
+#ifdef Q_OS_WIN
+    // The close button hides to tray. Reopening must not start another
+    // controller with its own display guard for the same phone.
+    struct ActivationEvent {
+        HANDLE handle = nullptr;
+        ~ActivationEvent() { if (handle) CloseHandle(handle); }
+    } activation;
+    std::unique_ptr<QWinEventNotifier> notifier;
+    if (!qEnvironmentVariableIsSet("CLEARPHONE_SMOKE_TEST")) {
+        activation.handle = CreateEventW(nullptr, FALSE, FALSE, L"Local\\ClearPhone.ShowMain");
+        if (activation.handle && GetLastError() == ERROR_ALREADY_EXISTS) {
+            SetEvent(activation.handle);
+            return 0;
+        }
+        if (activation.handle) {
+            notifier = std::make_unique<QWinEventNotifier>(activation.handle);
+            QObject::connect(notifier.get(), &QWinEventNotifier::activated,
+                             &hotkey, &WindowHotkey::showWindow);
+        }
+    }
+#endif
+    clearphone::AppController controller;
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("qr"), new QrImageProvider);
     engine.rootContext()->setContextProperty(QStringLiteral("app"), &controller);

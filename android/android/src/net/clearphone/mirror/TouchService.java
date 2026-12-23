@@ -117,10 +117,19 @@ public final class TouchService extends AccessibilityService {
         TouchService s=now;
         if(s!=null)s.main.post(()->s.input("cancel",0,0));
     }
-    @Override protected void onServiceConnected(){super.onServiceConnected();now=this;}
+    @Override protected void onServiceConnected(){
+        super.onServiceConnected();
+        now=this;
+        MirrorService.touchAvailabilityChanged();
+    }
     @Override public void onAccessibilityEvent(AccessibilityEvent e){}
     @Override public void onInterrupt(){input("cancel",0,0);}
-    @Override public void onDestroy(){if(now==this)now=null;main.removeCallbacks(checkLease);super.onDestroy();}
+    @Override public void onDestroy(){
+        if(now==this)now=null;
+        main.removeCallbacks(checkLease);
+        MirrorService.touchAvailabilityChanged();
+        super.onDestroy();
+    }
     private void input(String type,int x,int y){
         lastUpdate=SystemClock.uptimeMillis();
         if("cancel".equals(type)){
@@ -153,10 +162,11 @@ public final class TouchService extends AccessibilityService {
         }
         Path path=new Path();path.moveTo(cx,cy);
         path.lineTo(tx,ty);
+        int duration=segmentDuration(cx,cy,tx,ty);
         try{
             GestureDescription.StrokeDescription next=chain==null?
-                    new GestureDescription.StrokeDescription(path,0,8,continuing):
-                    chain.continueStroke(path,0,8,continuing);
+                    new GestureDescription.StrokeDescription(path,0,duration,continuing):
+                    chain.continueStroke(path,0,duration,continuing);
             pending=true;cx=tx;cy=ty;
             GestureDescription d=new GestureDescription.Builder().addStroke(next).build();
             boolean ok=dispatchGesture(d,new GestureResultCallback(){
@@ -165,10 +175,18 @@ public final class TouchService extends AccessibilityService {
                     if(continuing){chain=next;drive();}
                     else{chain=null;down=false;closeAtEnd=false;playStroke();}
                 }
-                @Override public void onCancelled(GestureDescription g){reset();playStroke();}
+                @Override public void onCancelled(GestureDescription g){
+                    reset();playStroke();
+                }
             }, main);
             if(!ok){reset();playStroke();}
-        }catch(RuntimeException e){reset();playStroke();}
+        }catch(RuntimeException e){
+            reset();playStroke();
+        }
+    }
+    private static int segmentDuration(float fromX,float fromY,float toX,float toY){
+        float distance=(float)Math.hypot(toX-fromX,toY-fromY);
+        return Math.max(24,Math.min(96,Math.round(16+distance/10f)));
     }
     private void reset(){pending=false;chain=null;down=false;closeAtEnd=false;}
 }
