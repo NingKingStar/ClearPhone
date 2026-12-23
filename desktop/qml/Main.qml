@@ -187,10 +187,6 @@ ApplicationWindow {
 
     Connections {
         target: direct
-        function onFirstFrame() {
-            if (root.visible && !mirror.connected)
-                root.showMinimized()
-        }
         function onMessage(text) {
             if (text && text.length > 0)
                 root.showToast(text)

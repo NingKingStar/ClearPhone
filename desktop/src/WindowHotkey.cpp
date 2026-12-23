@@ -1,4 +1,5 @@
 #include "WindowHotkey.h"
+#include "DirectController.h"
 
 #include <QAction>
 #include <QApplication>
@@ -60,11 +61,14 @@ WindowHotkey::~WindowHotkey()
     }
 }
 
-bool WindowHotkey::attach(QWindow *window)
+bool WindowHotkey::attach(QWindow *window, clearphone::DirectController *direct)
 {
     m_window = window;
     if (!m_window)
         return false;
+    m_direct = direct;
+    if (m_direct)
+        m_direct->setSetupWindow(window);
     m_window->setIcon(trayIcon());
 #ifdef Q_OS_WIN
     if (!m_filterInstalled && qApp) {
@@ -174,6 +178,14 @@ void WindowHotkey::createTray()
     auto *hide = menu->addAction(QStringLiteral("隐藏到托盘"));
     auto *minimize = menu->addAction(QStringLiteral("最小化"));
     menu->addSeparator();
+    auto *stop = menu->addAction(QStringLiteral("结束直控并返回"));
+    connect(menu, &QMenu::aboutToShow, this, [this, stop] {
+        stop->setVisible(m_direct && m_direct->activeViewer());
+    });
+    connect(stop, &QAction::triggered, this, [this] {
+        if (m_direct && m_direct->activeViewer())
+            m_direct->stop();
+    });
     auto *quit = menu->addAction(QStringLiteral("退出"));
     connect(show, &QAction::triggered, this, &WindowHotkey::showWindow);
     connect(hide, &QAction::triggered, this, &WindowHotkey::hideWindow);
@@ -231,6 +243,10 @@ QIcon WindowHotkey::trayIcon() const
 
 void WindowHotkey::toggleWindow()
 {
+    if (m_direct && m_direct->activeViewer()) {
+        m_direct->toggleDirect();
+        return;
+    }
     if (!m_window)
         return;
     if (m_window->isVisible() && !windowMinimized(m_window))
@@ -241,12 +257,23 @@ void WindowHotkey::toggleWindow()
 
 void WindowHotkey::hideWindow()
 {
+    if (m_direct && m_direct->activeViewer()) {
+        if (m_direct->dockVisible())
+            m_direct->toggleDirect();
+        else if (windowMinimized(m_direct->activeViewer()))
+            m_direct->activeViewer()->hide();
+        return;
+    }
     if (m_window)
         m_window->hide();
 }
 
 void WindowHotkey::showWindow()
 {
+    if (m_direct && m_direct->activeViewer()) {
+        m_direct->bringDirect();
+        return;
+    }
     if (!m_window)
         return;
     if (windowMinimized(m_window))
@@ -259,8 +286,9 @@ void WindowHotkey::showWindow()
 
 void WindowHotkey::minimizeWindow()
 {
-    if (m_window && m_window->isVisible())
-        m_window->showMinimized();
+    QWindow *window = m_direct && m_direct->activeViewer() ? m_direct->activeViewer() : m_window.data();
+    if (window && window->isVisible())
+        window->showMinimized();
 }
 
 void WindowHotkey::quitApplication()

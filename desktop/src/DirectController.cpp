@@ -1,4 +1,5 @@
 #include "DirectController.h"
+#include <QIcon>
 
 #include "DeviceStore.h"
 #include "Protocol.h"
@@ -1245,7 +1246,7 @@ bool DirectController::startInternal(const QVariantMap &options, bool resuming)
     m_quarterTurnTitle.clear();
     m_windowTimer.start();
     m_watchTimer.start();
-    setNotice(QStringLiteral("正在打开独立控制窗口…"));
+    setNotice(QStringLiteral("正在加载直控画面…"));
     emitStatus();
     QTimer::singleShot(12000, this, [this, generation] {
         if (generation == m_revision && m_scrcpy && !m_paused
@@ -1722,9 +1723,16 @@ void DirectController::releaseViewer()
     if (video && m_viewer && GetParent(video) == reinterpret_cast<HWND>(m_viewer->winId()))
         PostMessageW(video, WM_CLOSE, 0, 0);
 #endif
+    const bool restoreSetup = activeViewer() && m_setupWindow;
     m_videoHandle = 0;
     if (m_viewer)
         m_viewer->hide();
+    if (restoreSetup && m_setupWindow) {
+        m_setupWindow->setWindowStates(m_setupWindow->windowStates() & ~Qt::WindowMinimized);
+        m_setupWindow->show();
+        m_setupWindow->raise();
+        m_setupWindow->requestActivate();
+    }
 }
 
 void DirectController::layoutViewer()
@@ -1802,6 +1810,12 @@ void DirectController::updateDockWindow()
         m_viewer->resize(initial.width(), initial.height() + m_dockHeight);
         m_viewer->setFramePosition(work.center() - QPoint(m_viewer->frameGeometry().width() / 2,
                                                          m_viewer->frameGeometry().height() / 2));
+        // Keep the setup page alive, but remove its taskbar entry only
+        // after the player has been successfully embedded.
+        if (m_setupWindow) {
+            m_viewer->setIcon(m_setupWindow->icon());
+            m_setupWindow->hide();
+        }
         m_viewer->showNormal();
         // STARTUPINFO may suppress the first ShowWindow on Windows.
         if (!IsWindowVisible(host))
@@ -1930,6 +1944,7 @@ void DirectController::copyText(const QString &text)
 
 void DirectController::close()
 {
+    m_setupWindow.clear(); // Application shutdown must not reopen setup.
     ++m_displayRevision;
     m_watchTimer.stop();
     releaseDirectWakeLock();

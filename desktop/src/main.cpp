@@ -21,7 +21,7 @@ int main(int argc, char *argv[])
     QApplication application(argc, argv);
     QCoreApplication::setOrganizationName(QStringLiteral("ClearPhone"));
     QCoreApplication::setApplicationName(QStringLiteral("ClearPhone"));
-    QCoreApplication::setApplicationVersion(QStringLiteral("0.13.4"));
+    QCoreApplication::setApplicationVersion(QStringLiteral("0.13.5"));
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 
     qmlRegisterType<VideoItem>("ClearPhone.Native", 1, 0, "VideoItem");
@@ -57,9 +57,9 @@ int main(int argc, char *argv[])
     engine.rootContext()->setContextProperty(QStringLiteral("hotkey"), &hotkey);
 
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreated, &application,
-                     [&hotkey](QObject *object, const QUrl &) {
+                     [&hotkey, &controller](QObject *object, const QUrl &) {
         if (auto *window = qobject_cast<QWindow *>(object))
-            hotkey.attach(window);
+            hotkey.attach(window, controller.direct());
     }, Qt::QueuedConnection);
     QObject::connect(&application, &QCoreApplication::aboutToQuit,
                      &controller, &clearphone::AppController::shutdown);

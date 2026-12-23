@@ -1,3 +1,4 @@
+#include "WindowHotkey.h"
 #include "AppController.h"
 #include "CryptoIdentity.h"
 #include "DeviceStore.h"
@@ -1868,6 +1869,13 @@ void ClearPhoneTests::directEmulatorPolicy()
     DirectController direct(&store);
     QVERIFY(direct.available());
 
+    QWindow setup;
+    setup.resize(560, 480);
+    setup.show();
+    WindowHotkey hotkey;
+    QVERIFY(hotkey.attach(&setup, &direct));
+    const HWND setupHandle = reinterpret_cast<HWND>(setup.winId());
+    QVERIFY(IsWindowVisible(setupHandle));
     QQmlEngine engine;
     engine.rootContext()->setContextProperty("direct", &direct);
     QQmlComponent component(&engine, QUrl::fromLocalFile(
@@ -1893,6 +1901,10 @@ void ClearPhoneTests::directEmulatorPolicy()
     QVERIFY2(direct.start(options), qPrintable(direct.error()));
     QTRY_VERIFY_WITH_TIMEOUT(direct.frameReady(), 25000);
     QTRY_VERIFY_WITH_TIMEOUT(direct.dockVisible(), 5000);
+    QCOMPARE(direct.activeViewer(), viewer);
+    QVERIFY(!IsWindowVisible(setupHandle));
+    hotkey.showWindow();
+    QVERIFY(!IsWindowVisible(setupHandle));
     QTRY_COMPARE_WITH_TIMEOUT(displayPowered(), 0, 8000);
     QCOMPARE(wakefulness(), QStringLiteral("Awake"));
     QVERIFY2(!keyguardShowing(),
@@ -1942,9 +1954,10 @@ void ClearPhoneTests::directEmulatorPolicy()
     viewer->resize(original);
     QTRY_VERIFY(dockAttachedToVideo());
 
-    viewer->showMinimized();
+    hotkey.minimizeWindow();
     QTRY_VERIFY(!direct.dockVisible());
-    direct.bringDirect();
+    QVERIFY(!IsWindowVisible(setupHandle));
+    hotkey.showWindow();
     QTRY_VERIFY(direct.dockVisible() && dockAttachedToVideo());
 
     const bool checkInput = qEnvironmentVariableIsSet("CLEARPHONE_INPUT_PROBE")
@@ -2097,6 +2110,9 @@ void ClearPhoneTests::directEmulatorPolicy()
     viewer->close();
     QTRY_VERIFY_WITH_TIMEOUT(!direct.running(), 3000);
     QVERIFY(!viewer->isVisible());
+    QVERIFY(!direct.activeViewer());
+    QTRY_VERIFY(IsWindowVisible(setupHandle) && !IsIconic(setupHandle));
+    QCOMPARE(setup.size(), QSize(560, 480));
     QTRY_COMPARE_WITH_TIMEOUT(displayPowered(), 1, 5000);
 
     wakeAndUnlock();
@@ -2109,15 +2125,17 @@ void ClearPhoneTests::directEmulatorPolicy()
              "dual-screen mode must keep the phone screen on");
 
     QTRY_VERIFY(direct.dockVisible());
-    direct.toggleDirect();
+    hotkey.hideWindow();
     QTRY_VERIFY(!direct.dockVisible());
+    QVERIFY(!IsWindowVisible(setupHandle));
     QCOMPARE(displayPowered(), 1);
-    direct.toggleDirect();
+    hotkey.toggleWindow();
     QTRY_VERIFY(direct.dockVisible());
     if (checkInput)
         exerciseInput(GetWindow(host, GW_CHILD));
     adbShell({QStringLiteral("input"), QStringLiteral("keyevent"), QStringLiteral("KEYCODE_SLEEP")});
     QTRY_VERIFY_WITH_TIMEOUT(direct.paused(), 8000);
+    QTRY_VERIFY(IsWindowVisible(setupHandle));
     QVERIFY(direct.canRetry());
     QVERIFY(direct.running());
     wakeAndUnlock();
@@ -2129,7 +2147,10 @@ void ClearPhoneTests::directEmulatorPolicy()
     QTRY_VERIFY_WITH_TIMEOUT(direct.frameReady(), 25000);
     QVERIFY(!direct.paused());
     QVERIFY(direct.running());
+    QTRY_VERIFY(direct.dockVisible());
+    QVERIFY(!IsWindowVisible(setupHandle));
     QVERIFY(direct.stop());
+    QTRY_VERIFY(IsWindowVisible(setupHandle) && !viewer->isVisible());
     QTRY_VERIFY_WITH_TIMEOUT(!direct.running(), 3000);
 #else
     QSKIP("Direct-control emulator policy test is Windows-only");

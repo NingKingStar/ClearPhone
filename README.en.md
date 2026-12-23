@@ -1,8 +1,8 @@
 # ClearPhone
 
-[Download for Windows x64](https://github.com/NingKingStar/ClearPhone/releases/download/v0.13.4/ClearPhone-Windows-x64-0.13.4.zip) · [中文](README.md) · [All releases](https://github.com/NingKingStar/ClearPhone/releases) · [Download Android 0.12.1 preview APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Android-0.12.1-preview.apk)
+[Download for Windows x64](https://github.com/NingKingStar/ClearPhone/releases/download/v0.13.5/ClearPhone-Windows-x64-0.13.5.zip) · [中文](README.md) · [All releases](https://github.com/NingKingStar/ClearPhone/releases) · [Download Android 0.12.1 preview APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Android-0.12.1-preview.apk)
 
-View and control your own Android phone on Windows. ClearPhone 0.13.4 uses **Qt 6.8 Quick and C++20** and no longer depends on Node.js, Edge, Chrome, or .NET/C#. The Windows app, system tray and Android app now share the Dual-Plane Mirror icon. This release includes the Windows portable build and Android 0.12.4 source. The local APK signature differs from the published 0.12.1 signature, so no new APK is distributed. Existing Android installations can continue to be used. Android 0.12.4 introduces the shared Liquid Platinum redesign, remains compatible with the existing LAN pairing and mirroring protocol, and falls back to software encoding at the same quality when a hardware H.264 encoder is unavailable.
+View and control your own Android phone on Windows. ClearPhone 0.13.5 uses **Qt 6.8 Quick and C++20** and no longer depends on Node.js, Edge, Chrome, or .NET/C#. During direct control, only the viewer appears on the taskbar. Ending the session restores the original setup page. This release includes the Windows portable build and Android 0.12.4 source. The local APK signature differs from the published 0.12.1 signature, so no new APK is distributed. Existing Android installations can continue to be used. Android 0.12.4 introduces the shared Liquid Platinum redesign, remains compatible with the existing LAN pairing and mirroring protocol, and falls back to software encoding at the same quality when a hardware H.264 encoder is unavailable.
 
 The desktop app keeps two main workflows:
 
@@ -34,11 +34,13 @@ On the first direct connection, enable **记住此设备** (Remember device) and
 
 Direct-control audio plays on the phone by default and can be sent to the PC before starting. For LAN mirroring, allow media audio on the phone's session screen and grant Android's recording permission, then select PC playback in the desktop connection settings. This handles only media and game audio that the phone permits sharing and does not use the microphone. Older phone clients support phone playback only.
 
-Direct control uses one screen by default: while you control the phone from the PC, ClearPhone turns only the display panel off without sleeping the device or triggering the lock screen. To use the phone, press its power button once (or wake the display) to take over: the computer-side direct window and bottom navigation hide automatically and the phone is immediately usable. While you operate the phone, the computer view stays hidden and never pops up on its own. Click **直控** on the desktop/tray or use the hide-viewer shortcut to return to the computer; the phone display turns off again. ClearPhone retries the non-locking display power command if the first attempt is delayed and never falls back to a sleep key that engages the keyguard. Both screens display at the same time only when **两端同亮 / 两端同时亮屏** (Both screens on) is explicitly enabled on the direct-control page or in Display and hotkeys and the next direct-control session starts.
+Direct control uses one screen by default: while you control the phone from the PC, ClearPhone turns only the display panel off without sleeping the device or triggering the lock screen. To use the phone, press its power button once (or wake the display) to take over: the computer-side direct window and bottom navigation hide automatically and the phone is immediately usable. While you operate the phone, the computer view stays hidden and never pops up on its own. Open the desktop shortcut, click the tray icon or use the hide-viewer shortcut to return to the computer; the phone display turns off again. ClearPhone retries the non-locking display power command if the first attempt is delayed and never falls back to a sleep key that engages the keyguard. Both screens display at the same time only when **两端同亮 / 两端同时亮屏** (Both screens on) is explicitly enabled on the direct-control page or in Display and hotkeys and the next direct-control session starts.
 
 Video pauses when the phone locks or the debugging connection drops. Single-screen mode keeps the session without automatically reconnecting or popping up a window; dual-screen mode requires clicking **恢复连接** (Reconnect) after the phone is unlocked or the device returns.
 
 The global hide-viewer shortcut controls only the computer-side phone view. It does nothing before a connection starts, and after connection it hides or restores the view without disconnecting. LAN mirroring hides the main viewer page; direct control hides the phone picture and bottom navigation together while keeping the process running. Left-clicking the tray icon still shows or hides the whole ClearPhone window.
+
+Once the direct-control picture appears, the setup page hides and only the viewer remains on the taskbar. Opening the desktop shortcut again brings the viewer back. Close the viewer or choose **结束直控并返回** in the tray to return to the original setup page. For LAN mirroring, select **断开** to disconnect and return.
 
 The custom title bar provides minimize, hide to tray, and exit. The direct-control navigation bar (Recents, Home, Back, Return to direct control) shares a window with the phone picture and stays directly below it as the window moves or resizes. The LAN viewer's Recents, Home, and Back buttons likewise sit below the phone picture in the layout rather than over it, and are dimmed until touch is ready. The window limits its initial size to the current display and can be resized during direct control.
 
@@ -99,7 +101,7 @@ powershell -ExecutionPolicy Bypass -File .\desktop\package-windows.ps1
 The script builds Release, runs `windeployqt` to collect Qt runtime libraries and QML plugins, copies the four FFmpeg DLLs, scrcpy, documentation, and licenses, performs an offscreen startup check on the staged files, and then produces:
 
 ```text
-dist\ClearPhone-Windows-x64-0.13.4.zip
+dist\ClearPhone-Windows-x64-0.13.5.zip
 dist\SHA256SUMS.txt
 ```
 

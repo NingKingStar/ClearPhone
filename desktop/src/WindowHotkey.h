@@ -5,6 +5,8 @@
 #include <QPointer>
 #include <QString>
 
+namespace clearphone { class DirectController; }
+
 class QAction;
 class QMenu;
 class QSystemTrayIcon;
@@ -23,7 +25,7 @@ public:
     explicit WindowHotkey(QObject *parent = nullptr);
     ~WindowHotkey() override;
 
-    bool attach(QWindow *window);
+    bool attach(QWindow *window, clearphone::DirectController *direct);
 
     QString selectedOption() const { return m_option; }
     QString keyName() const { return m_keyName; }
@@ -54,6 +56,7 @@ private:
     void createTray();
     QIcon trayIcon() const;
 
+    QPointer<clearphone::DirectController> m_direct;
     QPointer<QWindow> m_window;
     QSystemTrayIcon *m_tray = nullptr;
     QString m_option = QStringLiteral("AUTO");

@@ -68,6 +68,8 @@ public:
     Q_INVOKABLE bool wirelessConnect(const QString &endpoint);
     Q_INVOKABLE bool forget(const QString &id);
     Q_INVOKABLE bool setPreference(const QString &id, bool automatic);
+    void setSetupWindow(QWindow *window) { m_setupWindow = window; }
+    QWindow *activeViewer() const { return m_videoHandle ? m_viewer.data() : nullptr; }
     Q_INVOKABLE void setViewer(QWindow *viewer);
     Q_INVOKABLE void bringDirect();
     Q_INVOKABLE void toggleDirect();
@@ -120,6 +122,7 @@ private:
     void layoutViewer();
     void releaseViewer();
     quintptr viewerHandle() const;
+    QPointer<QWindow> m_setupWindow;
     QPointer<QWindow> m_viewer;
     quintptr m_videoHandle = 0;
     bool singleScreenSession() const;
