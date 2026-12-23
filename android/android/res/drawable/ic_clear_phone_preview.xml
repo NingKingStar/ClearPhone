@@ -1,8 +1,90 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
-    <path android:fillColor="#10323B" android:pathData="M24,0 A24,24 0,1 1,24,48 A24,24 0,1 1,24,0Z"/>
-    <path android:strokeWidth="2.1" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeColor="#F0FAF6" android:fillColor="#00000000" android:pathData="M21,12 L15,12 Q12,12 12,15 L12,32 Q12,35 15,35 L23,35 Q26,35 26,32 L26,26 M17,31 L21,31"/>
-    <path android:strokeWidth="2.3" android:strokeLineCap="round" android:fillColor="#00000000" android:strokeColor="#6BEBBE" android:pathData="M24,12 C30,12 36,18 36,24 M24,17 C28,17 31,20 31,24"/>
-    <path android:fillColor="#6BEBBE" android:pathData="M24,20 A2.4,2.4 0,1 1,24,24.8 A2.4,2.4 0,1 1,24,20Z"/>
-    <path android:fillColor="#6BEBBE" android:pathData="M34,26 A7,7 0,1 1,34,40 A7,7 0,1 1,34,26Z"/>
-    <path android:strokeWidth="1.4" android:strokeLineJoin="round" android:strokeLineCap="round" android:fillColor="#00000000" android:strokeColor="#10323B" android:pathData="M35,29.5 L31.8,33.6 L36.3,33.6 M35,29.5 L35,36.4"/>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="256"
+    android:viewportHeight="256">
+    <!-- Full-bleed smooth Liquid Platinum gradient (clean under circle / squircle / teardrop masks) -->
+    <path android:pathData="M0,0h256v256h-256z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="0"
+                android:startY="0"
+                android:endX="256"
+                android:endY="256">
+                <item android:offset="0" android:color="#FFFFFF" />
+                <item android:offset="1" android:color="#E2E7F0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Rear anodized obsidian PC monitor plane (within safe zone) -->
+    <group
+        android:translateX="128"
+        android:translateY="128"
+        android:scaleX="1.12"
+        android:scaleY="1.12">
+        <group
+            android:translateX="-128"
+            android:translateY="-128">
+            <path android:pathData="M98,70h94a16,16 0 0,1 16,16v66a16,16 0 0,1 -16,16h-94a16,16 0 0,1 -16,-16v-66a16,16 0 0,1 16,-16z">
+                <aapt:attr name="android:fillColor">
+                    <gradient
+                        android:type="linear"
+                        android:startX="145"
+                        android:startY="70"
+                        android:endX="145"
+                        android:endY="168">
+                        <item android:offset="0" android:color="#262B37" />
+                        <item android:offset="1" android:color="#10131A" />
+                    </gradient>
+                </aapt:attr>
+            </path>
+            <!-- Inner subtle monitor rim -->
+            <path
+                android:fillColor="#00000000"
+                android:strokeColor="#24FFFFFF"
+                android:strokeWidth="1.5"
+                android:pathData="M101,77.5h88a9.5,9.5 0 0,1 9.5,9.5v54a9.5,9.5 0 0,1 -9.5,9.5h-88a9.5,9.5 0 0,1 -9.5,-9.5v-54a9.5,9.5 0 0,1 9.5,-9.5z" />
+            <!-- Minimalist stand bar -->
+            <path
+                android:fillColor="#3812151C"
+                android:pathData="M128,175h38a2.5,2.5 0 0,1 2.5,2.5a2.5,2.5 0 0,1 -2.5,2.5h-38a2.5,2.5 0 0,1 -2.5,-2.5a2.5,2.5 0 0,1 2.5,-2.5z" />
+
+            <!-- Hairline bridge bar -->
+            <path
+                android:fillColor="#4DFFFFFF"
+                android:pathData="M132,117.5h19a1.5,1.5 0 0,1 1.5,1.5a1.5,1.5 0 0,1 -1.5,1.5h-19a1.5,1.5 0 0,1 -1.5,-1.5a1.5,1.5 0 0,1 1.5,-1.5z" />
+            <!-- Champagne bronze active sync node -->
+            <path
+                android:fillColor="#9E7528"
+                android:pathData="M172,108.5a10.5,10.5 0 1,1 0,21a10.5,10.5 0 1,1 0,-21z" />
+            <path
+                android:fillColor="#CFA450"
+                android:pathData="M170.3,110a7.2,7.2 0 1,1 0,14.4a7.2,7.2 0 1,1 0,-14.4z" />
+            <path
+                android:fillColor="#B3FFF3D2"
+                android:pathData="M168.5,112.8a2.4,2.4 0 1,1 0,4.8a2.4,2.4 0 1,1 0,-4.8z" />
+
+            <!-- Soft contact shadow under overlapping phone plane -->
+            <path
+                android:fillColor="#260D111A"
+                android:pathData="M68,88h44a16,16 0 0,1 16,16v78a16,16 0 0,1 -16,16h-44a16,16 0 0,1 -16,-16v-78a16,16 0 0,1 16,-16z" />
+            <!-- Front frosted platinum vertical phone plane -->
+            <path
+                android:fillColor="#F2F7F9FC"
+                android:strokeColor="#2E12151C"
+                android:strokeWidth="2"
+                android:pathData="M64,81h44a16,16 0 0,1 16,16v78a16,16 0 0,1 -16,16h-44a16,16 0 0,1 -16,-16v-78a16,16 0 0,1 16,-16z" />
+            <!-- Phone speaker pill -->
+            <path
+                android:fillColor="#2E12151C"
+                android:pathData="M75.5,91h21a2,2 0 0,1 2,2a2,2 0 0,1 -2,2h-21a2,2 0 0,1 -2,-2a2,2 0 0,1 2,-2z" />
+            <!-- Phone inner screen tint -->
+            <path
+                android:fillColor="#1012151C"
+                android:pathData="M67,104h38a8,8 0 0,1 8,8v56a8,8 0 0,1 -8,8h-38a8,8 0 0,1 -8,-8v-56a8,8 0 0,1 8,-8z" />
+        </group>
+    </group>
 </vector>

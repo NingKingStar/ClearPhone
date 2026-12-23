@@ -191,21 +191,41 @@ void WindowHotkey::createTray()
 
 QIcon WindowHotkey::trayIcon() const
 {
+    QIcon icon;
+    const QStringList paths = {
+        QStringLiteral(":/clearphone/clearphone-16.png"),
+        QStringLiteral(":/clearphone/clearphone-32.png"),
+        QStringLiteral(":/clearphone/clearphone.png")
+    };
+    for (const QString &path : paths) {
+        const QPixmap loaded(path);
+        if (!loaded.isNull())
+            icon.addPixmap(loaded);
+    }
+    if (!icon.isNull())
+        return icon;
+
     QPixmap pixmap(64, 64);
     pixmap.fill(Qt::transparent);
     QPainter painter(&pixmap);
     painter.setRenderHint(QPainter::Antialiasing);
+    QLinearGradient base(0, 0, 64, 64);
+    base.setColorAt(0.0, QColor(QStringLiteral("#FFFFFF")));
+    base.setColorAt(1.0, QColor(QStringLiteral("#E4E8F0")));
+    painter.setBrush(base);
+    painter.setPen(QPen(QColor(18, 21, 28, 26), 1.0));
+    painter.drawRoundedRect(QRectF(2, 2, 60, 60), 14.5, 14.5);
     painter.setPen(Qt::NoPen);
-    painter.setBrush(QColor(QStringLiteral("#17232d")));
-    painter.drawRoundedRect(QRectF(4, 4, 56, 56), 14, 14);
-    painter.setBrush(Qt::white);
-    painter.drawRoundedRect(QRectF(14, 14, 31, 25), 5, 5);
-    painter.drawRect(QRectF(20, 42, 19, 4));
-    painter.drawRect(QRectF(28, 37, 3, 7));
-    painter.setBrush(QColor(QStringLiteral("#f5f4f0")));
-    painter.drawRoundedRect(QRectF(39, 25, 14, 27), 4, 4);
-    painter.setBrush(QColor(QStringLiteral("#75c592")));
-    painter.drawRoundedRect(QRectF(43, 30, 6, 15), 2, 2);
+    painter.setBrush(QColor(QStringLiteral("#171B24")));
+    painter.drawRoundedRect(QRectF(21, 16.5, 32, 24), 4.5, 4.5);
+    painter.setBrush(QColor(18, 21, 28, 56));
+    painter.drawRoundedRect(QRectF(32, 42.5, 11, 1.5), 0.75, 0.75);
+    painter.setBrush(QColor(QStringLiteral("#F7F9FC")));
+    painter.setPen(QPen(QColor(18, 21, 28, 48), 1.0));
+    painter.drawRoundedRect(QRectF(12, 19, 19, 30.5), 4.5, 4.5);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor(QStringLiteral("#9E7528")));
+    painter.drawEllipse(QPointF(43.5, 28.5), 2.8, 2.8);
     return QIcon(pixmap);
 }
 

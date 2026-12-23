@@ -300,7 +300,9 @@ public final class MirrorService extends Service {
         n.createNotificationChannel(new NotificationChannel(CHANNEL,"屏幕共享",NotificationManager.IMPORTANCE_LOW));
         PendingIntent open=PendingIntent.getActivity(this,1,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
         PendingIntent stop=PendingIntent.getService(this,2,new Intent(this,MirrorService.class).setAction(STOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
-        return new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_menu_view)
+        int smallIcon=getResources().getIdentifier("ic_clear_phone_stat","drawable",getPackageName());
+        if(smallIcon==0)smallIcon=android.R.drawable.ic_menu_view;
+        return new Notification.Builder(this,CHANNEL).setSmallIcon(smallIcon)
                 .setContentTitle(grantRequired?"轻投屏：等待重新授权":"轻投屏：局域网连接")
                 .setContentText(grantRequired?"画面和控制已停止；可打开轻投屏重新授权，或点「停止」断开。":"仅本地配对电脑；点「停止」可结束本次共享。").setContentIntent(open).setOngoing(true)
                 .addAction(new Notification.Action.Builder(null,"停止",stop).build()).build();

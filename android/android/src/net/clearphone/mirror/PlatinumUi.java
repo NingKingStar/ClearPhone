@@ -137,14 +137,43 @@ final class PlatinumUi {
         protected void onDraw(Canvas canvas) {
             float s = Math.min(getWidth(), getHeight());
             float d = getResources().getDisplayMetrics().density;
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(1.5f * d);
-            paint.setColor(ink);
-            RectF frame = new RectF(s * .14f, s * .22f, s * .86f, s * .78f);
-            canvas.drawRoundRect(frame, s * .14f, s * .14f, paint);
+            float ox = (getWidth() - s) / 2f;
+            float oy = (getHeight() - s) / 2f;
+
+            // Scheme B: Dual-Plane Mirror app mark
+            // Rear PC monitor plane
             paint.setStyle(Paint.Style.FILL);
-            paint.setColor(COPPER);
-            canvas.drawCircle(s * .5f, s * .5f, s * .105f, paint);
+            paint.setColor(ink);
+            RectF monitor = new RectF(ox + s * .32f, oy + s * .22f, ox + s * .92f, oy + s * .68f);
+            canvas.drawRoundRect(monitor, s * .10f, s * .10f, paint);
+
+            // Minimalist stand bar
+            paint.setColor(ink & 0x00FFFFFF | 0x42000000);
+            RectF stand = new RectF(ox + s * .52f, oy + s * .72f, ox + s * .74f, oy + s * .765f);
+            canvas.drawRoundRect(stand, s * .025f, s * .025f, paint);
+
+            // Subtle bridge bar & champagne bronze active sync dot on monitor
+            paint.setColor(0x52FFFFFF);
+            RectF bridge = new RectF(ox + s * .52f, oy + s * .435f, ox + s * .64f, oy + s * .465f);
+            canvas.drawRoundRect(bridge, s * .015f, s * .015f, paint);
+            paint.setColor(0xFFC5973D);
+            canvas.drawCircle(ox + s * .755f, oy + s * .45f, s * .068f, paint);
+
+            // Front frosted platinum phone plane
+            RectF phone = new RectF(ox + s * .09f, oy + s * .28f, ox + s * .455f, oy + s * .84f);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(0xF5F7F9FC);
+            canvas.drawRoundRect(phone, s * .09f, s * .09f, paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(Math.max(1f, 0.9f * d));
+            paint.setColor(0x3812151C);
+            canvas.drawRoundRect(phone, s * .09f, s * .09f, paint);
+
+            // Phone speaker bar
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(0x3612151C);
+            RectF speaker = new RectF(ox + s * .205f, oy + s * .345f, ox + s * .34f, oy + s * .375f);
+            canvas.drawRoundRect(speaker, s * .015f, s * .015f, paint);
         }
     }
 

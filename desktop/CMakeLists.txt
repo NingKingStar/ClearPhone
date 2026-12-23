@@ -73,6 +73,16 @@ qt_add_executable(ClearPhone WIN32
     src/VideoItem.h
     src/WindowHotkey.cpp
     src/WindowHotkey.h
+    res/clearphone.rc
+)
+
+qt_add_resources(ClearPhone "clearphone_icons"
+    PREFIX "/clearphone"
+    BASE "res"
+    FILES
+        res/clearphone.png
+        res/clearphone-32.png
+        res/clearphone-16.png
 )
 
 target_link_libraries(ClearPhone PRIVATE

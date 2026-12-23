@@ -266,20 +266,87 @@ ApplicationWindow {
                     spacing: 8
                     z: 2
 
-                    Rectangle {
-                        Layout.preferredWidth: 23
-                        Layout.preferredHeight: 23
-                        radius: 7
-                        color: "transparent"
-                        border.width: 1.5
-                        border.color: root.viewing ? "#F3F4F6" : "#12151C"
+                    Item {
+                        Layout.preferredWidth: 24
+                        Layout.preferredHeight: 24
 
+                        // Scheme B: Dual-Plane Mirror app mark
                         Rectangle {
-                            anchors.centerIn: parent
-                            width: 6
-                            height: 6
-                            radius: 3
-                            color: "#997126"
+                            anchors.fill: parent
+                            radius: 6
+                            gradient: Gradient {
+                                GradientStop { position: 0.0; color: root.viewing ? "#252A36" : "#FFFFFF" }
+                                GradientStop { position: 1.0; color: root.viewing ? "#14171F" : "#E4E8F0" }
+                            }
+                            border.width: 1
+                            border.color: root.viewing ? "#26FFFFFF" : "#1F12151C"
+                        }
+
+                        // Rear PC monitor plane
+                        Rectangle {
+                            x: 7.5
+                            y: 5.5
+                            width: 12.5
+                            height: 9.5
+                            radius: 2
+                            gradient: Gradient {
+                                GradientStop { position: 0.0; color: root.viewing ? "#3A4252" : "#262B37" }
+                                GradientStop { position: 1.0; color: root.viewing ? "#232833" : "#10131A" }
+                            }
+                            border.width: root.viewing ? 1 : 0
+                            border.color: "#2EFFFFFF"
+
+                            Rectangle {
+                                x: 4.5
+                                y: 3.7
+                                width: 2.2
+                                height: 0.8
+                                radius: 0.4
+                                color: "#4DFFFFFF"
+                            }
+
+                            Rectangle {
+                                x: 7.6
+                                y: 3.0
+                                width: 2.6
+                                height: 2.6
+                                radius: 1.3
+                                color: "#C5973D"
+                            }
+                        }
+
+                        // Subtle stand bar
+                        Rectangle {
+                            x: 11.8
+                            y: 16.0
+                            width: 4.6
+                            height: 0.9
+                            radius: 0.45
+                            color: root.viewing ? "#4DFFFFFF" : "#3812151C"
+                        }
+
+                        // Front frosted platinum phone plane
+                        Rectangle {
+                            x: 4.0
+                            y: 6.8
+                            width: 7.6
+                            height: 12.0
+                            radius: 2
+                            gradient: Gradient {
+                                GradientStop { position: 0.0; color: "#FFFFFF" }
+                                GradientStop { position: 1.0; color: "#DCE2EC" }
+                            }
+                            border.width: 1
+                            border.color: "#3312151C"
+
+                            Rectangle {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                y: 1.5
+                                width: 2.6
+                                height: 0.8
+                                radius: 0.4
+                                color: "#3612151C"
+                            }
                         }
                     }
 

@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="bBase" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#E4E8F0"/>
+    </linearGradient>
+    <linearGradient id="bDesk" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#262B37"/>
+      <stop offset="100%" stop-color="#10131A"/>
+    </linearGradient>
+    <linearGradient id="bPhone" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.96"/>
+      <stop offset="100%" stop-color="#DCE2EC" stop-opacity="0.94"/>
+    </linearGradient>
+    <radialGradient id="bBronze" cx="38%" cy="32%" r="70%">
+      <stop offset="0%" stop-color="#DFBC74"/>
+      <stop offset="60%" stop-color="#9E7528"/>
+      <stop offset="100%" stop-color="#6F5017"/>
+    </radialGradient>
+    <filter id="bSh" x="-25%" y="-25%" width="150%" height="150%">
+      <feDropShadow dx="4" dy="8" stdDeviation="8" flood-color="#0D111A" flood-opacity="0.28"/>
+    </filter>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="58" fill="url(#bBase)"/>
+  <rect x="8.75" y="8.75" width="238.5" height="238.5" rx="57.25" fill="none" stroke="#12151C" stroke-opacity="0.1" stroke-width="1.5"/>
+  <!-- Rear PC Monitor Plane -->
+  <rect x="84" y="66" width="128" height="96" rx="18" fill="url(#bDesk)"/>
+  <rect x="92" y="74" width="112" height="80" rx="12" fill="none" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="1.5"/>
+  <!-- Subtle horizontal stand line -->
+  <rect x="128" y="170" width="44" height="6" rx="3" fill="#12151C" fill-opacity="0.22"/>
+  <!-- Front Frosted Platinum Phone Plane -->
+  <g filter="url(#bSh)">
+    <rect x="48" y="76" width="76" height="122" rx="18" fill="url(#bPhone)"/>
+    <rect x="49" y="77" width="74" height="120" rx="17" fill="none" stroke="#12151C" stroke-opacity="0.18" stroke-width="2"/>
+  </g>
+  <rect x="74" y="87" width="24" height="4.5" rx="2.25" fill="#12151C" fill-opacity="0.18"/>
+  <!-- Active Screen Inner Hint -->
+  <rect x="59" y="100" width="54" height="74" rx="10" fill="#12151C" fill-opacity="0.06"/>
+  <!-- Bronze Active Sync Node -->
+  <circle cx="174" cy="114" r="11" fill="url(#bBronze)"/>
+  <circle cx="171" cy="110.5" r="2.6" fill="#FFF3D2" fill-opacity="0.7"/>
+  <!-- Hairline Bridge Indicator -->
+  <rect x="131" y="112.5" width="22" height="3" rx="1.5" fill="#FFFFFF" fill-opacity="0.28"/>
+</svg>
