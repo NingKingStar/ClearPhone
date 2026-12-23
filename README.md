@@ -1,8 +1,8 @@
 # ClearPhone 轻投屏
 
-[下载 Windows x64 便携包](https://github.com/NingKingStar/ClearPhone/releases/download/v0.13.6/ClearPhone-Windows-x64-0.13.6.zip) · [English](README.en.md) · [全部版本](https://github.com/NingKingStar/ClearPhone/releases) · [下载 Android 0.12.1 预览 APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Android-0.12.1-preview.apk)
+[下载 Windows x64 便携包](https://github.com/NingKingStar/ClearPhone/releases/download/v0.13.7/ClearPhone-Windows-x64-0.13.7.zip) · [English](README.en.md) · [全部版本](https://github.com/NingKingStar/ClearPhone/releases) · [下载 Android 0.12.1 预览 APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Android-0.12.1-preview.apk)
 
-在 Windows 上查看并操作自己的 Android 手机。ClearPhone 0.13.6 使用 **Qt 6.8 Quick 与 C++20** 重写桌面端，不再依赖 Node.js、Edge、Chrome 或 .NET/C#。直控成功后任务栏只保留投屏窗口，结束直控后自动返回原设置页。本次发布 Windows 便携包和 Android 0.12.4 源码。由于本地 APK 的签名与已发布的 0.12.1 不同，本次不分发新 APK。已安装的安卓端可继续使用。Android 0.12.4 采用「浅铂金 · Liquid Platinum」双端改版界面，继续兼容原有局域网配对与投屏协议，并在没有硬件 H.264 编码器时改用同画质的软件编码。
+在 Windows 上查看并操作自己的 Android 手机。ClearPhone 0.13.7 使用 **Qt 6.8 Quick 与 C++20** 重写桌面端，不再依赖 Node.js、Edge、Chrome 或 .NET/C#。直控成功后任务栏只保留投屏窗口，结束直控后自动返回原设置页。本次发布 Windows 便携包和 Android 0.12.4 源码。由于本地 APK 的签名与已发布的 0.12.1 不同，本次不分发新 APK。已安装的安卓端可继续使用。Android 0.12.4 采用「浅铂金 · Liquid Platinum」双端改版界面，继续兼容原有局域网配对与投屏协议，并在没有硬件 H.264 编码器时改用同画质的软件编码。
 
 桌面端保留了两条主要使用路径：
 
@@ -20,6 +20,10 @@
 ## 手机直控
 
 在电脑选择「手机直控」，按需刷新设备，设置画质与帧率上限、声音播放，然后开始直控。
+
+点击直控画面里的手机输入框，即可用电脑键盘打字。用 Windows 输入法选字后，确认的文字会发送到手机。支持退格、回车、方向键和 Ctrl+V。切换到其他窗口、隐藏直控或用手机接管后会停止转发。局域网投屏仍只支持触控与导航。
+
+中文等非 ASCII 文字及 Ctrl+V 会使用手机的粘贴功能，覆盖手机剪贴板。请避免用此方式输入敏感信息。禁止粘贴的应用或输入框可能无法接收这类文字。电脑和手机之间的剪贴板自动同步保持关闭。
 
 | 方式 | 首次连接步骤 |
 | --- | --- |
@@ -103,7 +107,7 @@ powershell -ExecutionPolicy Bypass -File .\desktop\package-windows.ps1
 脚本会构建 Release 程序，调用 `windeployqt` 收集 Qt 运行库和 QML 插件，复制四个 FFmpeg DLL、scrcpy、文档和许可，先对暂存目录执行离屏启动检查，再生成：
 
 ```text
-dist\ClearPhone-Windows-x64-0.13.6.zip
+dist\ClearPhone-Windows-x64-0.13.7.zip
 dist\SHA256SUMS.txt
 ```
 
@@ -113,7 +117,9 @@ dist\SHA256SUMS.txt
 
 ### 验证范围
 
-在 Windows 上运行 `desktop/tests/input-probe/build.ps1`，将生成的 `desktop/build/input-probe/probe.apk` 安装到测试模拟器。设置 `CLEARPHONE_EMULATOR_SERIAL` 和 `CLEARPHONE_INPUT_PROBE=1` 后运行 `ClearPhoneTests.exe directEmulatorPolicy`，检查熄屏、缩放、切换和双端亮屏时的点击、长按、拖动和滚轮坐标。设置 `CLEARPHONE_RECENTS_TEST_SERIAL` 为同一模拟器序列号，并设置 `CLEARPHONE_SETTINGS_SCROLL=1`，运行 `ClearPhoneTests.exe directRecentsOnDevice` 检查设置列表滚动和连续两次多任务操作。测试会移动鼠标、切换亮屏状态，请保持窗口无遮挡。
+在 Windows 上运行 `desktop/tests/input-probe/build.ps1`，将生成的 `desktop/build/input-probe/probe.apk` 安装到测试模拟器。设置 `CLEARPHONE_EMULATOR_SERIAL` 和 `CLEARPHONE_INPUT_PROBE=1` 后运行 `ClearPhoneTests.exe directEmulatorPolicy`，检查熄屏、缩放、切换和双端亮屏时的中英文输入、编辑键、触控和滚轮坐标。启用 Windows 中文拼音后可加设 `CLEARPHONE_PINYIN_PROBE=1`，验证键入 nihao 再按空格能提交「你好」。测试会移动鼠标、发送按键、更新模拟器剪贴板并切换亮屏状态，请保持窗口无遮挡且不要切换焦点。测试输入框会将测试内容写入模拟器日志，请勿输入私人信息。
+
+设置 `CLEARPHONE_RECENTS_TEST_SERIAL` 为同一模拟器序列号，并设置 `CLEARPHONE_SETTINGS_SCROLL=1`，运行 `ClearPhoneTests.exe directRecentsOnDevice` 检查设置列表滚动和连续两次多任务操作。
 
 当前自动化已覆盖协议、身份认证、TLS、两个投屏方向、附近审批、视频解码、手势原始事件和主要媒体流程。真实 Windows GUI 已验证启动布局、网卡枚举、页面切换、二维码与倒计时、滚动设置、等待状态和返回流程。Android 模拟器上的局域网测试（`lanEmulatorFlow`，模拟电脑端 TLS 服务 + 真实 APK）验证了完整配对、TLS、视频帧、无障碍开关后触控状态切换、连续手势分段完成真实拖拽并滚动系统设置列表，以及系统 Home 导航。直控模拟器策略测试（`directEmulatorPolicy`）覆盖单端/双端参数、一次电源键接管手机、切回电脑后熄灭手机屏、快捷键隐藏/恢复、锁屏暂停与手动恢复，以及导航条紧贴手机画面下方、与画面等宽对齐且不遮挡画面。
 

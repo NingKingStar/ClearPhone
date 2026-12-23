@@ -18,6 +18,7 @@
 namespace clearphone {
 
 class DeviceStore;
+class DirectKeyboard;
 
 class DirectController : public QObject {
     Q_OBJECT
@@ -32,6 +33,8 @@ class DirectController : public QObject {
     Q_PROPERTY(int dockWidth READ dockWidth NOTIFY dockChanged)
     Q_PROPERTY(int dockHeight READ dockHeight NOTIFY dockChanged)
     Q_PROPERTY(bool phoneActive READ phoneActive NOTIFY statusChanged)
+    Q_PROPERTY(bool keyboardReady READ keyboardReady NOTIFY statusChanged)
+    Q_PROPERTY(bool keyboardFailed READ keyboardFailed NOTIFY statusChanged)
     Q_PROPERTY(int actualFps READ actualFps NOTIFY statusChanged)
     Q_PROPERTY(QString notice READ notice NOTIFY statusChanged)
     Q_PROPERTY(QString error READ error NOTIFY statusChanged)
@@ -73,6 +76,11 @@ public:
     void setSetupWindow(QWindow *window) { m_setupWindow = window; }
     QWindow *activeViewer() const { return m_videoHandle ? m_viewer.data() : nullptr; }
     Q_INVOKABLE void setViewer(QWindow *viewer);
+    bool keyboardReady() const;
+    bool keyboardFailed() const;
+    Q_INVOKABLE void sendText(const QString &text);
+    Q_INVOKABLE void sendKey(int key, int modifiers);
+    Q_INVOKABLE void cancelTyping();
     Q_INVOKABLE void bringDirect();
     Q_INVOKABLE void takeOverComputer();
     Q_INVOKABLE void toggleDirect();
@@ -129,6 +137,8 @@ private:
     ViewerAspect m_aspect;
     QPointer<QWindow> m_viewer;
     quintptr m_videoHandle = 0;
+    DirectKeyboard *m_keyboard = nullptr;
+    bool canType() const;
     bool singleScreenSession() const;
     int phoneDisplayState(const QString &serial) const;
     int phoneWakefulness(const QString &serial, QString *sleepReason = nullptr) const;

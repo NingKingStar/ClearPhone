@@ -21,7 +21,8 @@ Push-Location $output
 try {
     $env:JAVA_HOME = $Jdk
     Invoke-ProbeTool "$Jdk\bin\javac.exe" --release 17 -classpath $jar -d classes "$PSScriptRoot\Probe.java"
-    Invoke-ProbeTool "$tools\d8.bat" --lib $jar --min-api 28 classes/org/clearphone/testinput/Probe.class
+    $classFiles = @(Get-ChildItem -LiteralPath classes -Filter '*.class' -Recurse | ForEach-Object FullName)
+    Invoke-ProbeTool "$tools\d8.bat" --lib $jar --min-api 28 @classFiles
     Invoke-ProbeTool "$tools\aapt.exe" package -f -M "$PSScriptRoot\AndroidManifest.xml" -I $jar -F probe.apk
     Invoke-ProbeTool "$tools\aapt.exe" add probe.apk classes.dex
     Invoke-ProbeTool "$tools\apksigner.bat" sign --ks $store --ks-pass pass:android probe.apk

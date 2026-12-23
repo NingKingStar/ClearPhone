@@ -1,8 +1,8 @@
 # ClearPhone
 
-[Download for Windows x64](https://github.com/NingKingStar/ClearPhone/releases/download/v0.13.6/ClearPhone-Windows-x64-0.13.6.zip) · [中文](README.md) · [All releases](https://github.com/NingKingStar/ClearPhone/releases) · [Download Android 0.12.1 preview APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Android-0.12.1-preview.apk)
+[Download for Windows x64](https://github.com/NingKingStar/ClearPhone/releases/download/v0.13.7/ClearPhone-Windows-x64-0.13.7.zip) · [中文](README.md) · [All releases](https://github.com/NingKingStar/ClearPhone/releases) · [Download Android 0.12.1 preview APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Android-0.12.1-preview.apk)
 
-View and control your own Android phone on Windows. ClearPhone 0.13.6 uses **Qt 6.8 Quick and C++20** and no longer depends on Node.js, Edge, Chrome, or .NET/C#. During direct control, only the viewer appears on the taskbar. Ending the session restores the original setup page. This release includes the Windows portable build and Android 0.12.4 source. The local APK signature differs from the published 0.12.1 signature, so no new APK is distributed. Existing Android installations can continue to be used. Android 0.12.4 introduces the shared Liquid Platinum redesign, remains compatible with the existing LAN pairing and mirroring protocol, and falls back to software encoding at the same quality when a hardware H.264 encoder is unavailable.
+View and control your own Android phone on Windows. ClearPhone 0.13.7 uses **Qt 6.8 Quick and C++20** and no longer depends on Node.js, Edge, Chrome, or .NET/C#. During direct control, only the viewer appears on the taskbar. Ending the session restores the original setup page. This release includes the Windows portable build and Android 0.12.4 source. The local APK signature differs from the published 0.12.1 signature, so no new APK is distributed. Existing Android installations can continue to be used. Android 0.12.4 introduces the shared Liquid Platinum redesign, remains compatible with the existing LAN pairing and mirroring protocol, and falls back to software encoding at the same quality when a hardware H.264 encoder is unavailable.
 
 The desktop app keeps two main workflows:
 
@@ -20,6 +20,10 @@ The desktop and Android apps share the **Liquid Platinum** visual and interactio
 ## Direct control
 
 Select **手机直控** (direct control) on the PC, refresh the device list as needed, set the quality and maximum frame rate and audio destination, then start control.
+
+Click a phone text field in the direct-control viewer to type with the PC keyboard. Windows IME text is sent when you confirm a candidate. Backspace, Enter, arrow keys and Ctrl+V are supported. Switching windows, hiding the viewer or taking over on the phone stops forwarding. LAN mirroring still supports only touch and navigation.
+
+Non-ASCII text such as Chinese and Ctrl+V use Android paste and replace the phone clipboard. Avoid entering sensitive information this way. Apps or fields that block paste may reject this text. Automatic clipboard sync between the PC and phone stays off.
 
 | Method | First connection |
 | --- | --- |
@@ -103,7 +107,7 @@ powershell -ExecutionPolicy Bypass -File .\desktop\package-windows.ps1
 The script builds Release, runs `windeployqt` to collect Qt runtime libraries and QML plugins, copies the four FFmpeg DLLs, scrcpy, documentation, and licenses, performs an offscreen startup check on the staged files, and then produces:
 
 ```text
-dist\ClearPhone-Windows-x64-0.13.6.zip
+dist\ClearPhone-Windows-x64-0.13.7.zip
 dist\SHA256SUMS.txt
 ```
 
@@ -113,7 +117,9 @@ Use `-QtDir` to select another Qt installation or `-SkipBuild` to reuse an exist
 
 ### Verification scope
 
-On Windows, run `desktop/tests/input-probe/build.ps1` and install `desktop/build/input-probe/probe.apk` on the test emulator. Set `CLEARPHONE_EMULATOR_SERIAL` and `CLEARPHONE_INPUT_PROBE=1`, then run `ClearPhoneTests.exe directEmulatorPolicy` to check click, long press, drag and wheel coordinates with the panel off, after resizing, after handover and with both displays on. Set `CLEARPHONE_RECENTS_TEST_SERIAL` to the same emulator serial and `CLEARPHONE_SETTINGS_SCROLL=1`, then run `ClearPhoneTests.exe directRecentsOnDevice` to check Settings scrolling and two consecutive Recents actions. Keep the viewer unobstructed. These tests move the pointer and change display power.
+On Windows, run `desktop/tests/input-probe/build.ps1` and install `desktop/build/input-probe/probe.apk` on the test emulator. Set `CLEARPHONE_EMULATOR_SERIAL` and `CLEARPHONE_INPUT_PROBE=1`, then run `ClearPhoneTests.exe directEmulatorPolicy` to check English and Chinese input, editing keys, touch and wheel coordinates with the panel off, after resizing, after handover and with both displays on. With Windows Pinyin active, also set `CLEARPHONE_PINYIN_PROBE=1` to verify that typing nihao and pressing Space commits “你好”. Tests move the pointer, send keystrokes, replace the emulator clipboard and change display power. Keep the viewer unobstructed and avoid switching focus. The test field logs its contents on the emulator. Do not enter personal information.
+
+Set `CLEARPHONE_RECENTS_TEST_SERIAL` to the same emulator serial and `CLEARPHONE_SETTINGS_SCROLL=1`, then run `ClearPhoneTests.exe directRecentsOnDevice` to check Settings scrolling and two consecutive Recents actions.
 
 Automation currently covers protocols, identity and authentication, TLS, both mirroring directions, nearby approval, video decoding, raw gesture events, and the main media flow. The real Windows GUI has been checked for startup layout, adapter enumeration, page transitions, QR code and countdown, scrolling settings, waiting state, and return flow. The Android emulator LAN test (`lanEmulatorFlow`, a mock PC TLS server plus the real APK) exercises the complete pairing and TLS path, video frames, touch-capability flips when accessibility is toggled, continuous real drag gestures scrolling the Settings list, and Android Home navigation. The direct-control emulator policy test (`directEmulatorPolicy`) covers single/dual-screen arguments, one-power-press takeover of the phone, turning the phone display off when returning to the PC, shortcut hide/restore, lock pause and manual recovery, and the navigation bar attaching flush below the video frame with matching width and no overlap. The standalone portable package also receives a clean-environment startup smoke test.
 

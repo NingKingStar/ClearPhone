@@ -14,6 +14,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QHostAddress>
+#include <QInputMethodEvent>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkInterface>
@@ -2037,11 +2038,13 @@ void ClearPhoneTests::directEmulatorPolicy()
     };
     const auto exerciseInput = [&](HWND player) {
         QVERIFY(player);
-        adbShell({"am", "start", "-W", "-n", "org.clearphone.testinput/.Probe"});
+        adbShell({"am", "start", "-S", "-W", "-n", "org.clearphone.testinput/.Probe"});
         QTRY_VERIFY(focusedApp().contains("org.clearphone.testinput"));
         QTest::qWait(700);
+        const auto probePid = adbShell({"pidof", "org.clearphone.testinput"}).trimmed();
+        QVERIFY(probePid.toInt() > 0);
         const auto events = [&] {
-            return adbShell({"logcat", "-d", "-v", "raw", "-s", "CPInput:I"});
+            return adbShell({"logcat", "--pid=" + probePid, "-d", "-v", "raw", "-s", "CPInput:I"});
         };
         const QString before = events();
         const QRect box = clientRect(player);
@@ -2059,6 +2062,99 @@ void ClearPhoneTests::directEmulatorPolicy()
             PostMessageW(player, msg, buttons, MAKELPARAM(px, py));
             QTest::qWait(55);
         };
+        direct.bringDirect();
+        QVERIFY(SetWindowPos(host, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE));
+        const int textX = box.width() / 2, textY = box.height() / 10;
+        SetCursorPos(box.x() + textX, box.y() + textY);
+        QTest::qWait(120);
+        QCOMPARE(WindowFromPoint(POINT{box.x() + textX, box.y() + textY}), player);
+        INPUT mouse[2]{};
+        mouse[0].type = mouse[1].type = INPUT_MOUSE;
+        mouse[0].mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
+        mouse[1].mi.dwFlags = MOUSEEVENTF_LEFTUP;
+        QCOMPARE(SendInput(2, mouse, sizeof(INPUT)), UINT(2));
+        QTRY_COMPARE(GetForegroundWindow(), host);
+        QTest::qWait(350);
+        const auto clicked = events();
+        QVERIFY2(clicked.contains("EDITOR true") && clicked.contains("ACTION_UP"), qPrintable(clicked));
+        QTRY_VERIFY_WITH_TIMEOUT(direct.keyboardReady(), 5000);
+        QTRY_COMPARE(GetFocus(), host);
+        auto *receiver = viewer->findChild<QQuickItem *>("directKeyboard");
+        QVERIFY(receiver);
+        QTRY_VERIFY(receiver->hasActiveFocus());
+        const auto type = [&](const QString &value) {
+            for (QChar c : value) {
+                QCOMPARE(GetForegroundWindow(), host);
+                QCOMPARE(GetFocus(), host);
+                INPUT pair[2]{};
+                pair[0].type = INPUT_KEYBOARD;
+                pair[0].ki.wScan = c.unicode();
+                pair[0].ki.dwFlags = KEYEVENTF_UNICODE;
+                pair[1] = pair[0];
+                pair[1].ki.dwFlags |= KEYEVENTF_KEYUP;
+                QCOMPARE(SendInput(2, pair, sizeof(INPUT)), UINT(2));
+                QTest::qWait(55);
+            }
+        };
+        const auto press = [&](WORD vk) {
+            QCOMPARE(GetForegroundWindow(), host);
+            QCOMPARE(GetFocus(), host);
+            INPUT pair[2]{};
+            pair[0].type = INPUT_KEYBOARD;
+            pair[0].ki.wVk = vk;
+            pair[0].ki.wScan = MapVirtualKeyW(vk, MAPVK_VK_TO_VSC);
+            pair[1] = pair[0];
+            pair[1].ki.dwFlags = KEYEVENTF_KEYUP;
+            QCOMPARE(SendInput(2, pair, sizeof(INPUT)), UINT(2));
+            QTest::qWait(60);
+        };
+        const auto typed = [&] { return events().mid(before.size()); };
+        press('A');
+        QTest::qWait(350);
+        if (receiver->property("inputMethodComposing").toBool())
+            press(VK_RETURN); // Confirm the literal "a" in Windows Pinyin.
+        QTest::qWait(350);
+        QVERIFY2(typed().contains("TEXT [a]"), qPrintable(typed()));
+        type(QStringLiteral("Z9中文"));
+        QTest::qWait(500);
+        QVERIFY2(typed().contains("TEXT [aZ9中文]"), qPrintable(typed()));
+        press(VK_BACK);
+        press(VK_LEFT);
+        press(VK_SPACE);
+        press(VK_END);
+        press(VK_RETURN);
+        QTest::qWait(350);
+        QVERIFY2(typed().contains("TEXT [aZ9 中\\n]"), qPrintable(typed()));
+        QInputMethodEvent preedit("pinyin", {});
+        QCoreApplication::sendEvent(receiver, &preedit);
+        QTest::qWait(100);
+        QVERIFY(!typed().contains("pinyin"));
+        QCOMPARE(GetForegroundWindow(), host);
+        QCOMPARE(GetFocus(), host);
+        QInputMethodEvent commit;
+        commit.setCommitString(QStringLiteral("拼音！"));
+        QCoreApplication::sendEvent(receiver, &commit);
+        QTest::qWait(350);
+        QVERIFY2(typed().contains("TEXT [aZ9 中\\n拼音！]"), qPrintable(typed()));
+        if (qEnvironmentVariableIsSet("CLEARPHONE_PINYIN_PROBE")) {
+            for (const auto c : QByteArray("NIHAO"))
+                press(c);
+            QTRY_VERIFY(receiver->property("inputMethodComposing").toBool());
+            QVERIFY(!typed().contains("拼音！n"));
+            press(VK_SPACE);
+            QTest::qWait(550);
+            QVERIFY2(typed().contains("拼音！你好]"), qPrintable(typed()));
+        }
+        direct.toggleDirect();
+        QTRY_VERIFY(!direct.dockVisible());
+        direct.sendText("hidden");
+        direct.sendKey(Qt::Key_Backspace, 0);
+        QTest::qWait(200);
+        const auto hidden = typed();
+        QVERIFY(!hidden.contains("hidden"));
+        QCOMPARE(hidden.count("KEY 67 0"), 1);
+        direct.toggleDirect();
+        QTRY_VERIFY(direct.dockVisible());
         send(WM_MOUSEMOVE, 0, x, y);
         send(WM_LBUTTONDOWN, MK_LBUTTON, x, y);
         send(WM_LBUTTONUP, 0, x, y);
@@ -2103,6 +2199,7 @@ void ClearPhoneTests::directEmulatorPolicy()
     if (checkInput) {
         SetWindowPos(host, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
         exerciseInput(scrcpyWindow);
+        if (QTest::currentTestFailed()) return;
         viewer->resize(440, 480);
         QTRY_VERIFY(dockAttachedToVideo());
         exerciseInput(scrcpyWindow);

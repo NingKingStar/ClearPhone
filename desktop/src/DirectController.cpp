@@ -1,6 +1,7 @@
 #include "DirectController.h"
 
 #include "DeviceStore.h"
+#include "DirectKeyboard.h"
 #include "Protocol.h"
 
 #include <QClipboard>
@@ -742,6 +743,7 @@ void DirectController::handOverToPhone(bool wakePhone)
     QScopedValueRollback<bool> switching(m_switching, true);
     const auto revision = ++m_displayRevision;
     m_phoneActive = true;
+    cancelTyping();
     // Hide only the embedded video. The host keeps its geometry, taskbar
     // entry and explicit visibility (including a previous Alt+W).
     layoutViewer();
@@ -1120,7 +1122,7 @@ bool DirectController::startInternal(const QVariantMap &options, bool resuming)
     QStringList arguments{
         QStringLiteral("-s"), serial,
         QStringLiteral("--mouse=sdk"),
-        QStringLiteral("--keyboard=disabled"),
+        m_viewer ? QStringLiteral("--keyboard=disabled") : QStringLiteral("--keyboard=sdk"),
     };
     if (audio == QStringLiteral("pc")) {
         arguments << QStringLiteral("--audio-source=output") << QStringLiteral("--require-audio");
@@ -1222,6 +1224,14 @@ bool DirectController::startInternal(const QVariantMap &options, bool resuming)
     }
     ++m_displayRevision;
     m_scrcpyPid = process->processId();
+    if (m_viewer) {
+        m_keyboard = new DirectKeyboard(this);
+        connect(m_keyboard, &DirectKeyboard::statusChanged, this, &DirectController::statusChanged);
+        connect(m_keyboard, &DirectKeyboard::failed, this, [this] {
+            setNotice(QStringLiteral("键盘连接失败，请重新开始直控。"));
+        });
+        m_keyboard->start(m_adbPath, adbEnvironment(), m_adbPort, serial, m_serverPath);
+    }
     if (!m_dualScreen)
         acquireDirectWakeLock(serial);
     m_activePlan = {
@@ -1684,6 +1694,52 @@ quintptr DirectController::findScrcpyWindow(quint64 processId, QRect *rect,
 #endif
 }
 
+bool DirectController::keyboardReady() const
+{
+    return m_keyboard && m_keyboard->ready();
+}
+
+bool DirectController::keyboardFailed() const
+{
+    return m_keyboard && m_keyboard->hasFailed();
+}
+
+bool DirectController::canType() const
+{
+    if (!keyboardReady() || !m_running || !m_frameReady || m_paused || m_phoneActive
+        || m_switching || m_stopping || !m_viewer || !m_dockVisible || !m_videoHandle)
+        return false;
+#ifdef Q_OS_WIN
+    const auto host = reinterpret_cast<HWND>(m_viewer->winId());
+    return GetForegroundWindow() == host && GetFocus() == host && !IsIconic(host)
+        && IsWindowVisible(reinterpret_cast<HWND>(m_videoHandle));
+#else
+    return m_viewer->isActive();
+#endif
+}
+
+void DirectController::cancelTyping()
+{
+    if (m_keyboard)
+        m_keyboard->cancel();
+}
+
+void DirectController::sendText(const QString &text)
+{
+    if (canType())
+        m_keyboard->text(text);
+}
+
+void DirectController::sendKey(int key, int modifiers)
+{
+    if (!canType() || (modifiers & (Qt::AltModifier | Qt::MetaModifier)))
+        return;
+    if (key == Qt::Key_V && (modifiers & Qt::ControlModifier))
+        m_keyboard->text(QGuiApplication::clipboard()->text(), true);
+    else
+        m_keyboard->key(key, modifiers);
+}
+
 void DirectController::setViewer(QWindow *viewer)
 {
     if (m_viewer == viewer)
@@ -1712,6 +1768,8 @@ quintptr DirectController::viewerHandle() const
 
 void DirectController::releaseViewer()
 {
+    delete m_keyboard;
+    m_keyboard = nullptr;
 #ifdef Q_OS_WIN
     // QProcess::terminate looks for top-level windows. The embedded SDL
     // window needs its own close message before the process is reaped.
@@ -1792,6 +1850,8 @@ void DirectController::updateDockWindow()
         }
         m_windowTimer.stop(); // Discovery only. The native parent owns all movement.
         m_videoHandle = handle;
+        if (m_keyboard)
+            m_keyboard->attach(quintptr(host), handle);
         SetWindowPos(video, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE
                      | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         const double scale = m_viewer->devicePixelRatio();
@@ -1826,6 +1886,8 @@ void DirectController::updateDockWindow()
         && !IsIconic(host);
     if (visible != m_dockVisible) {
         m_dockVisible = visible;
+        if (!visible)
+            cancelTyping();
         emit dockChanged();
     }
 #endif
@@ -1962,4 +2024,3 @@ void DirectController::close()
 }
 
 } // namespace clearphone
-

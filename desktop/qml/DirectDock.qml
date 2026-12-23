@@ -5,12 +5,53 @@ import QtQuick.Layouts
 Window {
     id: dock
     objectName: "directDock"
-    title: "轻投屏 · 直接控制"
+    title: direct.keyboardFailed ? "轻投屏 · 键盘连接失败，请重新直控"
+           : direct.frameReady && !direct.keyboardReady ? "轻投屏 · 正在连接键盘"
+           : "轻投屏 · 直接控制"
     transientParent: null
     minimumWidth: 160
     minimumHeight: 180
     color: "black"
     Component.onCompleted: direct.setViewer(dock)
+    // Keep composition local until Windows commits text. The native SDL
+    // child above this item continues to handle all pointer gestures.
+    TextInput {
+        id: keyboard
+        objectName: "directKeyboard"
+        width: 1
+        height: 1
+        x: dock.width / 2
+        y: dock.height / 2
+        opacity: 0
+        enabled: direct.keyboardReady && direct.frameReady && direct.dockVisible
+                 && !direct.phoneActive && !direct.paused
+        focus: enabled
+        inputMethodHints: Qt.ImhNoPredictiveText
+        onActiveFocusChanged: {
+            if (!activeFocus) {
+                direct.cancelTyping()
+                clear()
+            }
+        }
+        onTextEdited: {
+            if (activeFocus && text.length)
+                direct.sendText(text)
+            clear()
+        }
+        Keys.onPressed: function(event) {
+            if (inputMethodComposing)
+                return
+            if (event.modifiers & (Qt.AltModifier | Qt.MetaModifier))
+                return
+            if ((event.modifiers & Qt.ControlModifier)
+                || [Qt.Key_Return, Qt.Key_Enter, Qt.Key_Backspace, Qt.Key_Delete,
+                    Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down, Qt.Key_Home,
+                    Qt.Key_End, Qt.Key_Tab, Qt.Key_Escape].includes(event.key)) {
+                direct.sendKey(event.key, event.modifiers)
+                event.accepted = true
+            }
+        }
+    }
     onClosing: function(event) {
         event.accepted = false
         direct.stop()
