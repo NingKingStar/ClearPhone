@@ -412,6 +412,7 @@ private slots:
     void videoFrameQml();
     void directSettingsQml();
     void directDisplayProbe();
+    void directFpsReadout();
     void directRefreshPolicy();
     void directWindowLayout();
     void nativeProtocol();
@@ -1449,6 +1450,67 @@ void ClearPhoneTests::directDisplayProbe()
     QSignalSpy status(&direct, &DirectController::statusChanged);
     direct.parseScrcpyLine("INFO: 120 fps");
     QCOMPARE(status.size(), 0);
+}
+
+void ClearPhoneTests::directFpsReadout()
+{
+    DirectController direct(nullptr);
+    QQmlEngine engine;
+    engine.rootContext()->setContextProperty("direct", &direct);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(
+        QStringLiteral(CLEARPHONE_QML_DIR "/DirectDock.qml")));
+    QScopedPointer<QObject> root(component.create());
+    QVERIFY2(root, qPrintable(component.errorString()));
+    auto *window = qobject_cast<QQuickWindow *>(root.data());
+    QVERIFY(window);
+    window->resize(460, 500);
+    window->show();
+    const auto caption = [window] {
+#ifdef Q_OS_WIN
+        wchar_t text[128]{};
+        GetWindowTextW(reinterpret_cast<HWND>(window->winId()), text, 128);
+        return QString::fromWCharArray(text);
+#else
+        return window->title();
+#endif
+    };
+    QSignalSpy changes(&direct, &DirectController::renderFpsChanged);
+    QSignalSpy status(&direct, &DirectController::statusChanged);
+    direct.parseScrcpyLine("INFO: 60 fps");
+    QCOMPARE(direct.renderFps(), -1);
+    direct.m_running = direct.m_frameReady = direct.m_dockVisible = true;
+    direct.parseScrcpyLine("INFO: 117 fps (+3 frames skipped)\r\n");
+    emit direct.statusChanged();
+    emit direct.dockChanged();
+    status.clear();
+    QTRY_VERIFY(caption().endsWith("117 FPS"));
+    direct.parseScrcpyLine("INFO: 117 fps");
+    direct.parseScrcpyLine("[server] INFO: 120 fps");
+    direct.parseScrcpyLine("INFO: 120 fps limit");
+    QCOMPARE(changes.count(), 1);
+    QCOMPARE(status.count(), 0);
+
+    window->resize(240, 400);
+    QTRY_VERIFY(caption().startsWith("117 FPS"));
+    direct.parseScrcpyLine("INFO: 0 fps");
+    QTRY_VERIFY(caption().startsWith("0 FPS"));
+    direct.m_phoneActive = true;
+    emit direct.statusChanged();
+    QTRY_VERIFY(!caption().contains("FPS"));
+    direct.m_phoneActive = false;
+    emit direct.statusChanged();
+    direct.m_fpsDeadline.setRemainingTime(0);
+    direct.m_paused = true;
+    QVERIFY(QMetaObject::invokeMethod(&direct.m_watchTimer, "timeout"));
+    QCOMPARE(direct.renderFps(), -1);
+    QTRY_VERIFY(caption().startsWith(QStringLiteral("— FPS")));
+    direct.parseScrcpyLine("INFO: 58 fps");
+    QCOMPARE(direct.renderFps(), -1);
+    direct.m_paused = false;
+    direct.parseScrcpyLine("INFO: 59 fps");
+    QCOMPARE(direct.renderFps(), 59);
+    direct.releaseViewer();
+    QCOMPARE(direct.renderFps(), -1);
 }
 
 void ClearPhoneTests::nativeProtocol()

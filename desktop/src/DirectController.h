@@ -29,6 +29,7 @@ class DirectController : public QObject {
     Q_PROPERTY(bool running READ running NOTIFY statusChanged)
     Q_PROPERTY(bool paused READ paused NOTIFY statusChanged)
     Q_PROPERTY(bool frameReady READ frameReady NOTIFY statusChanged)
+    Q_PROPERTY(int renderFps READ renderFps NOTIFY renderFpsChanged)
     Q_PROPERTY(bool canRetry READ canRetry NOTIFY statusChanged)
     Q_PROPERTY(bool dockVisible READ dockVisible NOTIFY dockChanged)
     Q_PROPERTY(int dockY READ dockY NOTIFY dockChanged)
@@ -52,6 +53,7 @@ public:
     bool running() const { return m_running; }
     bool paused() const { return m_paused; }
     bool frameReady() const { return m_frameReady; }
+    int renderFps() const { return m_renderFps; }
     bool canRetry() const { return m_canRetry; }
     bool dockVisible() const { return m_dockVisible; }
     int dockY() const { return m_dockY; }
@@ -94,6 +96,7 @@ public:
     void close();
 
 signals:
+    void renderFpsChanged();
     void statusChanged();
     void devicesChanged();
     void profilesChanged();
@@ -165,6 +168,7 @@ private:
     void setNotice(const QString &notice);
     void setError(const QString &error);
     void emitStatus();
+    void setRenderFps(int fps);
     quintptr findScrcpyWindow(quint64 processId, QRect *rect = nullptr,
                               bool includeHidden = false) const;
 
@@ -179,6 +183,8 @@ private:
     bool m_running = false;
     bool m_paused = false;
     bool m_frameReady = false;
+    int m_renderFps = -1;
+    QDeadlineTimer m_fpsDeadline;
     bool m_canRetry = false;
     bool m_dockVisible = false;
     bool m_busy = false;

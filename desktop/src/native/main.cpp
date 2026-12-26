@@ -242,7 +242,12 @@ int main(int argc, char **argv)
     auto *video = new Video(quintptr(hwnd), stream.release(), args.contains("--hwdec=disabled"));
     window.video = video;
     video->moveToThread(&worker);
-    QObject::connect(&worker, &QThread::started, video, &Video::start);
+    QObject::connect(&worker, &QThread::started, video, [video, printFps = args.contains("--print-fps")] {
+        video->start(printFps);
+    });
+    QObject::connect(video, &Video::renderFps, &app, [](int fps) {
+        logLine("INFO: " + QByteArray::number(fps) + " fps");
+    });
     QObject::connect(&worker, &QThread::finished, video, &QObject::deleteLater);
     QObject::connect(video, &Video::failed, &app, [](int code) { QCoreApplication::exit(code); });
     QObject::connect(video, &Video::showWindow, &app, [&](QSize frame) {

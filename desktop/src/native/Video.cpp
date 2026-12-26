@@ -1,6 +1,7 @@
 #include "Video.h"
 #include "Renderer.h"
 #include "Wire.h"
+#include <QElapsedTimer>
 #include <QTcpSocket>
 #include <QThread>
 #include <QTimer>
@@ -36,6 +37,7 @@ struct Video::State {
     QSize reported, displayed;
     bool header = false, dirty = false, pending = false, stopped = false;
     bool requestedWindow = false;
+    int rendered = -1;
 
     ~State()
     {
@@ -143,7 +145,7 @@ Video::Video(quintptr window, QTcpSocket *stream, bool software)
 
 Video::~Video() = default;
 
-void Video::start()
+void Video::start(bool printFps)
 {
     auto &s = *state;
     if (!s.frame || !s.latest || !s.packet || !s.renderer.initialize(s.window)) {
@@ -155,6 +157,20 @@ void Video::start()
     if (s.stream->state() != QAbstractSocket::ConnectedState) {
         emit failed(2);
         return;
+    }
+    if (printFps) {
+        s.rendered = 0;
+        auto *timer = new QTimer(this);
+        timer->setTimerType(Qt::PreciseTimer);
+        QElapsedTimer elapsed;
+        elapsed.start();
+        connect(timer, &QTimer::timeout, this, [this, elapsed]() mutable {
+            const auto ms = elapsed.restart();
+            if (ms > 0)
+                emit renderFps(qRound(state->rendered * 1000.0 / ms));
+            state->rendered = 0;
+        });
+        timer->start(1000);
     }
     pump();
 }
@@ -225,6 +241,8 @@ void Video::refresh()
         emit failed(3);
         return;
     }
+    if (s.dirty && s.rendered >= 0) // Exclude resize-only redraws.
+        ++s.rendered;
     s.dirty = false;
     s.displayed = area;
     if (size != s.reported) {

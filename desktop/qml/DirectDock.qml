@@ -5,9 +5,13 @@ import QtQuick.Layouts
 Window {
     id: dock
     objectName: "directDock"
-    title: direct.keyboardFailed ? "轻投屏 · 键盘连接失败，请重新直控"
+    readonly property string controlTitle: direct.keyboardFailed ? "轻投屏 · 键盘连接失败，请重新直控"
            : direct.frameReady && !direct.keyboardReady ? "轻投屏 · 正在连接键盘"
            : "轻投屏 · 直接控制"
+    readonly property string fpsText: (direct.renderFps < 0 ? "—" : direct.renderFps) + " FPS"
+    title: !direct.frameReady || direct.phoneActive || !direct.dockVisible ? controlTitle
+           : width < 360 ? fpsText + " · " + controlTitle
+           : controlTitle + " · " + fpsText
     transientParent: null
     minimumWidth: 160
     minimumHeight: 180

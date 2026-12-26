@@ -2,7 +2,7 @@ param(
     [string]$QtDir = 'C:\Qt\6.8.3\msvc2022_64',
     [string]$BuildDir = (Join-Path $PSScriptRoot 'build'),
     [string]$OutputDir = (Join-Path (Split-Path $PSScriptRoot -Parent) 'dist'),
-    [string]$Version = '0.14.1',
+    [string]$Version = '0.14.2',
     [string]$AndroidApk = '',
     [string]$CMake = '',
     [switch]$SkipBuild,

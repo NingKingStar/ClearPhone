@@ -177,6 +177,8 @@ DirectController::DirectController(DeviceStore *store, QObject *parent)
     connect(&m_windowTimer, &QTimer::timeout, this, &DirectController::updateDockWindow);
     m_watchTimer.setInterval(450);
     connect(&m_watchTimer, &QTimer::timeout, this, [this] {
+        if (m_renderFps >= 0 && m_fpsDeadline.hasExpired())
+            setRenderFps(-1);
         if (!m_frameReady)
             checkPlayback();
         else
@@ -797,6 +799,7 @@ void DirectController::handOverToPhone(bool wakePhone)
     QScopedValueRollback<bool> switching(m_switching, true);
     const auto revision = ++m_displayRevision;
     m_phoneActive = true;
+    setRenderFps(-1);
     cancelTyping();
     // Hide only the embedded video. The host keeps its geometry, taskbar
     // entry and explicit visibility (including a previous Alt+W).
@@ -1228,6 +1231,7 @@ bool DirectController::startInternal(const QVariantMap &options, bool resuming)
               << QStringLiteral("--render-fit=letterbox")
               << decoderArgument()
               << QStringLiteral("--max-fps=") + QString::number(fps)
+              << QStringLiteral("--print-fps")
               << QStringLiteral("--verbosity=info");
     if (!m_dualScreen) {
         // Use scrcpy's panel override, leaving the Android logical display
@@ -1392,11 +1396,30 @@ bool DirectController::startInternal(const QVariantMap &options, bool resuming)
     return true;
 }
 
+void DirectController::setRenderFps(int fps)
+{
+    // No sample (-1) is distinct from a valid second with no new frames.
+    if (fps >= 0)
+        m_fpsDeadline.setRemainingTime(2500);
+    if (m_renderFps == fps)
+        return;
+    m_renderFps = fps;
+    emit renderFpsChanged();
+}
+
 void DirectController::parseScrcpyLine(const QByteArray &rawLine)
 {
     const QString line = QString::fromUtf8(rawLine).trimmed();
     if (line.isEmpty())
         return;
+    static const QRegularExpression fpsPattern(
+        QStringLiteral("^INFO:\\s+(\\d{1,4}) fps(?: \\(\\+\\d+ frames skipped\\))?$"));
+    const auto sample = fpsPattern.match(line);
+    if (sample.hasMatch()) {
+        if (m_running && m_frameReady && m_dockVisible && !m_phoneActive && !m_paused && !m_stopping)
+            setRenderFps(sample.captured(1).toInt());
+        return;
+    }
     static const QRegularExpression lost(
         QStringLiteral("unauthorized|offline|device not found|no devices|device disconnected|connection (?:reset|closed)"),
         QRegularExpression::CaseInsensitiveOption);
@@ -1935,6 +1958,7 @@ quintptr DirectController::viewerHandle() const
 
 void DirectController::releaseViewer()
 {
+    setRenderFps(-1);
     delete m_keyboard;
     m_keyboard = nullptr;
 #ifdef Q_OS_WIN
@@ -2062,8 +2086,10 @@ void DirectController::updateDockWindow()
         && !IsIconic(host);
     if (visible != m_dockVisible) {
         m_dockVisible = visible;
-        if (!visible)
+        if (!visible) {
+            setRenderFps(-1);
             cancelTyping();
+        }
         emit dockChanged();
     }
 #endif

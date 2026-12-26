@@ -13,9 +13,10 @@ class Video final : public QObject {
 public:
     Video(quintptr window, QTcpSocket *stream, bool software);
     ~Video() override;
-    void start();
+    void start(bool printFps);
     void refresh();
 signals:
+    void renderFps(int fps);
     void showWindow(QSize size);
     void frameSize(QSize size, bool hardware);
     void failed(int code);

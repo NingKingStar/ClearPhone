@@ -170,6 +170,8 @@ def run(native, mode, frames, args, number):
            '--no-power-on', f'--port={port}']
     if args.audio:
         cmd[3] = '--require-audio'
+    if args.fps:
+        cmd.append('--print-fps')
     trace = None
     host_process = None
     data = {}
@@ -275,6 +277,19 @@ def run(native, mode, frames, args, number):
                     video.sendall(packet(frames[n], idx, int(n == 0)))
                 time.sleep(max(0, start+count/120-clock()))
 
+            if args.fps:
+                def samples():
+                    return [int(x) for x in re.findall(
+                        rb'(?m)^INFO:\s+(\d+) fps(?: \(\+\d+ frames skipped\))?\s*$',
+                        log.read_bytes())]
+
+                play(288)
+                moving = samples()
+                assert moving and max(moving) > 0, ('missing live FPS', moving)
+                time.sleep(2.2)
+                idle = samples()[len(moving):]
+                assert idle and idle[-1] == 0, ('missing idle FPS', idle)
+                print('moving FPS', moving, 'then idle', idle, flush=True)
             play(120 if args.bench else 12)
             for phase, count in [('dynamic',360), ('static',0), ('scaled',240),
                                  ('hidden',120), ('restored',240)]:
@@ -360,10 +375,13 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--package', type=Path)
     parser.add_argument('--bench', action='store_true')
+    parser.add_argument('--fps', action='store_true', help='check live and static player FPS reports')
     parser.add_argument('--audio', action='store_true', help='test native Opus silence and route loss')
     parser.add_argument('--only', choices=['native','stable'])
     parser.add_argument('--mode', choices=['auto','disabled'])
     args = parser.parse_args()
+    if args.fps and args.bench:
+        parser.error('--fps changes the replay timing and cannot be used with --bench')
     if args.audio:
         assert not args.bench
         args.only = 'native'
