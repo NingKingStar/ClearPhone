@@ -7,6 +7,8 @@ import java.util.*;
 final class PcTouch extends View {
     final PcActivity ui;
     final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path pointer = new Path();
+    private long followUntil;
     int width = 16, height = 9, mode;
     float zoom = 1, panX, panY, lastX, lastY, span;
     private boolean tracking, multi, moved, drag, scrolling, pinching, usingButton, canTapPair;
@@ -31,6 +33,14 @@ final class PcTouch extends View {
         super(a);
         ui = a;
         setFocusable(true);
+        pointer.moveTo(0, 0);
+        pointer.lineTo(1, 20);
+        pointer.lineTo(6, 15);
+        pointer.lineTo(10, 24);
+        pointer.lineTo(14, 22);
+        pointer.lineTo(10, 13);
+        pointer.lineTo(17, 13);
+        pointer.close();
         android.content.SharedPreferences p = a.getPreferences(0);
         mouseSpeed = p.getInt("mouseSpeed", 100);
         lookSpeed = p.getInt("lookSpeed", 100);
@@ -102,12 +112,21 @@ final class PcTouch extends View {
         }
     }
     void quick(int code, boolean down) {
+        auxiliary(-1000 - code, code, down);
+    }
+    void mouseKey(int part, int code, boolean down) {
+        auxiliary(-2000 - part, code, down);
+    }
+    boolean mouseHeld() {
+        return held(-1) || held(-2) || held(-3);
+    }
+    private void auxiliary(int source, int code, boolean down) {
         if (ui.link == null || !ui.link.control || editing || ui.isInPictureInPictureMode())
             return;
         // If the finger was placed first, target its location before the button goes down.
         if (down && code < 0 && mode == 0 && tracking && !multi && !moved && !usingButton)
             absolute(downX, downY);
-        physical(-1000 - code, code, down, false);
+        physical(source, code, down, false);
         if (tracking && code < 0)
             usingButton = true;
     }
@@ -117,11 +136,14 @@ final class PcTouch extends View {
         send("op", "release");
         stick = look = -1;
         tracking = multi = drag = false;
+        followUntil = 0;
         remainderX = remainderY = 0;
         buttons = lx = ly = rx = ry = lt = rt = 0;
         pressed.clear();
         directions.clear();
         physicalKeys.clear();
+        if (ui.mouse != null)
+            ui.mouse.clearTouches();
         for (int i = 0; ui.quickBar != null && i < ui.quickBar.getChildCount(); i++)
             ui.quickBar.getChildAt(i).setPressed(false);
         invalidate();
@@ -129,7 +151,11 @@ final class PcTouch extends View {
     void mode(int m) {
         release();
         mode = m;
+        if (m == 2 && ui.mouse != null)
+            ui.mouse.hide();
+        // Relative two-finger scrolling starts at 1x even after direct pinch zoom.
         reset();
+        invalidate();
     }
     void reset() {
         zoom = 1;
@@ -172,6 +198,8 @@ final class PcTouch extends View {
         remainderY += y * scale;
         int dx = Math.round(remainderX), dy = Math.round(remainderY);
         if (dx != 0 || dy != 0) {
+            if (mode != 2 && zoom > 1)
+                followUntil = android.os.SystemClock.uptimeMillis() + 250;
             remainderX -= dx;
             remainderY -= dy;
             send("op", "move", "relative", true, "x", dx, "y", dy);
@@ -207,7 +235,7 @@ final class PcTouch extends View {
             multi = drag = moved = false;
             // Split events can retain the down time of a finger on the shortcut bar.
             fingerDown = e.getEventTime();
-            usingButton = held(-1) || held(-2) || held(-3);
+            usingButton = mouseHeld();
             downX = lastX = x;
             downY = lastY = y;
             // Do not clamp a letterbox tap to a destructive edge click.
@@ -255,6 +283,7 @@ final class PcTouch extends View {
         float x = (e.getX() + e.getX(1)) / 2, y = (e.getY() + e.getY(1)) / 2;
         float distance = (float)Math.hypot(e.getX() - e.getX(1), e.getY() - e.getY(1));
         if (a == MotionEvent.ACTION_POINTER_DOWN && e.getPointerCount() == 2) {
+            followUntil = 0;
             if (drag)
                 physical(-100, -1, false, false);
             drag = false;
@@ -442,6 +471,15 @@ final class PcTouch extends View {
     void cursor(float x, float y) {
         cursorX = x;
         cursorY = y;
+        if (x >= 0 && x <= 1 && y >= 0 && y <= 1 && zoom > 1 &&
+            android.os.SystemClock.uptimeMillis() < followUntil) {
+            // Follow remote movement near the edges, leaving manual panning untouched.
+            float cx = (x - .5f) * ui.video.getWidth() * zoom + panX;
+            float cy = (y - .5f) * ui.video.getHeight() * zoom + panY;
+            panX += clamp(cx, Math.max(0, getWidth() * .5f - ui.d(28))) - cx;
+            panY += clamp(cy, Math.max(0, getHeight() * .5f - ui.d(28))) - cy;
+            layoutVideo();
+        }
         invalidate();
     }
     @Override
@@ -449,10 +487,26 @@ final class PcTouch extends View {
         if (cursorX >= 0 && cursorY >= 0 && cursorX <= 1 && cursorY <= 1) {
             float x = (cursorX - .5f) * ui.video.getWidth() * zoom + panX + getWidth() * .5f;
             float y = (cursorY - .5f) * ui.video.getHeight() * zoom + panY + getHeight() * .5f;
-            paint.setColor(Color.BLACK);
-            c.drawCircle(x, y, ui.d(5), paint);
-            paint.setColor(Color.WHITE);
-            c.drawCircle(x, y, ui.d(3), paint);
+            if (mode == 2) {
+                paint.setColor(Color.BLACK);
+                c.drawCircle(x, y, ui.d(5), paint);
+                paint.setColor(Color.WHITE);
+                c.drawCircle(x, y, ui.d(3), paint);
+            } else {
+                c.save();
+                c.translate(x, y);
+                float density = getResources().getDisplayMetrics().density;
+                c.scale(density, density);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeJoin(Paint.Join.ROUND);
+                paint.setStrokeWidth(2.6f);
+                paint.setColor(Color.WHITE);
+                c.drawPath(pointer, paint);
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(mouseHeld() ? 0xffa16c23 : PlatinumUi.GRAPHITE);
+                c.drawPath(pointer, paint);
+                c.restore();
+            }
         }
         if (mode != 2 || ui.isInPictureInPictureMode())
             return;
@@ -583,7 +637,7 @@ final class PcTouch extends View {
             physicalKeys.put(source, k);
         } else if (physicalKeys.remove(source) != null && !held(k))
             key(k, false);
-        if (mode == 2)
+        if (mode == 2 || k < 0)
             invalidate();
     }
 }

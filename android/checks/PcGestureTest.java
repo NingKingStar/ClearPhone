@@ -2,6 +2,8 @@ package net.clearphone.mirror;
 
 import android.app.*;
 import android.content.Intent;
+import android.graphics.PointF;
+import android.graphics.Rect;
 import android.os.Bundle;
 import android.view.*;
 import java.lang.reflect.Field;
@@ -9,6 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.BlockingQueue;
 import org.json.JSONObject;
+import static android.view.MotionEvent.*;
 
 // Compiled only into an isolated test package. No host connection or OS input injection.
 public final class PcGestureTest extends Instrumentation {
@@ -57,21 +60,72 @@ public final class PcGestureTest extends Instrumentation {
         dispatch(action, elapsed, 0, xy);
     }
     private void dispatch(int action, long elapsed, int flags, float... xy) {
+        for (int i = 0; i < xy.length; i += 2) {
+            xy[i] *= touch.getWidth();
+            xy[i + 1] *= touch.getHeight();
+        }
+        MotionEvent e = fingers(action, elapsed, flags, xy);
+        try {
+            touch.onTouchEvent(e);
+        } finally {
+            e.recycle();
+        }
+    }
+    private MotionEvent fingers(int action, long elapsed, int flags, float... xy) {
+        return fingersWithIds(action, elapsed, flags, 0, xy);
+    }
+    private MotionEvent fingersWithIds(int action, long elapsed, int flags, int first, float... xy) {
         int n = xy.length / 2;
         MotionEvent.PointerProperties[] ids = new MotionEvent.PointerProperties[n];
         MotionEvent.PointerCoords[] coords = new MotionEvent.PointerCoords[n];
         for (int i = 0; i < n; i++) {
             ids[i] = new MotionEvent.PointerProperties();
-            ids[i].id = i;
+            ids[i].id = first + i;
             ids[i].toolType = MotionEvent.TOOL_TYPE_FINGER;
             coords[i] = new MotionEvent.PointerCoords();
-            coords[i].x = xy[2 * i] * touch.getWidth();
-            coords[i].y = xy[2 * i + 1] * touch.getHeight();
+            coords[i].x = xy[2 * i];
+            coords[i].y = xy[2 * i + 1];
         }
-        MotionEvent e = MotionEvent.obtain(1000, 1000 + elapsed, action, n, ids, coords, 0, 0, 1, 1, 0, 0,
-                                           InputDevice.SOURCE_TOUCHSCREEN, flags);
-        touch.onTouchEvent(e);
-        e.recycle();
+        return MotionEvent.obtain(1000, 1000 + elapsed, action, n, ids, coords, 0, 0, 1, 1, 0, 0,
+                                  InputDevice.SOURCE_TOUCHSCREEN, flags);
+    }
+    private static final int SECOND_DOWN = ACTION_POINTER_DOWN | (1 << ACTION_POINTER_INDEX_SHIFT);
+    private static final int SECOND_UP = ACTION_POINTER_UP | (1 << ACTION_POINTER_INDEX_SHIFT);
+    private long elapsed;
+    private void stageEvent(int action, PointF... points) {
+        float[] xy = new float[points.length * 2];
+        for (int i = 0; i < points.length; i++) {
+            xy[i * 2] = points[i].x;
+            xy[i * 2 + 1] = points[i].y;
+        }
+        elapsed = action == ACTION_DOWN ? 0 : elapsed + 24;
+        MotionEvent e = fingers(action, elapsed, 0, xy);
+        try {
+            check(ui.stage.dispatchTouchEvent(e), "unhandled stage event " + action);
+        } finally {
+            e.recycle();
+        }
+    }
+    private void layoutStage() {
+        View stage = ui.stage;
+        int w = stage.getWidth(), h = stage.getHeight();
+        stage.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                      View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+        stage.layout(0, 0, w, h);
+    }
+    private PointF center(View view) {
+        Rect bounds = new Rect(), stage = new Rect();
+        check(view.isShown() && view.getGlobalVisibleRect(bounds) && ui.stage.getGlobalVisibleRect(stage),
+              "missing mouse control " + view);
+        return new PointF(bounds.exactCenterX() - stage.left, bounds.exactCenterY() - stage.top);
+    }
+    private PointF part(int id) {
+        return center(ui.mouse.part(id));
+    }
+    private void tapPart(int id) {
+        PointF p = part(id);
+        stageEvent(ACTION_DOWN, p);
+        stageEvent(ACTION_UP, p);
     }
     private List<String> ops() throws Exception {
         List<String> ops = new ArrayList<>();
@@ -89,11 +143,131 @@ public final class PcGestureTest extends Instrumentation {
         List<String> actual = ops();
         check(actual.equals(Arrays.asList(want)), "expected " + Arrays.toString(want) + ", got " + actual);
     }
+    private void expectReleased(String up) throws Exception {
+        List<String> actual = ops();
+        check(actual.contains("release") || actual.contains(up), "missing " + up + " in " + actual);
+        actual.removeAll(Collections.singleton("release"));
+        check(actual.isEmpty() || actual.equals(Collections.singletonList(up)), "unexpected input " + actual);
+    }
+    private void expectNoInput() throws Exception {
+        List<String> actual = ops();
+        actual.removeAll(Collections.singleton("release"));
+        check(actual.isEmpty(), "mouse control sent desktop input " + actual);
+    }
     private int takeDelta() throws Exception {
         byte[] b = queue.remove();
         JSONObject j = new JSONObject(new String(b, 5, b.length - 5, StandardCharsets.UTF_8));
         check(j.getBoolean("relative") && j.getInt("y") == 0, "relative movement");
         return j.getInt("x");
+    }
+    // Dispatch through the real view hierarchy so Android splits each finger
+    // between the floating mouse, shortcut bar and desktop as it would on screen.
+    private void exerciseMouse() throws Exception {
+        touch.mode(0);
+        touch.mouseSpeed = 100;
+        ui.stage.setVisibility(View.VISIBLE);
+        ui.menu.setVisibility(View.GONE);
+        ui.quickBar.setVisibility(View.VISIBLE);
+        ui.mouse.show(true);
+        layoutStage();
+        expectNoInput();
+        PointF left = part(PcMouse.LEFT), right = part(PcMouse.RIGHT);
+        PointF end = new PointF(left.x + ui.d(18), left.y);
+        stageEvent(ACTION_DOWN, left);
+        expect("button0+");
+        stageEvent(ACTION_MOVE, end);
+        check(takeDelta() > 0, "left drag moves right while held");
+        stageEvent(ACTION_UP, end);
+        expect("button0-");
+
+        // A second finger resting on the same key must not take over its drag.
+        stageEvent(ACTION_DOWN, left);
+        stageEvent(SECOND_DOWN, left, end);
+        stageEvent(ACTION_POINTER_UP, left, end);
+        expect("button0+", "button0-");
+        MotionEvent last = fingersWithIds(ACTION_UP, elapsed + 24, 0, 1, end.x, end.y);
+        try {
+            ui.stage.dispatchTouchEvent(last);
+        } finally {
+            last.recycle();
+        }
+        expectNoInput();
+
+        PointF pad = part(PcMouse.PAD), moved = new PointF(pad.x + ui.d(20), pad.y);
+        stageEvent(ACTION_DOWN, left);
+        stageEvent(SECOND_DOWN, left, pad);
+        stageEvent(ACTION_MOVE, left, moved);
+        stageEvent(SECOND_UP, left, moved);
+        stageEvent(ACTION_UP, left);
+        expect("button0+", "move", "button0-");
+        tapPart(PcMouse.PAD);
+        expect("button0+", "button0-");
+
+        tapPart(PcMouse.WHEEL);
+        expect("button2+", "button2-");
+        PointF wheel = part(PcMouse.WHEEL), up = new PointF(wheel.x, wheel.y - ui.d(26));
+        stageEvent(ACTION_DOWN, wheel);
+        stageEvent(ACTION_MOVE, up);
+        stageEvent(ACTION_UP, up);
+        expect("scroll");
+        stageEvent(ACTION_DOWN, wheel);
+        stageEvent(ACTION_CANCEL, wheel);
+        expectNoInput();
+
+        PointF shortcut = center(ui.quickBar.getChildAt(0));
+        for (boolean shortcutFirst : new boolean[] {true, false}) {
+            PointF first = shortcutFirst ? shortcut : left, second = shortcutFirst ? left : shortcut;
+            stageEvent(ACTION_DOWN, first);
+            stageEvent(SECOND_DOWN, first, second);
+            stageEvent(SECOND_UP, first, second);
+            expect("button0+");
+            stageEvent(ACTION_UP, first);
+            expect("button0-");
+        }
+
+        stageEvent(ACTION_DOWN, right);
+        expect("button1+");
+        stageEvent(ACTION_CANCEL, right);
+        expectReleased("button1-");
+        tapPart(PcMouse.RIGHT);
+        expect("button1+", "button1-");
+
+        PointF mode = part(PcMouse.MODE);
+        stageEvent(ACTION_DOWN, left);
+        expect("button0+");
+        stageEvent(SECOND_DOWN, left, mode);
+        stageEvent(SECOND_UP, left, mode);
+        check(touch.mode == 1, "switch to relative mode");
+        expectReleased("button0-");
+        stageEvent(ACTION_MOVE, end);
+        stageEvent(ACTION_UP, end);
+        expectNoInput();
+        tapPart(PcMouse.MODE);
+        check(touch.mode == 0, "switch to direct mode");
+
+        PointF grip = part(PcMouse.GRIP);
+        int w = ui.stage.getWidth(), h = ui.stage.getHeight();
+        PointF target = new PointF(w * (grip.x < w / 2f ? .85f : .15f), h * (grip.y < h / 2f ? .8f : .2f));
+        stageEvent(ACTION_DOWN, grip);
+        stageEvent(ACTION_MOVE, target);
+        stageEvent(ACTION_UP, target);
+        PointF after = part(PcMouse.GRIP);
+        check(Math.hypot(after.x - grip.x, after.y - grip.y) > ui.d(4), "grip moves panel");
+        tapPart(PcMouse.FOLD);
+        layoutStage();
+        check(!ui.mouse.expanded, "fold floating mouse");
+        tapPart(PcMouse.OPEN);
+        layoutStage();
+        check(ui.mouse.expanded && ui.mouse.part(PcMouse.LEFT).isShown(), "expand floating mouse");
+        expectNoInput();
+
+        ui.quickBar.setVisibility(View.GONE);
+        ui.link.control = false;
+        ui.mouse.show(true);
+        check(ui.mouse.getVisibility() == View.GONE, "view-only hides floating mouse");
+        ui.mouse.part(PcMouse.LEFT).performClick();
+        expect();
+        ui.link.control = true;
     }
     @SuppressWarnings("unchecked")
     private void exercise() throws Exception {
@@ -164,6 +338,7 @@ public final class PcGestureTest extends Instrumentation {
         event(1, .1f, .5f);
         expect();
         touch.mode(1);
+        check(touch.zoom == 1 && touch.panX == 0 && touch.panY == 0, "relative mode restores scroll scale");
         event(0, .4f, .5f);
         event(261, .4f, .5f, .6f, .5f);
         event(2, .4f, .55f, .6f, .55f);
@@ -291,6 +466,7 @@ public final class PcGestureTest extends Instrumentation {
         touch.endEdit(false);
         check(Math.abs(touch.mappingPoints.get("LMB").x - .8f) < .01, "discard layout");
         expect("release", "release");
+        exerciseMouse();
         link.upload(new byte[32769]);
         check(queue.size() == 3 && link.nextPacket()[4] == 'J' && link.nextPacket().length == 32773 &&
                   link.nextPacket().length == 6, "chunk framing");

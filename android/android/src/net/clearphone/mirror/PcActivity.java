@@ -26,6 +26,8 @@ public final class PcActivity extends Activity {
     FrameLayout root, stage;
     TextureView video;
     PcTouch touch;
+    PcMouse mouse;
+    ScrollView menu;
     TextView status, stats;
     LinearLayout nearby, bar, editBar, quickBar;
     Button handle;
@@ -146,7 +148,7 @@ public final class PcActivity extends Activity {
         bar = column();
         bar.setBackground(round(this, SHELL, 16, HAIR));
         bar.setPadding(d(4), d(4), d(4), d(4));
-        ScrollView menu = new ScrollView(this);
+        menu = new ScrollView(this);
         menu.addView(bar);
         menu.setVisibility(View.GONE);
         FrameLayout.LayoutParams bp =
@@ -156,8 +158,19 @@ public final class PcActivity extends Activity {
         handle = button("☰", () -> {
             touch.release();
             menu.scrollTo(0, 0);
-            menu.setVisibility(menu.isShown() ? View.GONE : View.VISIBLE);
+            if (menu.isShown()) {
+                menu.setVisibility(View.GONE);
+                mouse.show(mouse.expanded);
+            } else {
+                mouse.hide();
+                menu.setVisibility(View.VISIBLE);
+            }
         });
+        handle.setBackground(PlatinumUi.circle(this, 0xeb21252f, 0x60ffffff));
+        handle.setTextColor(Color.WHITE);
+        handle.setPadding(0, 0, 0, 0);
+        handle.setTextSize(18);
+        handle.setElevation(d(9));
         handle.setContentDescription("操作菜单，按住上下拖动");
         handle.setOnTouchListener(new View.OnTouchListener() {
             float start, offset;
@@ -178,15 +191,22 @@ public final class PcActivity extends Activity {
                 case MotionEvent.ACTION_UP:
                     if (!moved)
                         v.performClick();
+                    else
+                        mouse.place();
+                    break;
+                case MotionEvent.ACTION_CANCEL:
+                    mouse.place();
                     break;
                 }
                 return true;
             }
         });
         FrameLayout.LayoutParams hp =
-            new FrameLayout.LayoutParams(d(50), d(46), Gravity.END | Gravity.CENTER_VERTICAL);
+            new FrameLayout.LayoutParams(d(46), d(46), Gravity.END | Gravity.CENTER_VERTICAL);
         hp.rightMargin = d(8);
         stage.addView(handle, hp);
+        mouse = new PcMouse(this);
+        stage.addView(mouse, new FrameLayout.LayoutParams(d(46), d(46), Gravity.LEFT | Gravity.TOP));
         quickBar = overlay(Gravity.BOTTOM);
         quickKey("左键", -1);
         quickKey("右键", -2);
@@ -202,6 +222,7 @@ public final class PcActivity extends Activity {
                 touch.release();
             handle.setTranslationY(PcTouch.clamp(handle.getTranslationY(), handleLimit()));
             touch.layoutVideo();
+            mouse.place();
         });
         scan();
     }
@@ -310,6 +331,7 @@ public final class PcActivity extends Activity {
         if (link != null)
             return;
         video.setAlpha(0.01f);
+        touch.reset();
         touch.cursor(-1, -1);
         ++scans;
         stage.setVisibility(View.VISIBLE);
@@ -360,16 +382,30 @@ public final class PcActivity extends Activity {
         add(bar, button(title, () -> {
                 ((View)bar.getParent()).setVisibility(View.GONE);
                 touch.release();
-                if (link != null)
+                if (link != null) {
                     run.run();
+                    mouse.show(mouse.expanded);
+                }
             }));
     }
     void connected(PcLink pc) {
         bar.removeAllViews();
         action("断开", () -> stop("已主动断开"));
+        mouse.show(false);
         if (pc.control) {
-            action("直接触控", () -> touch.mode(0));
-            action("相对鼠标", () -> touch.mode(1));
+            action("直接触控", () -> {
+                touch.mode(0);
+                mouse.show(false);
+            });
+            action("相对鼠标", () -> {
+                touch.mode(1);
+                mouse.show(true);
+            });
+            action("展开虚拟鼠标", () -> {
+                if (touch.mode == 2)
+                    touch.mode(1);
+                mouse.show(true);
+            });
             action("游戏视角", () -> {
                 quickBar.setVisibility(View.GONE);
                 touch.mode(2);
@@ -479,6 +515,7 @@ public final class PcActivity extends Activity {
         recording = false;
         syncing = false;
         finishLayout(false);
+        mouse.hide();
         quickBar.setVisibility(View.GONE);
         touch.mode(0);
         if (link != null) {
@@ -550,12 +587,12 @@ public final class PcActivity extends Activity {
             toggleMic();
     }
 
-    SeekBar sensitivity(LinearLayout column, String title, int value) {
+    SeekBar sensitivity(LinearLayout column, String title, int value, int min, int max) {
         TextView text = label("", 15);
         column.addView(text);
         SeekBar slider = new SeekBar(this);
-        slider.setMin(25);
-        slider.setMax(250);
+        slider.setMin(min);
+        slider.setMax(max);
         slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             public void onProgressChanged(SeekBar b, int n, boolean fromUser) {
                 text.setText(title + "  ·  " + n + "%");
@@ -571,18 +608,25 @@ public final class PcActivity extends Activity {
     void inputSettings() {
         LinearLayout fields = column();
         fields.setPadding(d(16), d(8), d(16), d(8));
-        SeekBar mouse = sensitivity(fields, "相对鼠标", touch.mouseSpeed);
-        SeekBar look = sensitivity(fields, "游戏视角", touch.lookSpeed);
+        SeekBar mouseSpeed = sensitivity(fields, "鼠标灵敏度", touch.mouseSpeed, 25, 250);
+        SeekBar size = sensitivity(fields, "虚拟鼠标大小", mouse.scalePercent, 85, 125);
+        SeekBar opacity = sensitivity(fields, "闲置时不透明度", mouse.idlePercent, 35, 100);
+        SeekBar look = sensitivity(fields, "游戏视角", touch.lookSpeed, 25, 250);
         CheckBox floating = box(fields, "浮动摇杆 · 左侧落指处作为中心", touch.floatingStick);
-        fields.addView(label("轻点左键，长按松开右键。相对鼠标先停住再滑动可拖拽，双指竖滑滚动。快捷键栏可按住鼠标键或修饰键，再用另一指操作。", 14));
+        fields.addView(label("虚拟鼠标 · 按住左右键滑动就能拖拽。上下滑动滚轮，轻点是中键。拖动下方握把换位置，轻点握把打开设置。左下角切换触控和鼠标，右下角收起。", 14));
+        fields.addView(label("画面 · 轻点左击，长按松开右击。相对鼠标下先停住再滑动可拖拽，双指竖滑滚动。", 14));
         ScrollView scroll = new ScrollView(this);
         scroll.addView(fields);
         new AlertDialog.Builder(this).setTitle("操控设置").setView(scroll)
             .setPositiveButton("保存", (dialog, which) -> {
-                touch.mouseSpeed = mouse.getProgress();
+                touch.mouseSpeed = mouseSpeed.getProgress();
+                mouse.scalePercent = size.getProgress();
+                mouse.idlePercent = opacity.getProgress();
+                mouse.place();
                 touch.lookSpeed = look.getProgress();
                 touch.floatingStick = floating.isChecked();
                 getPreferences(0).edit().putInt("mouseSpeed", touch.mouseSpeed)
+                    .putInt("mouseScale", mouse.scalePercent).putInt("mouseIdle", mouse.idlePercent)
                     .putInt("lookSpeed", touch.lookSpeed).putBoolean("floatingStick", touch.floatingStick).apply();
             })
             .setNegativeButton("取消", null)
@@ -687,6 +731,10 @@ public final class PcActivity extends Activity {
         ((View)bar.getParent()).setVisibility(View.GONE);
         handle.setVisibility(small ? View.GONE : View.VISIBLE);
         touch.release();
+        if (small)
+            mouse.hide();
+        else
+            mouse.show(mouse.expanded);
         if (small) {
             recording = false;
             stats.setVisibility(View.GONE);
@@ -698,6 +746,8 @@ public final class PcActivity extends Activity {
             touch.release();
         else if (touch.editing)
             finishLayout(false);
+        else if (menu.isShown())
+            handle.performClick();
         else if (stage.isShown()) {
             stop("已断开");
             scan();

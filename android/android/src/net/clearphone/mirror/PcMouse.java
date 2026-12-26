@@ -1,0 +1,332 @@
+package net.clearphone.mirror;
+
+import android.content.SharedPreferences;
+import android.graphics.*;
+import android.view.*;
+import android.widget.FrameLayout;
+
+// A child per control lets Android split fingers between the desktop, buttons and palm.
+final class PcMouse extends FrameLayout {
+    static final int LEFT = 0, RIGHT = 1, WHEEL = 2, PAD = 3, MODE = 4, GRIP = 5, FOLD = 6, OPEN = 7;
+    private static final int[][] ZONES = {
+        {0, 0, 59, 79}, {99, 0, 158, 79}, {59, 0, 99, 79}, {0, 79, 158, 151},
+        {0, 151, 56, 197}, {56, 151, 104, 197}, {104, 151, 158, 197}, {0, 0, 46, 46}
+    };
+    private static final String[] LABELS = {
+        "左键，按住滑动可拖拽", "右键，按住滑动可拖拽", "滚轮，上下滑动或轻点中键", "触控区，滑动移动指针，轻点左击",
+        "切换触控和相对鼠标", "移动虚拟鼠标", "收起虚拟鼠标", "展开虚拟鼠标，拖动可换边"
+    };
+    private final PcActivity ui;
+    private final SharedPreferences prefs;
+    private final Part[] parts = new Part[ZONES.length];
+    private final PcMouseSkin skin = new PcMouseSkin();
+    boolean expanded;
+    int scalePercent, idlePercent;
+    private float unit, xFraction, yFraction;
+    private String orientation;
+    private int left, top, right, bottom;
+    private final Runnable fade = () -> {
+        for (Part p : parts)
+            if (p.active)
+                return;
+        animate().alpha(idlePercent / 100f).setDuration(240);
+    };
+
+    PcMouse(PcActivity a) {
+        super(a);
+        ui = a;
+        prefs = a.getPreferences(0);
+        scalePercent = prefs.getInt("mouseScale", 100);
+        idlePercent = prefs.getInt("mouseIdle", 82);
+        setVisibility(GONE);
+        setWillNotDraw(false);
+        setClickable(true); // Consume gutters, including touches between rounded keys.
+        setMotionEventSplittingEnabled(true);
+        setElevation(ui.d(6));
+        setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View v, Outline outline) {
+                outline.setRoundRect(0, 0, getWidth(), getHeight(), unit * (expanded ? 38 : 23));
+                outline.setAlpha(.38f);
+            }
+        });
+        for (int i = 0; i < parts.length; ++i) {
+            parts[i] = new Part(i);
+            addView(parts[i]);
+        }
+    }
+
+    View part(int id) {
+        return parts[id];
+    }
+    private boolean usable() {
+        return ui.link != null && ui.link.control && ui.touch.mode != 2 && !ui.touch.editing &&
+               !ui.isInPictureInPictureMode() && ui.menu.getVisibility() != VISIBLE;
+    }
+    void show(boolean open) {
+        if (getVisibility() == VISIBLE && (open != expanded || !usable()))
+            ui.touch.release();
+        expanded = open;
+        if (!usable()) {
+            hide();
+            return;
+        }
+        for (int i = 0; i < parts.length; i++)
+            parts[i].setVisibility((i == OPEN) != expanded ? VISIBLE : GONE);
+        parts[MODE].setContentDescription(ui.touch.mode == 0 ? "切换至相对鼠标" : "切换至直接触控");
+        setVisibility(VISIBLE);
+        place();
+        brighten();
+        invalidate();
+    }
+    void hide() {
+        if (getVisibility() == VISIBLE)
+            clearTouches();
+        setVisibility(GONE);
+        removeCallbacks(fade);
+    }
+    void clearTouches() {
+        for (Part p : parts)
+            p.clear();
+        invalidate();
+        if (getVisibility() == VISIBLE)
+            dimLater();
+    }
+    private void brighten() {
+        animate().cancel();
+        setAlpha(1f);
+        dimLater();
+    }
+    private void dimLater() {
+        removeCallbacks(fade);
+        postDelayed(fade, 2200);
+    }
+    private static float limit(float v, float min, float max) {
+        return Math.max(min, Math.min(max, v));
+    }
+    // Save normalized positions independently for landscape and portrait, never button state.
+    void place() {
+        int w = ui.stage.getWidth(), h = ui.stage.getHeight();
+        if (getVisibility() != VISIBLE || w == 0 || h == 0)
+            return;
+        String next = w > h ? "mouseWide" : "mouseTall";
+        if (!next.equals(orientation)) {
+            orientation = next;
+            xFraction = prefs.getFloat(next + "X", 1);
+            yFraction = prefs.getFloat(next + "Y", .84f);
+        }
+        int margin = ui.d(9);
+        left = top = margin;
+        int edge = w - margin, floor = h - margin;
+        WindowInsets insets = getRootWindowInsets();
+        if (insets != null && insets.getDisplayCutout() != null) {
+            DisplayCutout cut = insets.getDisplayCutout();
+            left = Math.max(left, cut.getSafeInsetLeft());
+            top = Math.max(top, cut.getSafeInsetTop());
+            edge = Math.min(edge, w - cut.getSafeInsetRight());
+            floor = Math.min(floor, h - cut.getSafeInsetBottom());
+        }
+        if (ui.quickBar != null && ui.quickBar.getVisibility() == VISIBLE)
+            floor -= ui.d(66);
+        int dw = expanded ? 158 : 46, dh = expanded ? 197 : 46;
+        float preferred = getResources().getDisplayMetrics().density * (expanded ? scalePercent * .01f : 1f);
+        unit = Math.max(.1f, Math.min(preferred, Math.min((edge - left) / (float)dw, (floor - top) / (float)dh)));
+        int width = Math.round(dw * unit), height = Math.round(dh * unit);
+        right = Math.max(left, edge - width);
+        bottom = Math.max(top, floor - height);
+        LayoutParams params = (LayoutParams)getLayoutParams();
+        if (params.width != width || params.height != height) {
+            params.width = width;
+            params.height = height;
+            setLayoutParams(params);
+        }
+        for (int i = 0; i < parts.length; ++i) {
+            int[] zone = ZONES[i];
+            int x = Math.round(zone[0] * unit), y = Math.round(zone[1] * unit);
+            LayoutParams p = (LayoutParams)parts[i].getLayoutParams();
+            int pw = Math.round(zone[2] * unit) - x, ph = Math.round(zone[3] * unit) - y;
+            if (p.width != pw || p.height != ph || p.leftMargin != x || p.topMargin != y) {
+                p.gravity = Gravity.TOP | Gravity.LEFT;
+                p.width = pw;
+                p.height = ph;
+                p.leftMargin = x;
+                p.topMargin = y;
+                parts[i].setLayoutParams(p);
+            }
+        }
+        position(left + (right - left) * xFraction, top + (bottom - top) * yFraction, true);
+        invalidateOutline();
+        invalidate();
+    }
+    private void position(float x, float y, boolean settle) {
+        float px = limit(x, left, right), py = limit(y, top, bottom);
+        if (settle) {
+            if (px - left < ui.d(20))
+                px = left;
+            if (right - px < ui.d(20))
+                px = right;
+            // The menu handle must remain reachable even if it moves after the mouse.
+            View h = ui.handle;
+            if (h != null && h.getVisibility() == VISIBLE &&
+                px + getLayoutParams().width > h.getX() - ui.d(6) &&
+                py < h.getY() + h.getHeight() + ui.d(6) &&
+                py + getLayoutParams().height > h.getY() - ui.d(6))
+                px = Math.max(left, h.getX() - getLayoutParams().width - ui.d(6));
+        }
+        setX(px);
+        setY(py);
+    }
+    private void rememberPosition() {
+        position(getX(), getY(), true);
+        if (right > left)
+            xFraction = (getX() - left) / (right - left);
+        if (bottom > top)
+            yFraction = (getY() - top) / (bottom - top);
+        prefs.edit().putFloat(orientation + "X", xFraction).putFloat(orientation + "Y", yFraction).apply();
+    }
+    @Override
+    protected void onDraw(Canvas c) {
+        super.onDraw(c);
+        int flags = 0;
+        for (Part p : parts)
+            if (p.active)
+                flags |= 1 << p.kind;
+        skin.draw(c, unit, expanded, flags, ui.touch.mode, parts[WHEEL].wheelOffset);
+    }
+
+    private final class Part extends View {
+        final int kind;
+        int finger = -1;
+        boolean active, moved, holding, suppressed;
+        float startX, startY, previousX, previousY, anchorX, anchorY, wheelOffset;
+        long startTime;
+        private final Runnable holdWheel = () -> {
+            if (active && !moved && usable()) {
+                holding = true;
+                ui.touch.mouseKey(WHEEL, -3, true);
+                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            }
+        };
+
+        Part(int id) {
+            super(ui);
+            kind = id;
+            setContentDescription(LABELS[id]);
+            setClickable(true);
+            setFocusable(true);
+        }
+        void clear() {
+            removeCallbacks(holdWheel);
+            active = moved = holding = suppressed = false;
+            finger = -1;
+            wheelOffset = 0;
+        }
+        private void press(boolean down) {
+            ui.touch.mouseKey(kind, kind == RIGHT ? -2 : kind == WHEEL ? -3 : -1, down);
+        }
+        @Override
+        public boolean performClick() {
+            super.performClick();
+            if (!usable() || getVisibility() != VISIBLE || PcMouse.this.getVisibility() != VISIBLE)
+                return true;
+            switch (kind) {
+            case OPEN:
+            case FOLD:
+                show(kind == OPEN);
+                break;
+            case MODE:
+                ui.touch.mode(1 - ui.touch.mode);
+                show(true);
+                break;
+            case GRIP:
+                ui.touch.release();
+                ui.inputSettings();
+                break;
+            default:
+                ui.touch.click(kind == RIGHT ? 1 : kind == WHEEL ? 2 : 0);
+            }
+            return true;
+        }
+        @Override
+        public boolean onTouchEvent(MotionEvent e) {
+            if (!usable())
+                return true;
+            int a = e.getActionMasked();
+            if (a == MotionEvent.ACTION_DOWN)
+                finger = e.getPointerId(0);
+            int index = e.findPointerIndex(finger);
+            if (a == MotionEvent.ACTION_POINTER_UP && e.getActionIndex() == index)
+                a = MotionEvent.ACTION_UP;
+            if (index < 0)
+                a = MotionEvent.ACTION_CANCEL;
+            float x = index < 0 ? previousX : e.getRawX(index);
+            float y = index < 0 ? previousY : e.getRawY(index);
+            if (a == MotionEvent.ACTION_DOWN) {
+                brighten();
+                active = true;
+                startX = previousX = x;
+                startY = previousY = y;
+                startTime = e.getEventTime();
+                anchorX = PcMouse.this.getX();
+                anchorY = PcMouse.this.getY();
+                if (kind == LEFT || kind == RIGHT) {
+                    holding = true;
+                    press(true);
+                    if (parts[PAD].active)
+                        parts[PAD].suppressed = true;
+                } else if (kind == PAD)
+                    suppressed = ui.touch.mouseHeld();
+                else if (kind == WHEEL)
+                    postDelayed(holdWheel, 380);
+                PcMouse.this.invalidate();
+                return true;
+            }
+            if (!active)
+                return true;
+            boolean cancel = a == MotionEvent.ACTION_CANCEL ||
+                             (a == MotionEvent.ACTION_UP && (e.getFlags() & MotionEvent.FLAG_CANCELED) != 0);
+            if (!cancel && (a == MotionEvent.ACTION_MOVE || a == MotionEvent.ACTION_UP)) {
+                float dx = x - startX, dy = y - startY;
+                if (!moved && Math.hypot(dx, dy) >= ui.d(kind == PAD ? 2 : 4))
+                    moved = true;
+                if (moved) {
+                    if (kind == GRIP || kind == OPEN)
+                        position(anchorX + dx, anchorY + dy, false);
+                    else if (kind == WHEEL && !holding) {
+                        removeCallbacks(holdWheel);
+                        float step = ui.d(12);
+                        wheelOffset += (previousY - y) / step;
+                        int ticks = (int)wheelOffset;
+                        if (ticks != 0) {
+                            ui.touch.send("op", "scroll", "k", 120 * Math.max(-10, Math.min(10, ticks)));
+                            wheelOffset -= ticks;
+                        }
+                    } else if (kind == PAD || holding)
+                        ui.touch.relative(x - previousX, y - previousY);
+                    previousX = x;
+                    previousY = y;
+                    PcMouse.this.invalidate();
+                }
+            }
+            if (cancel || a == MotionEvent.ACTION_UP) {
+                boolean click = !cancel && !moved && !holding && !suppressed;
+                if (holding)
+                    press(false);
+                if (moved && (kind == OPEN || kind == GRIP)) {
+                    if (cancel)
+                        place();
+                    else
+                        rememberPosition();
+                }
+                clear();
+                if (click && kind == PAD && e.getEventTime() - startTime >= 380)
+                    ui.touch.click(1);
+                else if (click)
+                    performClick();
+                PcMouse.this.invalidate();
+                dimLater();
+            }
+            return true;
+        }
+    }
+}
