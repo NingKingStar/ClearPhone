@@ -40,4 +40,14 @@ inline int nextRate(int current, int ceiling, bool adaptive, int high, int low) 
         return qMin(ceiling, current + ceiling / 4);
     return current;
 }
+
+struct StreamTarget {
+    int screen = 0;
+    int rate = 0;
+
+    // Zero rate marks an inactive session. A new session must never inherit held input.
+    bool onlyRateChanges(StreamTarget next) const {
+        return rate > 0 && next.rate > 0 && screen == next.screen && rate != next.rate;
+    }
+};
 } // namespace pc

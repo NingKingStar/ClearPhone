@@ -9,32 +9,59 @@ final class PcTouch extends View {
     final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     int width = 16, height = 9, mode;
     float zoom = 1, panX, panY, lastX, lastY, span;
-    boolean multi, drag;
+    private boolean tracking, multi, moved, drag, scrolling, pinching, usingButton;
+    private float startSpan, focusX, focusY, remainderX, remainderY;
+    private long started;
+    private static final int HOLD_MS = 380;
+    int mouseSpeed, lookSpeed;
+    boolean floatingStick;
+    float baseX, baseY, thumbX, thumbY;
     int stick = -1, look = -1, buttons;
     int lx, ly, rx, ry, lt, rt;
     final Map<Integer, Integer> pressed = new HashMap<>();
     final Set<Integer> directions = new HashSet<>();
     final Map<String, PointF> mappingPoints = new LinkedHashMap<>();
+    private final Map<String, Integer> bindings = new LinkedHashMap<>();
+    private final Map<Integer, Integer> physicalKeys = new HashMap<>();
+    private static final String[] NAMES = {"LMB", "RMB", "MMB", "SPACE", "SHIFT", "CTRL", "ALT",
+                                           "TAB", "ESC", "ENTER", "UP", "DOWN", "LEFT", "RIGHT"};
+    private static final int[] CODES = {-1, -2, -3, 32, 16, 17, 18, 9, 27, 13, 38, 40, 37, 39};
     String mapping;
     PcTouch(PcActivity a) {
         super(a);
         ui = a;
         setFocusable(true);
-        load(a.getPreferences(0).getString("mapping", "SPACE 82 73\nE 91 54\nR 74 55"));
+        android.content.SharedPreferences p = a.getPreferences(0);
+        mouseSpeed = p.getInt("mouseSpeed", 100);
+        lookSpeed = p.getInt("lookSpeed", 100);
+        floatingStick = p.getBoolean("floatingStick", false);
+        load(p.getString("mapping", "SPACE 82 73\nE 91 54\nR 74 55"));
+    }
+    private static int binding(String name) {
+        if (name.matches("[A-Z0-9]"))
+            return name.charAt(0);
+        if (name.matches("F([1-9]|1[0-2])"))
+            return 111 + Integer.parseInt(name.substring(1));
+        for (int i = 0; i < NAMES.length; i++)
+            if (name.equals(NAMES[i]))
+                return CODES[i];
+        return 0;
     }
     boolean load(String text) {
         if (text.length() > 4096)
             return false;
         Map<String, PointF> map = new LinkedHashMap<>();
+        Map<String, Integer> codes = new LinkedHashMap<>();
         try {
             for (String row : text.trim().split("\\r?\\n")) {
                 String[] p = row.trim().split("\\s+");
-                if (p.length != 3 || !p[0].matches("SPACE|[A-Z0-9]") || map.containsKey(p[0]))
+                if (p.length != 3 || binding(p[0]) == 0 || map.containsKey(p[0]))
                     return false;
                 int x = Integer.parseInt(p[1]), y = Integer.parseInt(p[2]);
                 if (x < 1 || x > 99 || y < 1 || y > 99 || map.size() >= 24)
                     return false;
                 map.put(p[0], new PointF(x * .01f, y * .01f));
+                codes.put(p[0], binding(p[0]));
             }
         } catch (NumberFormatException ex) {
             return false;
@@ -42,6 +69,8 @@ final class PcTouch extends View {
         mapping = text;
         mappingPoints.clear();
         mappingPoints.putAll(map);
+        bindings.clear();
+        bindings.putAll(codes);
         invalidate();
         return true;
     }
@@ -50,28 +79,48 @@ final class PcTouch extends View {
             ui.link.send(fields);
     }
     void key(int k, boolean down) {
-        send("op", "key", "k", k, "down", down);
+        if (k < 0)
+            button(-1 - k, down);
+        else
+            send("op", "key", "k", k, "down", down);
     }
     void button(int k, boolean down) {
         send("op", "button", "k", k, "down", down);
     }
     void combo(int[] codes) {
         for (int k : codes)
-            key(k, true);
+            if (!held(k))
+                key(k, true);
         for (int i = codes.length - 1; i >= 0; i--)
-            key(codes[i], false);
+            if (!held(codes[i]))
+                key(codes[i], false);
     }
     void click(int b) {
-        button(b, true);
-        button(b, false);
+        if (!held(-1 - b)) {
+            button(b, true);
+            button(b, false);
+        }
+    }
+    void quick(int code, boolean down) {
+        if (ui.link == null || !ui.link.control || editing || ui.isInPictureInPictureMode())
+            return;
+        physical(-1000 - code, code, down, false);
+        if (tracking && code < 0)
+            usingButton = true;
     }
     void release() {
+        if (hasPointerCapture())
+            releasePointerCapture();
         send("op", "release");
         stick = look = -1;
-        multi = drag = false;
+        tracking = multi = drag = false;
+        remainderX = remainderY = 0;
         buttons = lx = ly = rx = ry = lt = rt = 0;
         pressed.clear();
         directions.clear();
+        physicalKeys.clear();
+        for (int i = 0; ui.quickBar != null && i < ui.quickBar.getChildCount(); i++)
+            ui.quickBar.getChildAt(i).setPressed(false);
         invalidate();
     }
     void mode(int m) {
@@ -105,14 +154,25 @@ final class PcTouch extends View {
         v.setScaleY(zoom);
         v.setTranslationX(panX);
         v.setTranslationY(panY);
+        invalidate();
     }
     void absolute(float x, float y) {
+        if (ui.video.getWidth() == 0 || ui.video.getHeight() == 0)
+            return;
         float u = (x - getWidth() * .5f - panX) / (ui.video.getWidth() * zoom) + .5f;
         float v = (y - getHeight() * .5f - panY) / (ui.video.getHeight() * zoom) + .5f;
         send("op", "move", "x", Math.min(1, Math.max(0, u)), "y", Math.min(1, Math.max(0, v)));
     }
     void relative(float x, float y) {
-        send("op", "move", "relative", true, "x", x, "y", y);
+        float scale = (mode == 2 ? lookSpeed : mouseSpeed) / 100f;
+        remainderX += x * scale;
+        remainderY += y * scale;
+        int dx = Math.round(remainderX), dy = Math.round(remainderY);
+        if (dx != 0 || dy != 0) {
+            remainderX -= dx;
+            remainderY -= dy;
+            send("op", "move", "relative", true, "x", dx, "y", dy);
+        }
     }
     @Override
     public boolean onTouchEvent(MotionEvent e) {
@@ -123,113 +183,220 @@ final class PcTouch extends View {
             release();
             return true;
         }
-        if (e.isFromSource(InputDevice.SOURCE_MOUSE))
+        if (!editing && e.isFromSource(InputDevice.SOURCE_MOUSE))
             return motion(e);
+        if (a == MotionEvent.ACTION_DOWN)
+            tracking = true;
+        if (!tracking)
+            return true; // Lost focus, resized or changed mode mid-gesture.
+        if (a == MotionEvent.ACTION_UP)
+            tracking = false;
+        if (editing)
+            return edit(e);
         if (mode == 2)
             return game(e);
+        if (e.getPointerCount() > 1)
+            return twoFingers(e);
+
         float x = e.getX(), y = e.getY();
-        if (e.getPointerCount() > 1) {
-            if (!multi) {
-                release();
-                multi = true;
-            }
-            x = (x + e.getX(1)) / 2;
-            y = (y + e.getY(1)) / 2;
-            float distance = (float)Math.hypot(e.getX() - e.getX(1), e.getY() - e.getY(1));
-            if (a == MotionEvent.ACTION_MOVE && span > 0) {
-                if (mode == 1 && zoom == 1 && Math.abs(distance - span) < 4) {
-                    send("op", "scroll", "k", Math.round((y - lastY) * 4));
-                } else {
-                    zoom = Math.max(1, Math.min(5, zoom * distance / span));
-                    panX += x - lastX;
-                    panY += y - lastY;
-                    layoutVideo();
-                }
-            }
-            span = distance;
-        } else if (a == MotionEvent.ACTION_DOWN) {
-            multi = false;
-            span = 0;
-            drag = false;
-            // A pinch starts with one finger. Defer clicks until the gesture
-            // resolves, and never turn a letterbox tap into an edge click.
+        if (a == MotionEvent.ACTION_DOWN) {
+            multi = drag = moved = false;
+            usingButton = held(-1) || held(-2) || held(-3);
+            downX = lastX = x;
+            downY = lastY = y;
+            // Do not clamp a letterbox tap to a destructive edge click.
             if (mode == 0 && (Math.abs(x - getWidth() * .5f - panX) > ui.video.getWidth() * zoom * .5f ||
                               Math.abs(y - getHeight() * .5f - panY) > ui.video.getHeight() * zoom * .5f))
                 multi = true;
-        } else if (!multi && a == MotionEvent.ACTION_MOVE) {
-            if (mode == 0) {
-                if (!drag && Math.hypot(x - downX, y - downY) > ui.d(5)) {
-                    drag = true;
+            return true;
+        }
+        if (multi)
+            return true;
+
+        boolean held = e.getEventTime() - e.getDownTime() >= HOLD_MS;
+        if (!moved && Math.hypot(x - downX, y - downY) > (usingButton ? 0 : ui.d(mode == 0 ? 5 : 2))) {
+            moved = true;
+            // Decide once, when leaving the tap area. A long swipe stays a move.
+            if (!usingButton && (mode == 0 || held)) {
+                drag = true;
+                if (mode == 0)
                     absolute(downX, downY);
-                    button(0, true);
-                }
-                if (drag)
-                    absolute(x, y);
-            } else {
-                if (!drag && e.getEventTime() - e.getDownTime() > 380) {
-                    drag = true;
-                    button(0, true);
-                }
-                relative(x - lastX, y - lastY);
+                physical(-100, -1, true, false);
             }
-        } else if (!multi && a == MotionEvent.ACTION_UP) {
-            if (mode == 0 && !drag) {
+        }
+        if (moved && (x != lastX || y != lastY)) {
+            if (mode == 0)
                 absolute(x, y);
-                click(0);
-            } else if (drag)
-                button(0, false);
-            else if (e.getEventTime() - e.getDownTime() < 220 && Math.hypot(x - downX, y - downY) < ui.d(8))
-                click(0);
-            else if (!drag && Math.hypot(x - downX, y - downY) < ui.d(8))
-                click(1);
+            else
+                relative(x - lastX, y - lastY);
+            lastX = x;
+            lastY = y;
         }
-        if (a == MotionEvent.ACTION_DOWN) {
-            downX = x;
-            downY = y;
+        if (a == MotionEvent.ACTION_UP) {
+            if (drag)
+                physical(-100, -1, false, false);
+            else if (!moved && !usingButton) {
+                if (mode == 0)
+                    absolute(downX, downY);
+                click(held ? 1 : 0);
+            }
         }
-        lastX = x;
-        lastY = y;
         return true;
     }
-    float downX, downY;
-    void direction(int k, boolean on) {
-        if ((on ? directions.add(k) : directions.remove(k)) && !pressed.containsValue(k))
+    private float downX, downY;
+    private boolean twoFingers(MotionEvent e) {
+        int a = e.getActionMasked();
+        float x = (e.getX() + e.getX(1)) / 2, y = (e.getY() + e.getY(1)) / 2;
+        float distance = (float)Math.hypot(e.getX() - e.getX(1), e.getY() - e.getY(1));
+        if (a == MotionEvent.ACTION_POINTER_DOWN && e.getPointerCount() == 2) {
+            if (drag)
+                physical(-100, -1, false, false);
+            drag = false;
+            multi = true;
+            scrolling = pinching = false;
+            focusX = lastX = x;
+            focusY = lastY = y;
+            startSpan = span = Math.max(1, distance);
+            started = e.getEventTime();
+        } else if (e.getPointerCount() > 2) {
+            span = 0; // Wait for a new pair rather than jumping to different pointer IDs.
+        } else if (span > 0 && a == MotionEvent.ACTION_POINTER_UP) {
+            if (mode == 1 && !scrolling && !pinching && !moved && !usingButton && e.getEventTime() - started < 250)
+                click(1);
+            span = 0;
+        } else if (span > 0 && a == MotionEvent.ACTION_MOVE) {
+            if (!scrolling && !pinching) {
+                float stretch = Math.abs(distance - startSpan);
+                float travel = (float)Math.hypot(x - focusX, y - focusY);
+                if (Math.max(stretch, travel) < ui.d(5))
+                    return true;
+                // Classify from cumulative displacement, then lock until lift.
+                scrolling = mode == 1 && zoom == 1 && travel > stretch;
+                pinching = !scrolling;
+            }
+            if (scrolling) {
+                int delta = Math.round((y - lastY) * 4);
+                if (delta != 0)
+                    send("op", "scroll", "k", delta);
+            } else {
+                // Keep the same desktop point beneath the moving midpoint.
+                float old = zoom;
+                zoom = Math.max(1, Math.min(5, old * distance / span));
+                panX = x - getWidth() / 2f - (lastX - getWidth() / 2f - panX) * zoom / old;
+                panY = y - getHeight() / 2f - (lastY - getHeight() / 2f - panY) * zoom / old;
+                layoutVideo();
+            }
+            span = Math.max(1, distance);
+            lastX = x;
+            lastY = y;
+        }
+        return true;
+    }
+    // Several fingers, the stick and the physical keyboard can share a key.
+    private boolean held(int k) {
+        return pressed.containsValue(k) || directions.contains(k) || physicalKeys.containsValue(k);
+    }
+    private void direction(int k, boolean on) {
+        if ((on ? directions.add(k) : directions.remove(k)) && !pressed.containsValue(k) &&
+            !physicalKeys.containsValue(k))
             key(k, on);
+    }
+    private String hit(float x, float y) {
+        double closest = ui.d(32);
+        String name = null;
+        for (Map.Entry<String, PointF> entry : mappingPoints.entrySet()) {
+            PointF p = entry.getValue();
+            double d = Math.hypot(x - p.x * getWidth(), y - p.y * getHeight());
+            if (d < closest) {
+                closest = d;
+                name = entry.getKey();
+            }
+        }
+        return name;
+    }
+
+    boolean editing;
+    private String selected;
+    void beginEdit() {
+        mode(2);
+        editing = true;
+        selected = null;
+        invalidate();
+    }
+    void endEdit(boolean save) {
+        if (!editing)
+            return;
+        editing = false;
+        selected = null;
+        release();
+        if (!save) {
+            load(mapping);
+            return;
+        }
+        StringBuilder result = new StringBuilder();
+        for (Map.Entry<String, PointF> entry : mappingPoints.entrySet()) {
+            PointF p = entry.getValue();
+            if (result.length() > 0)
+                result.append('\n');
+            result.append(entry.getKey()).append(' ').append(Math.round(100 * p.x)).append(' ')
+                .append(Math.round(100 * p.y));
+        }
+        ui.saveMap(result.toString());
+    }
+    private boolean edit(MotionEvent e) {
+        int a = e.getActionMasked();
+        if (a == MotionEvent.ACTION_DOWN)
+            selected = hit(e.getX(), e.getY());
+        if (e.getPointerCount() > 1)
+            selected = null;
+        if (selected != null && (a == MotionEvent.ACTION_MOVE || a == MotionEvent.ACTION_UP)) {
+            float edge = ui.d(26);
+            mappingPoints.get(selected).set(
+                Math.max(edge, Math.min(getWidth() - edge, e.getX())) / getWidth(),
+                Math.max(edge, Math.min(getHeight() - edge, e.getY())) / getHeight());
+        }
+        if (a == MotionEvent.ACTION_UP)
+            selected = null;
+        invalidate();
+        return true;
     }
     boolean game(MotionEvent e) {
         int a = e.getActionMasked(), index = e.getActionIndex(), id = e.getPointerId(index);
         float x = e.getX(index), y = e.getY(index);
-        if (a == 0 || a == 5) {
-            for (Map.Entry<String, PointF> entry : mappingPoints.entrySet()) {
-                PointF p = entry.getValue();
-                if (Math.hypot(x - p.x * getWidth(), y - p.y * getHeight()) < ui.d(32)) {
-                    int k = entry.getKey().equals("SPACE") ? 32 : entry.getKey().charAt(0);
-                    // A mapped button and the stick may share the same virtual key.
-                    if (!pressed.containsValue(k) && !directions.contains(k))
-                        key(k, true);
-                    pressed.put(id, k);
-                    return true;
-                }
+        if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_POINTER_DOWN) {
+            String name = hit(x, y);
+            if (name != null) {
+                int k = bindings.get(name);
+                if (!held(k))
+                    key(k, true);
+                pressed.put(id, k);
+                invalidate();
+                return true;
             }
-            if (x < getWidth() * .36f && stick < 0)
+            if (x < getWidth() * .36f && stick < 0) {
                 stick = id;
-            else if (look < 0) {
+                baseX = floatingStick ? x : getWidth() * .18f;
+                baseY = floatingStick ? y : getHeight() * .72f;
+            } else if (look < 0) {
                 look = id;
                 lastX = x;
                 lastY = y;
             }
         }
-        if (a == 1 || a == 6) {
+        if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_POINTER_UP) {
             Integer k = pressed.remove(id);
-            if (k != null && !pressed.containsValue(k) && !directions.contains(k))
+            if (k != null && !held(k))
                 key(k, false);
             if (id == stick) {
                 stick = -1;
                 for (int v : new HashSet<>(directions))
                     direction(v, false);
             }
-            if (id == look)
+            if (id == look) {
+                relative(x - lastX, y - lastY);
                 look = -1;
+            }
+            invalidate();
         }
         for (int i = 0; i < e.getPointerCount(); i++) {
             if (e.getPointerId(i) == look) {
@@ -238,19 +405,28 @@ final class PcTouch extends View {
                 lastY = e.getY(i);
             }
             if (e.getPointerId(i) == stick) {
-                float dx = e.getX(i) - getWidth() * .18f, dy = e.getY(i) - getHeight() * .72f;
+                float dx = e.getX(i) - baseX, dy = e.getY(i) - baseY;
                 direction(65, dx < -ui.d(12));
                 direction(68, dx > ui.d(12));
                 direction(87, dy < -ui.d(12));
                 direction(83, dy > ui.d(12));
+                float scale = ui.d(42) / Math.max(ui.d(42), (float)Math.hypot(dx, dy));
+                thumbX = baseX + scale * dx;
+                thumbY = baseY + scale * dy;
+                invalidate();
             }
         }
         return true;
     }
-    void circle(Canvas c, float x, float y, float r, String title) {
-        paint.setColor(0x668997AC);
+    void circle(Canvas c, float x, float y, float r, String title, boolean active) {
+        paint.setColor(active ? 0xEAF6F7FA : 0x8E21252F);
         c.drawCircle(x, y, r, paint);
-        paint.setColor(Color.WHITE);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(ui.d(1));
+        paint.setColor(active ? 0xFFFFFFFF : 0x99F6F7FA);
+        c.drawCircle(x, y, r, paint);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(active ? PlatinumUi.INK : Color.WHITE);
         paint.setTextSize(ui.d(13));
         paint.setTextAlign(Paint.Align.CENTER);
         c.drawText(title, x, y + ui.d(4), paint);
@@ -273,14 +449,42 @@ final class PcTouch extends View {
         }
         if (mode != 2 || ui.isInPictureInPictureMode())
             return;
-        circle(c, getWidth() * .18f, getHeight() * .72f, ui.d(62), "WASD");
+        if (stick < 0)
+            circle(c, getWidth() * .18f, getHeight() * .72f, ui.d(62), "WASD", false);
+        else {
+            circle(c, baseX, baseY, ui.d(62), "", false);
+            circle(c, thumbX, thumbY, ui.d(20), "", true);
+        }
         for (Map.Entry<String, PointF> e : mappingPoints.entrySet())
-            circle(c, e.getValue().x * getWidth(), e.getValue().y * getHeight(), ui.d(30), e.getKey());
+            circle(c, e.getValue().x * getWidth(), e.getValue().y * getHeight(), ui.d(30), e.getKey(),
+                   editing ? e.getKey().equals(selected) : held(bindings.get(e.getKey())));
     }
     void pad() {
         send("op", "pad", "buttons", buttons, "lx", lx, "ly", ly, "rx", rx, "ry", ry, "lt", lt, "rt", rt);
     }
+    @Override
+    public boolean onCapturedPointerEvent(MotionEvent e) {
+        if (ui.link == null || !ui.link.control || mode != 2 || editing || !hasPointerCapture())
+            return false;
+        if (e.getActionMasked() == MotionEvent.ACTION_MOVE) {
+            for (int i = 0; i < e.getHistorySize(); i++)
+                relative(e.getHistoricalX(i), e.getHistoricalY(i));
+            relative(e.getX(), e.getY());
+            return true;
+        }
+        return mouseButton(e);
+    }
+    @Override
+    public void onPointerCaptureChange(boolean captured) {
+        super.onPointerCaptureChange(captured);
+        if (!captured)
+            release();
+        else if (mode != 2 || editing || ui.link == null || !ui.link.control)
+            releasePointerCapture();
+    }
     boolean motion(MotionEvent e) {
+        if (editing || ui.isInPictureInPictureMode())
+            return false;
         if (e.isFromSource(InputDevice.SOURCE_JOYSTICK)) {
             if (!ui.link.pad)
                 return false;
@@ -297,23 +501,31 @@ final class PcTouch extends View {
         }
         if (!e.isFromSource(InputDevice.SOURCE_MOUSE))
             return false;
+        if (!mouseButton(e))
+            absolute(e.getX(), e.getY());
+        return true;
+    }
+    private boolean mouseButton(MotionEvent e) {
         switch (e.getActionMasked()) {
         case MotionEvent.ACTION_SCROLL:
             send("op", "scroll", "k", (int)(120 * e.getAxisValue(9)));
             break;
         case MotionEvent.ACTION_BUTTON_PRESS:
         case MotionEvent.ACTION_BUTTON_RELEASE:
-            button(e.getActionButton() == 1   ? 0
-                   : e.getActionButton() == 2 ? 1
-                                              : 2,
-                   e.getActionMasked() == 11);
+            int b = e.getActionButton();
+            if (b == MotionEvent.BUTTON_PRIMARY || b == MotionEvent.BUTTON_SECONDARY ||
+                b == MotionEvent.BUTTON_TERTIARY)
+                physical(-b, b == 1 ? -1 : b == 2 ? -2 : -3,
+                         e.getActionMasked() == MotionEvent.ACTION_BUTTON_PRESS, false);
             break;
         default:
-            absolute(e.getX(), e.getY());
+            return false;
         }
         return true;
     }
     boolean key(KeyEvent event) {
+        if (editing || ui.isInPictureInPictureMode())
+            return false;
         int k = event.getKeyCode();
         boolean down = event.getAction() == 0;
         if (event.isFromSource(InputDevice.SOURCE_GAMEPAD)) {
@@ -349,7 +561,19 @@ final class PcTouch extends View {
                 return false;
             k = to[i];
         }
-        key(k, down);
+        physical(event.getKeyCode(), k, down, event.getRepeatCount() > 0);
         return true;
+    }
+    private void physical(int source, int k, boolean down, boolean repeat) {
+        if (down) {
+            if (repeat && !physicalKeys.containsKey(source))
+                return; // Ignore repeats after a mode change or focus loss.
+            if (!held(k) || repeat)
+                key(k, true);
+            physicalKeys.put(source, k);
+        } else if (physicalKeys.remove(source) != null && !held(k))
+            key(k, false);
+        if (mode == 2)
+            invalidate();
     }
 }

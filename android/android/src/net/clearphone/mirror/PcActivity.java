@@ -27,7 +27,7 @@ public final class PcActivity extends Activity {
     TextureView video;
     PcTouch touch;
     TextView status, stats;
-    LinearLayout nearby, bar;
+    LinearLayout nearby, bar, editBar, quickBar;
     Button handle;
     Spinner height, fps, rate;
     CheckBox control, audio, mute, adaptive;
@@ -153,14 +153,90 @@ public final class PcActivity extends Activity {
             new FrameLayout.LayoutParams(d(168), -2, Gravity.END | Gravity.CENTER_VERTICAL);
         bp.setMargins(0, d(18), d(62), d(18));
         stage.addView(menu, bp);
-        handle = button("☰", () -> menu.setVisibility(menu.isShown() ? View.GONE : View.VISIBLE));
+        handle = button("☰", () -> {
+            touch.release();
+            menu.scrollTo(0, 0);
+            menu.setVisibility(menu.isShown() ? View.GONE : View.VISIBLE);
+        });
+        handle.setContentDescription("操作菜单，按住上下拖动");
+        handle.setOnTouchListener(new View.OnTouchListener() {
+            float start, offset;
+            boolean moved;
+            public boolean onTouch(View v, MotionEvent e) {
+                switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    start = e.getRawY();
+                    offset = v.getTranslationY();
+                    moved = false;
+                    break;
+                case MotionEvent.ACTION_MOVE:
+                    float dy = e.getRawY() - start;
+                    moved |= Math.abs(dy) > d(6);
+                    if (moved)
+                        v.setTranslationY(PcTouch.clamp(offset + dy, handleLimit()));
+                    break;
+                case MotionEvent.ACTION_UP:
+                    if (!moved)
+                        v.performClick();
+                    break;
+                }
+                return true;
+            }
+        });
         FrameLayout.LayoutParams hp =
             new FrameLayout.LayoutParams(d(50), d(46), Gravity.END | Gravity.CENTER_VERTICAL);
         hp.rightMargin = d(8);
         stage.addView(handle, hp);
+        quickBar = overlay(Gravity.BOTTOM);
+        quickKey("左键", -1);
+        quickKey("右键", -2);
+        quickKey("Ctrl", 17);
+        quickKey("Shift", 16);
+        quickKey("Alt", 18);
+        editBar = overlay(Gravity.TOP);
+        editBar.addView(button("取消", () -> finishLayout(false)));
+        editBar.addView(button("保存布局", () -> finishLayout(true)));
         stage.setVisibility(View.INVISIBLE);
-        stage.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> touch.layoutVideo());
+        stage.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (or > ol && ob > ot && (r - l != or - ol || b - t != ob - ot))
+                touch.release();
+            handle.setTranslationY(PcTouch.clamp(handle.getTranslationY(), handleLimit()));
+            touch.layoutVideo();
+        });
         scan();
+    }
+    float handleLimit() {
+        return Math.max(0, (stage.getHeight() - handle.getHeight()) / 2f - d(12));
+    }
+    LinearLayout overlay(int gravity) {
+        LinearLayout row = new LinearLayout(this);
+        row.setBackground(round(this, SHELL, 16, HAIR));
+        row.setPadding(d(3), d(3), d(3), d(3));
+        row.setVisibility(View.GONE);
+        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(-2, -2, gravity | Gravity.CENTER_HORIZONTAL);
+        p.setMargins(d(8), d(16), d(8), d(16));
+        stage.addView(row, p);
+        return row;
+    }
+    void quickKey(String title, int code) {
+        Button b = button(title, () -> touch.combo(new int[] {code}));
+        b.setPadding(0, 0, 0, 0);
+        b.setMinWidth(0);
+        b.setMinimumWidth(0);
+        b.setOnTouchListener((v, e) -> {
+            int a = e.getActionMasked();
+            if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                v.setPressed(a == MotionEvent.ACTION_DOWN);
+                touch.quick(code, a == MotionEvent.ACTION_DOWN);
+            }
+            return true;
+        });
+        quickBar.addView(b, new LinearLayout.LayoutParams(d(57), d(44)));
+    }
+    void finishLayout(boolean save) {
+        touch.endEdit(save);
+        editBar.setVisibility(View.GONE);
+        handle.setVisibility(View.VISIBLE);
     }
     void message(String text) {
         status.setText(text);
@@ -268,9 +344,12 @@ public final class PcActivity extends Activity {
     void size(int w, int h, int refresh) {
         attempts = 0;
         video.setAlpha(1f);
-        touch.width = w;
-        touch.height = h;
-        touch.reset();
+        if (touch.width != w || touch.height != h) {
+            touch.release();
+            touch.width = w;
+            touch.height = h;
+            touch.reset();
+        }
         if (Build.VERSION.SDK_INT >= 30 && link != null && video.isAvailable()) {
             Surface s = new Surface(video.getSurfaceTexture());
             s.setFrameRate(refresh, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
@@ -288,10 +367,37 @@ public final class PcActivity extends Activity {
     void connected(PcLink pc) {
         bar.removeAllViews();
         action("断开", () -> stop("已主动断开"));
+        if (pc.control) {
+            action("直接触控", () -> touch.mode(0));
+            action("相对鼠标", () -> touch.mode(1));
+            action("游戏视角", () -> {
+                quickBar.setVisibility(View.GONE);
+                touch.mode(2);
+            });
+            action("快捷键栏", () -> quickBar.setVisibility(quickBar.isShown() ? View.GONE : View.VISIBLE));
+            action("操控设置", this::inputSettings);
+            action("拖动游戏按键", () -> {
+                quickBar.setVisibility(View.GONE);
+                handle.setVisibility(View.GONE);
+                touch.beginEdit();
+                editBar.setVisibility(View.VISIBLE);
+                toast("拖动圆形按键，完成后保存布局");
+            });
+            action("编辑键位", this::mapping);
+            action("捕获游戏鼠标", () -> {
+                touch.mode(2);
+                touch.requestFocusFromTouch();
+                touch.requestPointerCapture();
+                toast("外接鼠标控制视角，触摸菜单或按返回退出捕获");
+            });
+        }
         action("切换屏幕",
                ()
                    -> new AlertDialog.Builder(this)
-                          .setItems(pc.screens, (d, i) -> pc.send("op", "screen", "k", i))
+                          .setItems(pc.screens, (d, i) -> {
+                              touch.reset();
+                              pc.send("op", "screen", "k", i);
+                          })
                           .show());
         action("性能统计", () -> stats.setVisibility(stats.isShown() ? View.GONE : View.VISIBLE));
         action("重置缩放", touch::reset);
@@ -310,9 +416,6 @@ public final class PcActivity extends Activity {
         }
         if (pc.pad)
             toast("虚拟手柄已连接");
-        action("直接触控", () -> touch.mode(0));
-        action("相对鼠标", () -> touch.mode(1));
-        action("游戏视角", () -> touch.mode(2));
         action("中文输入", () -> {
             EditText edit = new EditText(this);
             new AlertDialog.Builder(this)
@@ -375,7 +478,8 @@ public final class PcActivity extends Activity {
         attempts = 0;
         recording = false;
         syncing = false;
-        touch.release();
+        finishLayout(false);
+        quickBar.setVisibility(View.GONE);
         touch.mode(0);
         if (link != null) {
             link.close();
@@ -446,12 +550,51 @@ public final class PcActivity extends Activity {
             toggleMic();
     }
 
+    SeekBar sensitivity(LinearLayout column, String title, int value) {
+        TextView text = label("", 15);
+        column.addView(text);
+        SeekBar slider = new SeekBar(this);
+        slider.setMin(25);
+        slider.setMax(250);
+        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar b, int n, boolean fromUser) {
+                text.setText(title + "  ·  " + n + "%");
+            }
+            public void onStartTrackingTouch(SeekBar b) {}
+            public void onStopTrackingTouch(SeekBar b) {}
+        });
+        slider.setProgress(value);
+        text.setText(title + "  ·  " + slider.getProgress() + "%");
+        add(column, slider);
+        return slider;
+    }
+    void inputSettings() {
+        LinearLayout fields = column();
+        fields.setPadding(d(16), d(8), d(16), d(8));
+        SeekBar mouse = sensitivity(fields, "相对鼠标", touch.mouseSpeed);
+        SeekBar look = sensitivity(fields, "游戏视角", touch.lookSpeed);
+        CheckBox floating = box(fields, "浮动摇杆 · 左侧落指处作为中心", touch.floatingStick);
+        fields.addView(label("轻点左键，长按松开右键。相对鼠标先停住再滑动可拖拽，双指竖滑滚动。快捷键栏可按住鼠标键或修饰键，再用另一指操作。", 14));
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(fields);
+        new AlertDialog.Builder(this).setTitle("操控设置").setView(scroll)
+            .setPositiveButton("保存", (dialog, which) -> {
+                touch.mouseSpeed = mouse.getProgress();
+                touch.lookSpeed = look.getProgress();
+                touch.floatingStick = floating.isChecked();
+                getPreferences(0).edit().putInt("mouseSpeed", touch.mouseSpeed)
+                    .putInt("lookSpeed", touch.lookSpeed).putBoolean("floatingStick", touch.floatingStick).apply();
+            })
+            .setNegativeButton("取消", null)
+            .show();
+    }
     void mapping() {
         EditText editor = new EditText(this);
         editor.setText(touch.mapping);
         editor.setMinLines(5);
         new AlertDialog.Builder(this)
-            .setTitle("每行填 键名 X% Y% · 支持 A-Z、0-9、SPACE")
+            .setTitle("游戏键位 · 每行填 键名 X% Y%")
+            .setMessage("A–Z、0–9、F1–F12、SPACE、SHIFT、CTRL、ALT、TAB、ESC、ENTER、UP、DOWN、LEFT、RIGHT。鼠标左、右、中键用 LMB、RMB、MMB。")
             .setView(editor)
             .setPositiveButton("保存", (d, i) -> saveMap(editor.getText().toString()))
             .setNegativeButton("导入", (d, i) -> choose(4, false, ""))
@@ -539,6 +682,9 @@ public final class PcActivity extends Activity {
     @Override
     public void onPictureInPictureModeChanged(boolean small, Configuration config) {
         super.onPictureInPictureModeChanged(small, config);
+        finishLayout(false);
+        quickBar.setVisibility(View.GONE);
+        ((View)bar.getParent()).setVisibility(View.GONE);
         handle.setVisibility(small ? View.GONE : View.VISIBLE);
         touch.release();
         if (small) {
@@ -548,7 +694,11 @@ public final class PcActivity extends Activity {
     }
     @Override
     public void onBackPressed() {
-        if (stage.isShown()) {
+        if (touch.hasPointerCapture())
+            touch.release();
+        else if (touch.editing)
+            finishLayout(false);
+        else if (stage.isShown()) {
             stop("已断开");
             scan();
         } else

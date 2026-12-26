@@ -490,6 +490,14 @@ void ClearPhoneTests::pcControl()
     QCOMPARE(pc::nextRate(16, 16, true, 4, 0), 12);
     QCOMPARE(pc::nextRate(8, 16, true, 4, 0), 8);
     QCOMPARE(pc::nextRate(12, 16, true, 0, 30), 16);
+    const pc::StreamTarget inactive, primary{0, 16}, reduced{0, 12};
+    QVERIFY(!inactive.onlyRateChanges(primary));
+    QVERIFY(primary.onlyRateChanges(reduced));
+    QVERIFY(reduced.onlyRateChanges(primary));
+    QVERIFY(!primary.onlyRateChanges({1, 16}));
+    QVERIFY(!primary.onlyRateChanges({1, 12}));
+    QVERIFY(!primary.onlyRateChanges(primary));
+    QVERIFY(!primary.onlyRateChanges(inactive));
     pc::Profile settings;
     QCOMPARE(settings.fit({2560, 1440}), QSize(1920, 1080));
     QCOMPARE(settings.fit({1440, 2560}), QSize(1080, 1920));
@@ -981,6 +989,41 @@ void ClearPhoneTests::reverseMirrorFlow()
     QTRY_VERIFY_WITH_TIMEOUT(session.videoLive() && session.frameAvailable(), 2500);
     QCOMPARE(videoSocket.state(), QAbstractSocket::ConnectedState);
 
+    // If the phone loses its control socket while locked, wait for the
+    // original session to resume. A fresh grant is still required for video.
+    control.write(jsonLine({{"event", "status"}, {"locked", true}, {"grantRequired", true}}));
+    QTRY_VERIFY(session.paused() && !session.frameAvailable());
+    control.abort();
+    QTRY_COMPARE(session.state(), QStringLiteral("recovering"));
+    QTRY_COMPARE(videoSocket.state(), QAbstractSocket::UnconnectedState);
+    QVERIFY(!session.connected() && !session.videoLive());
+    controlBuffer.clear();
+    control.connectToHostEncrypted(parsed->ip, parsed->port);
+    QTRY_VERIFY_WITH_TIMEOUT(control.isEncrypted(), 5000);
+    QCOMPARE(control.peerCertificate().digest(QCryptographicHash::Sha256).toHex(), parsed->pin);
+    control.write(jsonLine({{"role", "control"}, {"token", QString::fromLatin1(parsed->token)},
+                            {"resume", QString::fromLatin1(resume)}}));
+    QVERIFY(readJsonMessage(&control, controlBuffer, message));
+    QCOMPARE(message.value("event").toString(), QStringLiteral("accepted"));
+    control.write(jsonLine({{"event", "connected"}, {"locked", false}, {"grantRequired", true}}));
+    QTRY_VERIFY(session.connected() && session.paused());
+    QVERIFY(!session.frameAvailable() && !session.touchAllowed());
+    control.write(jsonLine({{"event", "status"}, {"locked", false}, {"grantRequired", false}}));
+    QVERIFY(readJsonUntil(&control, controlBuffer, message, [](const QJsonObject &value) {
+        return value.value("type").toString() == QStringLiteral("video");
+    }, 4000));
+    videoBuffer.clear();
+    videoSocket.connectToHostEncrypted(parsed->ip, parsed->port);
+    QTRY_VERIFY_WITH_TIMEOUT(videoSocket.isEncrypted(), 5000);
+    QCOMPARE(videoSocket.peerCertificate().digest(QCryptographicHash::Sha256).toHex(), parsed->pin);
+    videoSocket.write(jsonLine({{"role", "video"}, {"token", QString::fromLatin1(parsed->token)}}));
+    QVERIFY(readJsonMessage(&videoSocket, videoBuffer, message));
+    QCOMPARE(message.value("event").toString(), QStringLiteral("accepted"));
+    videoSocket.write(videoPackets(9, sample));
+    QTRY_VERIFY_WITH_TIMEOUT(session.videoLive() && session.frameAvailable(), 5000);
+    QCOMPARE(session.epoch(), 9);
+    QVERIFY(!session.touchAllowed());
+
     session.disconnectSession();
     QCOMPARE(session.state(), QStringLiteral("disconnected"));
     QVERIFY(!session.connected());
@@ -1218,6 +1261,27 @@ void ClearPhoneTests::phoneMirrorFlow()
     }));
     QCOMPARE(message.value(QStringLiteral("kind")).toString(), QStringLiteral("tap"));
     QCOMPARE(message.value(QStringLiteral("epoch")).toInt(), 11);
+
+    // Losing just the video channel should preserve control, discard the
+    // stale picture and reconnect before accepting input for the new epoch.
+    videoSocket->abort();
+    QTRY_VERIFY_WITH_TIMEOUT(!session.videoLive() && !session.frameAvailable(), 2500);
+    QVERIFY(session.connected());
+    QTRY_VERIFY_WITH_TIMEOUT(server.hasPendingConnections(), 5000);
+    videoSocket.reset(server.nextPendingConnection());
+    QVERIFY(videoSocket);
+    videoBuffer.clear();
+    QVERIFY(readJsonMessage(videoSocket.data(), videoBuffer, message));
+    QCOMPARE(message.value("role").toString(), QStringLiteral("video"));
+    QCOMPARE(message.value("token").toString(), token);
+    videoSocket->write(videoPackets(12, sample));
+    QTRY_VERIFY_WITH_TIMEOUT(session.videoLive() && session.frameAvailable(), 5000);
+    QCOMPARE(session.epoch(), 12);
+    session.sendTouch({{"kind", "tap"}, {"x", 0.25}, {"y", 0.75}});
+    QVERIFY(readJsonUntil(control.data(), controlBuffer, message, [](const QJsonObject &value) {
+        return value.value("type").toString() == QStringLiteral("touch");
+    }));
+    QCOMPARE(message.value("epoch").toInt(), 12);
 
     QSignalSpy notices(&session, &MirrorSession::notice);
     session.setAudioEnabled(true);

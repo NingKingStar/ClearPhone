@@ -24,6 +24,8 @@ final class PcLink {
     private volatile Socket socket;
     private volatile boolean closed;
     private final BlockingQueue<byte[]> outgoing = new ArrayBlockingQueue<>(160);
+    // A 16 MiB upload must not fill the interactive queue ahead of key-up.
+    private final Semaphore fileSlots = new Semaphore(2);
     private volatile boolean active;
     volatile boolean control, clip, mic, pad, remembered;
     String[] screens;
@@ -183,8 +185,16 @@ final class PcLink {
         }
     }
     void binary(char type, byte[] data) throws Exception {
+        if (type == 'F' && !fileSlots.tryAcquire(1, TimeUnit.SECONDS))
+            throw new IOException();
         if (!control || closed || !outgoing.offer(frame(type, data), 1, TimeUnit.SECONDS))
             throw new IOException();
+    }
+    byte[] nextPacket() throws InterruptedException {
+        byte[] msg = outgoing.poll(100, TimeUnit.MILLISECONDS);
+        if (msg != null && msg[4] == 'F')
+            fileSlots.release();
+        return msg;
     }
     private void write(DataOutputStream out) {
         try {
@@ -196,7 +206,7 @@ final class PcLink {
                     out.write(frame(
                         'J', json("op", "ping", "time", now).toString().getBytes(StandardCharsets.UTF_8)));
                 }
-                byte[] msg = outgoing.poll(100, TimeUnit.MILLISECONDS);
+                byte[] msg = nextPacket();
                 if (msg != null)
                     out.write(msg);
                 out.flush();

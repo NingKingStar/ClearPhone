@@ -9,6 +9,7 @@
 #include <QtNetwork>
 #include <QAudioSink>
 #include <QMediaDevices>
+#include <system_error>
 #include <windows.h>
 #include <wtsapi32.h>
 using namespace clearphone;
@@ -58,7 +59,8 @@ struct PcHost::State {
     QTimer cursorTimer;
     QPoint cursor{-1, -1};
     QList<pc::Display> screens;
-    int screen = 0, rate = 0, high = 0, low = 0;
+    pc::StreamTarget target;
+    int high = 0, low = 0;
     int generation = 0;
     std::atomic<int> queued = 0;
     std::jthread video, audio;
@@ -156,7 +158,7 @@ struct PcHost::State {
                 return;
             CURSORINFO info{sizeof(info)};
             QPoint pos{-1, -1};
-            const auto r = screens[screen].rect;
+            const auto r = screens[target.screen].rect;
             if (GetCursorInfo(&info) && info.flags == CURSOR_SHOWING) {
                 QPoint p(info.ptScreenPos.x, info.ptScreenPos.y);
                 if (r.contains(p))
@@ -271,6 +273,7 @@ struct PcHost::State {
             s->deleteLater();
         }
         input.reset();
+        target = {};
         mic.reset();
         micSink = nullptr;
         setCurtain(false);
@@ -300,13 +303,11 @@ struct PcHost::State {
         if (request["adaptive"].toBool()) {
             auto bytes = peer->bytesToWrite() + peer->encryptedBytesToWrite();
             int max = request["rate"].toInt();
-            high = bytes > rate * 15000 ? high + 1 : 0;
-            low = bytes < rate * 2000 ? low + 1 : 0;
-            int next = pc::nextRate(rate, max, request["adaptive"].toBool(), high, low);
-            if (next != rate) {
-                rate = next;
-                stream();
-            }
+            high = bytes > target.rate * 15000 ? high + 1 : 0;
+            low = bytes < target.rate * 2000 ? low + 1 : 0;
+            int next = pc::nextRate(target.rate, max, request["adaptive"].toBool(), high, low);
+            if (next != target.rate && !stream({target.screen, next}))
+                return;
         }
         if (upload.isOpen() && peer->bytesToWrite() + peer->encryptedBytesToWrite() < 512 * 1024) {
             auto block = upload.read(qMin<qint64>(remaining, 65536));
@@ -460,10 +461,10 @@ struct PcHost::State {
         stage = Active;
         lease.restart();
         cursorTimer.start(20);
-        rate = qBound(4, request["rate"].toInt(16), 100);
+        const int rate = qBound(4, request["rate"].toInt(16), 100);
         request["rate"] = rate;
-        screen = 0;
-        stream();
+        if (!stream({0, rate}))
+            return;
         ui->showNormal();
         ui->raise();
         const QString micNotice = writable && micDevice.currentIndex() > 0 && !micSink
@@ -473,15 +474,18 @@ struct PcHost::State {
                        "\nCtrl + Alt + F12 紧急断开");
         refresh();
     }
-    void stream() {
+    bool stream(pc::StreamTarget next) {
         cursor = {-1, -1};
         ++generation;
-        input->release();
+        // Held keys and buttons have no new down event after a bitrate adjustment.
+        if (!target.onlyRateChanges(next))
+            input->release();
+        target = next;
         high = low = 0;
         audio = std::jthread();
         video = std::jthread();
         pc::Profile p{qBound(360, request["height"].toInt(1080), 2160),
-                      qBound(15, request["fps"].toInt(60), 144), rate};
+                      qBound(15, request["fps"].toInt(60), 144), target.rate};
         auto send = [this, id = generation](char type, QByteArray data) {
             if (queued > 30 && type != 'E') {
                 type = 'E';
@@ -508,9 +512,15 @@ struct PcHost::State {
                 Qt::QueuedConnection);
             return type != 'E';
         };
-        video = std::jthread(pc::video, screens[screen], p, send);
-        if (request["audio"].toBool())
-            audio = std::jthread(pc::audio, writable && request["mute"].toBool(), send);
+        try {
+            video = std::jthread(pc::video, screens[target.screen], p, send);
+            if (request["audio"].toBool())
+                audio = std::jthread(pc::audio, writable && request["mute"].toBool(), send);
+        } catch (const std::system_error &) {
+            end("无法启动串流线程");
+            return false;
+        }
+        return true;
     }
     void handle(QJsonObject j) {
         auto op = j["op"].toString();
@@ -523,10 +533,9 @@ struct PcHost::State {
             return end("手机已断开，等待连接");
         if (op == "screen") {
             int i = j["k"].toInt(-1);
-            if (i >= 0 && i < screens.size() && i != screen) {
+            if (i >= 0 && i < screens.size() && i != target.screen) {
                 setCurtain(false);
-                screen = i;
-                stream();
+                stream({i, target.rate});
             }
             return;
         }
@@ -553,7 +562,7 @@ struct PcHost::State {
                 expected = size;
             }
         } else
-            input->apply(j, screens[screen].rect);
+            input->apply(j, screens[target.screen].rect);
     }
     int expected = 0;
     void receive(QByteArray chunk) {
@@ -603,7 +612,7 @@ struct PcHost::State {
             curtain.reset();
             return;
         }
-        auto r = screens[screen].rect;
+        auto r = screens[target.screen].rect;
         curtain->show();
         SetWindowPos(hwnd, HWND_TOPMOST, r.x(), r.y(), r.width(), r.height(), SWP_NOACTIVATE);
         privacy.setChecked(true);
