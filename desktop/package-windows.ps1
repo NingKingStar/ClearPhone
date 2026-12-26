@@ -14,6 +14,7 @@ $repoRoot = Split-Path $PSScriptRoot -Parent
 $exePath = Join-Path $BuildDir 'Release\ClearPhone.exe'
 $windeployqt = Join-Path $QtDir 'bin\windeployqt.exe'
 $ffmpegBin = Join-Path $PSScriptRoot 'third_party\ffmpeg\bin'
+$ffmpegDlls = 'avcodec-63.dll', 'avutil-61.dll', 'swresample-7.dll', 'swscale-10.dll'
 $scrcpyDir = Join-Path $repoRoot 'scrcpy'
 $packageName = "ClearPhone-Windows-x64-$Version"
 $stageDir = Join-Path $OutputDir $packageName
@@ -23,6 +24,24 @@ if ($AndroidApk) {
     $androidApkName = Split-Path -Leaf $androidApkPath
     if (-not (Test-Path -LiteralPath $androidApkPath -PathType Leaf)) {
         throw "Android APK not found: $androidApkPath"
+    }
+}
+
+# Check only the desktop decoder libraries. Qt and scrcpy ship separate builds.
+$ffmpegVersion = $null
+foreach ($dll in $ffmpegDlls) {
+    $productVersion = (Get-Item -LiteralPath (Join-Path $ffmpegBin $dll)).VersionInfo.ProductVersion
+    if ([string]::IsNullOrWhiteSpace($productVersion) -or
+        ($ffmpegVersion -and $productVersion -cne $ffmpegVersion)) {
+        throw "Missing or inconsistent FFmpeg build identifier in $dll ($productVersion)."
+    }
+    $ffmpegVersion = $productVersion
+}
+foreach ($readme in 'README.md', 'README.en.md') {
+    $entry = Get-Content -LiteralPath (Join-Path $repoRoot $readme) -Encoding UTF8 |
+        Where-Object { $_.StartsWith('- **FFmpeg**') }
+    if (-not $entry -or -not $entry.Contains('`' + $ffmpegVersion + '`')) {
+        throw "Update the FFmpeg entry in $readme to match the desktop DLLs ($ffmpegVersion)."
     }
 }
 
@@ -101,7 +120,7 @@ try {
     $env:PATH = $previousPath
 }
 
-foreach ($dll in 'avcodec-63.dll', 'avutil-61.dll', 'swresample-7.dll', 'swscale-10.dll') {
+foreach ($dll in $ffmpegDlls) {
     Copy-Item -LiteralPath (Join-Path $ffmpegBin $dll) -Destination (Join-Path $resolvedStage $dll)
 }
 

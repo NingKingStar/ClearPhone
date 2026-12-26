@@ -150,7 +150,7 @@ dist\SHA256SUMS.txt
 ClearPhone 自有源码采用 [MIT 许可](LICENSE)。第三方组件分别遵循其许可，便携包内提供对应文本：
 
 - **Qt 6.8.3**：LGPLv3，动态链接。Qt 以可替换的动态库部署；源码发布在 [Qt 官方归档](https://download.qt.io/official_releases/qt/6.8/6.8.3/submodules/)，许可文本为 `desktop/licenses/Qt-LGPL-3.0.txt`。用户可以用兼容构建替换包内 Qt DLL，重新运行即可生效。
-- **FFmpeg**：当前构建为 LGPLv3 动态库，版本行 `N-130365-g34cdb7c1ee-20261220`。可从 [FFmpeg 官方下载页](https://ffmpeg.org/download.html) 获取对应源码；许可文本为 `desktop/third_party/ffmpeg/LICENSE.txt`。四个 FFmpeg DLL 可单独替换。
+- **FFmpeg**：ClearPhone 桌面解码器使用的四个 LGPLv3 动态库来自 `N-130772-g8f210b5753-20261225` 构建，可单独替换。Qt 和 scrcpy 各自附带独立版本。可从 [FFmpeg 官方下载页](https://ffmpeg.org/download.html) 获取源码。许可文本位于源码树的 `desktop/third_party/ffmpeg/LICENSE.txt` 和便携包的 `licenses/FFmpeg-LICENSE.txt`。
 - **qrcodegen**：Project Nayuki 的 MIT 许可二维码实现，见 `desktop/third_party/qrcodegen/LICENSE.txt`。
 - **scrcpy 5.1**：独立程序及运行文件，见 `scrcpy/LICENSE.txt`。
 

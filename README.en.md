@@ -150,7 +150,7 @@ Input events were checked on a physical phone. List scrolling and switching betw
 ClearPhone's own source code uses the [MIT license](LICENSE). Third-party components retain their own licenses, with texts shipped in the portable package:
 
 - **Qt 6.8.3**: LGPLv3, dynamically linked. Qt is deployed as replaceable shared libraries. Source is published in the [official Qt archive](https://download.qt.io/official_releases/qt/6.8/6.8.3/submodules/), and the license text is `desktop/licenses/Qt-LGPL-3.0.txt`. A user can replace the bundled Qt DLLs with a compatible build and restart the application.
-- **FFmpeg**: the current build provides LGPLv3 shared libraries and identifies itself as `N-130365-g34cdb7c1ee-20261220`. Source can be obtained from the [FFmpeg download page](https://ffmpeg.org/download.html), and the license text is `desktop/third_party/ffmpeg/LICENSE.txt`. The four FFmpeg DLLs can be replaced separately.
+- **FFmpeg**: ClearPhone's desktop decoder uses four individually replaceable LGPLv3 shared libraries from build `N-130772-g8f210b5753-20261225`. Qt and scrcpy each bundle their own versions. Source is available from the [FFmpeg download page](https://ffmpeg.org/download.html). The license text is in `desktop/third_party/ffmpeg/LICENSE.txt` in the source tree and `licenses/FFmpeg-LICENSE.txt` in the portable package.
 - **qrcodegen**: Project Nayuki's MIT-licensed QR code implementation, covered by `desktop/third_party/qrcodegen/LICENSE.txt`.
 - **scrcpy 5.1**: standalone program and runtime files, covered by `scrcpy/LICENSE.txt`.
 
