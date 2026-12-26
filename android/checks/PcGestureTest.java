@@ -751,8 +751,24 @@ public final class PcGestureTest extends Instrumentation {
         ui.link = original;
         expectNoInput();
     }
+    private void exerciseVideoRecovery() throws Exception {
+        MirrorService.PendingVideoDial dial = new MirrorService.PendingVideoDial();
+        try (java.net.Socket old = new java.net.Socket(); java.net.Socket resumed = new java.net.Socket()) {
+            check(!dial.begin(null), "video requires a control connection");
+            check(dial.begin(old) && !dial.begin(old), "single pending video handshake");
+            check(!dial.finish(old, null), "lost control during video handshake");
+            check(dial.begin(resumed), "resume after lost control");
+            check(dial.finish(resumed, resumed), "resume dials video");
+            check(dial.begin(old) && dial.begin(resumed), "new control can dial while previous dial is pending");
+            check(!dial.finish(old, resumed), "late video may not replace resumed video");
+            check(!dial.begin(resumed), "old completion may not clear new dial");
+            check(dial.finish(resumed, resumed), "resumed connection owns the result");
+            check(dial.begin(resumed) && dial.finish(resumed, resumed), "retry on same control");
+        }
+    }
     @SuppressWarnings("unchecked")
     private void exercise() throws Exception {
+        exerciseVideoRecovery();
         PcLink link = new PcLink(ui, null, "", new JSONObject());
         Field active = PcLink.class.getDeclaredField("active");
         active.setAccessible(true);

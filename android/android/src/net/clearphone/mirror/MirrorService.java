@@ -180,7 +180,22 @@ public final class MirrorService extends Service {
     private final String resumeProof=secret();
     private volatile boolean reverseRecovering;
     private volatile SSLContext reverseContext;
-    private boolean reverseVideoPending;
+    // Accessed under peers. A paused session may reconnect its control socket
+    // while the previous socket's video handshake is still in flight.
+    static final class PendingVideoDial {
+        private Socket owner;
+        boolean begin(Socket control){
+            if(control==null||owner==control)return false;
+            owner=control;
+            return true;
+        }
+        boolean finish(Socket request,Socket current){
+            if(request==null||owner!=request)return false;
+            owner=null;
+            return request==current;
+        }
+    }
+    private final PendingVideoDial videoDial=new PendingVideoDial();
     private int dpi,requested=120,chosen;
     private String quality="native";
     private long lastSync;
@@ -575,9 +590,11 @@ public final class MirrorService extends Service {
     }
     private void reverseVideo(){
         final ReversePair p;final Network network;final SSLContext context;
+        final SSLSocket owner;
         synchronized(peers){
-            if(closing||reverse==null||reverseNetwork==null||reverseContext==null||control==null||reverseVideoPending)return;
-            p=reverse;network=reverseNetwork;context=reverseContext;reverseVideoPending=true;
+            owner=control;
+            if(closing||reverse==null||reverseNetwork==null||reverseContext==null||!videoDial.begin(owner))return;
+            p=reverse;network=reverseNetwork;context=reverseContext;
         }
         try{work.execute(()->{
             SSLSocket s=null;
@@ -585,19 +602,23 @@ public final class MirrorService extends Service {
                 s=reverseDial(p,network,context,"video");
                 final Video v;
                 synchronized(peers){
-                    if(closing||reverse!=p||control==null)return;
+                    if(!videoDial.finish(owner,control)||closing||reverse!=p)return;
                     if(peer!=null)close(peer.socket);
-                    v=new Video(s);peer=v;reverseVideoPending=false;
+                    v=new Video(s);peer=v;
                 }
                 diagnostic="连接诊断：反向控制和画面通道均已验证。";
                 try{pumpVideo(v);}finally{clearVideo(v);}
             }catch(Exception e){
-                if(!closing&&s==null){String why=reverseMessage(e);diagnostic="连接诊断：画面通道 "+why;report("notice","画面通道 "+why);}
+                if(s==null){
+                    synchronized(peers){
+                        if(!videoDial.finish(owner,control)||closing)return;
+                    }
+                    String why=reverseMessage(e);diagnostic="连接诊断：画面通道 "+why;report("notice","画面通道 "+why);
+                }
             }finally{
-                if(s==null)synchronized(peers){reverseVideoPending=false;}
                 if(s!=null){sockets.remove(s);close(s);}
             }
-        });}catch(RuntimeException e){synchronized(peers){reverseVideoPending=false;}}
+        });}catch(RuntimeException e){synchronized(peers){videoDial.finish(owner,control);}}
     }
     private static Inet4Address lan(android.content.Context context){
         ConnectivityManager cm=context.getSystemService(ConnectivityManager.class);
