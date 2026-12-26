@@ -95,6 +95,8 @@ final class PcTouch extends View {
             send("op", "key", "k", k, "down", down);
     }
     void button(int k, boolean down) {
+        if (down && ui.ime != null)
+            ui.ime.pointerDown();
         send("op", "button", "k", k, "down", down);
     }
     void combo(int[] codes) {

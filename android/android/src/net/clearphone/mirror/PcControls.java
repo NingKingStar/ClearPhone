@@ -25,6 +25,7 @@ final class PcControls {
             render("");
     }
     void toggle() {
+        ui.ime.close();
         ui.touch.release();
         if (ui.menu.isShown()) {
             dismiss();

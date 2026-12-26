@@ -27,6 +27,7 @@ public final class PcActivity extends Activity {
     TextureView video;
     PcTouch touch;
     PcMouse mouse;
+    PcIme ime;
     ScrollView menu;
     View shade;
     PcControls controls;
@@ -228,6 +229,12 @@ public final class PcActivity extends Activity {
         stage.addView(handle, hp);
         mouse = new PcMouse(this);
         stage.addView(mouse, new FrameLayout.LayoutParams(d(46), d(46), Gravity.LEFT | Gravity.TOP));
+        ime = new PcIme(this);
+        stage.addView(ime, new FrameLayout.LayoutParams(1, 1, Gravity.TOP | Gravity.LEFT));
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            ime.insets(insets);
+            return v.onApplyWindowInsets(insets);
+        });
         quickBar = overlay(Gravity.BOTTOM);
         quickKey("左键", -1);
         quickKey("右键", -2);
@@ -439,6 +446,7 @@ public final class PcActivity extends Activity {
     void openKeys(boolean shortcuts) {
         if (!canType())
             return;
+        ime.close();
         hideMenu();
         mouse.hide();
         if (!deckOpen())
@@ -455,23 +463,7 @@ public final class PcActivity extends Activity {
         mouse.show(mouse.expanded);
     }
     void textInput() {
-        if (!canType())
-            return;
-        touch.release();
-        PcLink pc = link;
-        EditText edit = new EditText(this);
-        edit.setFilters(new android.text.InputFilter[] { new android.text.InputFilter.LengthFilter(1024) });
-        AlertDialog dialog = new AlertDialog.Builder(this)
-            .setTitle("输入到电脑")
-            .setView(edit)
-            .setNegativeButton("取消", null)
-            .setPositiveButton("发送", (d, i) -> {
-                if (link == pc && canType() && edit.length() > 0)
-                    pc.send("op", "text", "text", edit.getText().toString());
-            }).create();
-        edit.requestFocus();
-        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
-        dialog.show();
+        ime.open();
     }
     void connected(PcLink pc) {
         if (pc != link)
@@ -484,6 +476,7 @@ public final class PcActivity extends Activity {
             toast("虚拟手柄已连接");
     }
     void mode(int mode) {
+        ime.close();
         if (mode == 2)
             quickBar.setVisibility(View.GONE);
         touch.mode(mode);
@@ -558,6 +551,7 @@ public final class PcActivity extends Activity {
         }
     }
     void stop(String reason) {
+        ime.close();
         ++scans;
         attempts = 0;
         recording = false;
@@ -781,6 +775,7 @@ public final class PcActivity extends Activity {
     @Override
     public void onPictureInPictureModeChanged(boolean small, Configuration config) {
         super.onPictureInPictureModeChanged(small, config);
+        ime.close();
         finishLayout(false);
         quickBar.setVisibility(View.GONE);
         hideMenu();
@@ -798,7 +793,9 @@ public final class PcActivity extends Activity {
     }
     @Override
     public void onBackPressed() {
-        if (touch.hasPointerCapture())
+        if (ime.active())
+            ime.close();
+        else if (touch.hasPointerCapture())
             touch.release();
         else if (touch.editing)
             finishLayout(false);
@@ -814,6 +811,8 @@ public final class PcActivity extends Activity {
     }
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
+        if (ime != null && ime.editComposition(e))
+            return true;
         if (link != null && link.control && touch.key(e))
             return true;
         return super.dispatchKeyEvent(e);
@@ -833,8 +832,11 @@ public final class PcActivity extends Activity {
     @Override
     public void onWindowFocusChanged(boolean focus) {
         super.onWindowFocusChanged(focus);
-        if (!focus && touch != null)
+        if (!focus && touch != null) {
+            if (ime != null)
+                ime.close();
             touch.release();
+        }
     }
     @Override
     protected void onResume() {
@@ -847,6 +849,7 @@ public final class PcActivity extends Activity {
     protected void onPause() {
         resumed = false;
         recording = false;
+        ime.close();
         touch.release();
         super.onPause();
     }

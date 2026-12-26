@@ -17,7 +17,7 @@ final class PcMouse extends FrameLayout {
     private static final String[] LABELS = {
         "左键，按住滑动可拖拽", "右键，按住滑动可拖拽", "滚轮，上下滑动或轻点中键", "触控区，滑动移动指针，轻点左击",
         "换边，轻点移到另一侧", "移动虚拟鼠标，轻点打开设置", "收起虚拟鼠标", "展开虚拟鼠标，拖动可换边",
-        "按键，打开虚拟键盘", "快捷键，打开组合键面板", "输入，发送文字到电脑"
+        "按键，打开虚拟键盘", "快捷键，打开组合键面板", "输入，打开手机输入法"
     };
     private final PcActivity ui;
     private final SharedPreferences prefs;
@@ -64,6 +64,13 @@ final class PcMouse extends FrameLayout {
 
     View part(int id) {
         return parts[id];
+    }
+    void keyboardChanged(boolean open) {
+        parts[INPUT].setContentDescription(open ? "输入，收起手机输入法" : LABELS[INPUT]);
+        if (!open)
+            ui.placeMenu();
+        place();
+        invalidate();
     }
     private boolean usable() {
         return ui.link != null && ui.link.control && ui.touch.mode != 2 && !ui.touch.editing &&
@@ -119,7 +126,11 @@ final class PcMouse extends FrameLayout {
         int w = ui.stage.getWidth(), h = ui.stage.getHeight();
         if (getVisibility() != VISIBLE || w == 0 || h == 0)
             return;
-        String next = w > h ? "mouseWide" : "mouseTall";
+        // A shortened portrait stage above the IME is still a portrait layout.
+        boolean wide = ui.ime != null && ui.ime.active()
+            ? getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+            : w > h;
+        String next = wide ? "mouseWide" : "mouseTall";
         if (!next.equals(orientation)) {
             orientation = next;
             xFraction = prefs.getFloat(next + "X", 1);
@@ -168,6 +179,24 @@ final class PcMouse extends FrameLayout {
         invalidateOutline();
         invalidate();
     }
+    // When the keyboard takes up the bottom of the screen a docked mouse may
+    // no longer fit above or below the handle. Move the smaller control first,
+    // without changing the user's saved menu position.
+    private boolean shiftHandle(View handle, float y, int gap) {
+        if (ui.ime == null || !ui.ime.active())
+            return false;
+        float above = y - gap - handle.getHeight();
+        float below = y + getLayoutParams().height + gap;
+        float last = ui.stage.getHeight() - ui.d(12) - handle.getHeight();
+        if (above >= Math.max(top, ui.d(12)) && (below > last ||
+                Math.abs(handle.getY() - above) <= Math.abs(handle.getY() - below)))
+            handle.setY(above);
+        else if (below <= last)
+            handle.setY(below);
+        else
+            return false;
+        return true;
+    }
     private void position(float x, float y, boolean settle) {
         float px = limit(x, left, right), py = limit(y, top, bottom);
         if (settle) {
@@ -183,7 +212,7 @@ final class PcMouse extends FrameLayout {
                 float after = h.getX() + h.getWidth() + gap;
                 float above = h.getY() - getLayoutParams().height - gap;
                 float below = h.getY() + h.getHeight() + gap;
-                if (px > before && px < after && py > above && py < below) {
+                if (px > before && px < after && py > above && py < below && !shiftHandle(h, py, gap)) {
                     float beside = before >= left && (after > right || px - before < after - px) ? before : after;
                     float nearest = above >= top && (below > bottom || py - above < below - py) ? above : below;
                     if (nearest <= bottom && (px == left || px == right || beside > right ||
@@ -209,6 +238,8 @@ final class PcMouse extends FrameLayout {
     protected void onDraw(Canvas c) {
         super.onDraw(c);
         int flags = moving == null ? 0 : 1 << GRIP;
+        if (ui.ime != null && ui.ime.active())
+            flags |= 1 << INPUT;
         for (Part p : parts)
             if (p.active && (moving == null || p.kind == OPEN))
                 flags |= 1 << p.kind;

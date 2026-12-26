@@ -6,6 +6,8 @@ import android.graphics.PointF;
 import android.graphics.Rect;
 import android.os.Bundle;
 import android.view.*;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
 import android.widget.TextView;
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
@@ -108,8 +110,10 @@ public final class PcGestureTest extends Instrumentation {
         }
     }
     private void layoutStage() {
+        layoutStage(ui.stage.getWidth(), ui.stage.getHeight());
+    }
+    private void layoutStage(int w, int h) {
         View stage = ui.stage;
-        int w = stage.getWidth(), h = stage.getHeight();
         stage.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
                       View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
         stage.layout(0, 0, w, h);
@@ -594,6 +598,159 @@ public final class PcGestureTest extends Instrumentation {
         expect();
         ui.link.control = true;
     }
+    private void expectText(String... chunks) throws Exception {
+        check(queue.size() == chunks.length, "unexpected text frame count");
+        for (String text : chunks) {
+            byte[] packet = queue.remove();
+            check(packet[4] == 'J', "expected JSON text frame");
+            JSONObject j = new JSONObject(new String(packet, 5, packet.length - 5, StandardCharsets.UTF_8));
+            check("text".equals(j.getString("op")) && text.equals(j.getString("text")), "wrong text commit");
+        }
+    }
+    private void editComposition(InputConnection input) throws Exception {
+        input.setComposingText("a😀", 1);
+        input.deleteSurroundingText(2, 0);
+        check("a".contentEquals(input.getTextBeforeCursor(8, 0)), "delete two UTF-16 units");
+        input.setComposingText("a😀", 1);
+        input.deleteSurroundingTextInCodePoints(1, 0);
+        check("a".contentEquals(input.getTextBeforeCursor(8, 0)), "delete one code point");
+        input.setComposingText("abc", 1);
+        input.setSelection(1, 1);
+        input.deleteSurroundingText(0, 1);
+        check("a".contentEquals(input.getTextBeforeCursor(8, 0)) &&
+                  "c".contentEquals(input.getTextAfterCursor(8, 0)), "delete after composition caret");
+        input.setComposingText("ni", 1);
+        ui.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL));
+        ui.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL));
+        check("n".contentEquals(input.getTextBeforeCursor(8, 0)), "physical DEL edits composition");
+        expect();
+        input.beginBatchEdit();
+        input.setComposingText("ni", 1);
+        input.finishComposingText();
+        expect();
+        input.commitText("你", 1);
+        input.endBatchEdit();
+        expectText("你");
+    }
+    private void checkKeyboardDock() throws Exception {
+        int w = ui.stage.getWidth(), h = ui.stage.getHeight();
+        float offset = ui.menuOffset;
+        boolean left = ui.menuLeft;
+        ui.menuLeft = false;
+        ui.menuOffset = 0;
+        layoutStage(ui.d(360), ui.d(512));
+        layoutStage();
+        expectNoInput();
+        if (center(ui.mouse).x > ui.stage.getWidth() / 2f)
+            moveMousePanel(PcMouse.GRIP, false);
+        moveMousePanel(PcMouse.INPUT, false);
+        Rect mouse = new Rect(), handle = new Rect();
+        check(ui.mouse.getGlobalVisibleRect(mouse) && ui.handle.getGlobalVisibleRect(handle) &&
+              !Rect.intersects(mouse, handle) && mouse.right > ui.stage.getWidth() - ui.d(20),
+              "docked keyboard mouse must stay at edge and clear handle");
+        check(ui.ime.active() && ui.menuOffset == 0, "keyboard docking changed menu preference");
+        ui.menuLeft = left;
+        ui.menuOffset = offset;
+        layoutStage(w, h);
+        layoutStage();
+        expectNoInput();
+    }
+    // Drive the app's InputConnection synchronously, before a system IME can
+    // replace it or deliver unrelated edits to this isolated test session.
+    private void exerciseIme() throws Exception {
+        ui.connected(ui.link);
+        ui.mouse.show(true);
+        layoutStage();
+        tapPart(PcMouse.INPUT);
+        check(ui.ime.active(), "mouse starts direct text input");
+        layoutStage();
+        check(ui.mouse.isShown() && ui.mouse.expanded, "keyboard keeps mouse available");
+        expectNoInput();
+        checkKeyboardDock();
+        moveMousePanel(PcMouse.INPUT, false);
+        check(ui.ime.active() && padSwipe(8) > 0, "move mouse and pointer with keyboard open");
+        moveMousePanel(PcMouse.GRIP, false);
+        PointF left = part(PcMouse.LEFT), moved = new PointF(left.x + ui.d(12), left.y);
+        stageEvent(ACTION_DOWN, left);
+        stageEvent(ACTION_MOVE, moved);
+        stageEvent(ACTION_UP, moved);
+        expect("button0+", "move", "button0-");
+        check(ui.ime.active() && !ui.touch.mouseHeld(), "mouse released independently of IME");
+        InputConnection pending = ui.ime.onCreateInputConnection(new EditorInfo());
+        check(pending != null && pending.setComposingText("ni", 1), "preedit before a click");
+        tapPart(PcMouse.PAD);
+        expect("button0+", "button0-");
+        check(ui.ime.active() && !pending.commitText("你", 1), "click invalidates previous field");
+        tapPart(PcMouse.INPUT);
+        check(!ui.ime.active() && ui.mouse.isShown(), "input button hides only the keyboard");
+        tapPart(PcMouse.INPUT);
+        InputConnection input = ui.ime.onCreateInputConnection(new EditorInfo());
+        check(input != null, "missing direct input connection");
+        expectNoInput();
+        editComposition(input);
+        input.setComposingText("ni", 1);
+        input.setComposingText("nihao", 1);
+        expect();
+        input.commitText("你好", 1);
+        expectText("你好");
+        input.commitText("，", 1);
+        expectText("，");
+        input.setComposingText("diannao", 1);
+        expect();
+        input.commitText("电脑", 1);
+        expectText("电脑");
+        input.finishComposingText();
+        expect();
+        input.setComposingText("测试", 1);
+        expect();
+        input.finishComposingText();
+        expectText("测试");
+        input.finishComposingText();
+        expect();
+        input.deleteSurroundingText(1, 0);
+        expect("key8+", "key8-");
+        input.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER));
+        input.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER));
+        expect("key13+", "key13-");
+        String prefix = String.join("", Collections.nCopies(1023, "字"));
+        input.commitText(prefix + "😀。", 1);
+        expectText(prefix, "😀。");
+
+        PcLink original = ui.link;
+        input.beginBatchEdit();
+        input.setComposingText("quxiao", 1);
+        input.finishComposingText();
+        ui.onBackPressed();
+        check(!ui.ime.active() && ui.link == original && ui.mouse.isShown(), "Back restores mouse and session");
+        input.endBatchEdit();
+        input.finishComposingText();
+        input.commitText("取消", 1);
+        expectNoInput();
+        ui.textInput();
+        InputConnection next = ui.ime.onCreateInputConnection(new EditorInfo());
+        check(next != null && ui.ime.active(), "reopen direct text input");
+        input.commitText("旧连接", 1);
+        expectNoInput();
+        next.commitText("新连接", 1);
+        expectText("新连接");
+        ui.link.control = false;
+        next.commitText("仅观看", 1);
+        next.deleteSurroundingText(1, 0);
+        ui.ime.close();
+        ui.textInput();
+        check(!ui.ime.active(), "view-only blocks direct text input");
+        expectNoInput();
+        ui.link.control = true;
+        ui.textInput();
+        InputConnection stale = ui.ime.onCreateInputConnection(new EditorInfo());
+        check(stale != null && stale.setComposingText("jiu", 1), "prepare session switch");
+        ui.link = new PcLink(ui, null, "", new JSONObject());
+        ui.link.control = true;
+        check(!stale.commitText("旧", 1) && !stale.deleteSurroundingText(1, 0), "reject late IME edits");
+        ui.ime.close();
+        ui.link = original;
+        expectNoInput();
+    }
     @SuppressWarnings("unchecked")
     private void exercise() throws Exception {
         PcLink link = new PcLink(ui, null, "", new JSONObject());
@@ -810,5 +967,6 @@ public final class PcGestureTest extends Instrumentation {
                   link.nextPacket()[4] == 'J', "interactive queue space");
         upload.get(2, java.util.concurrent.TimeUnit.SECONDS);
         check(link.nextPacket()[4] == 'F' && queue.isEmpty(), "file resumes");
+        exerciseIme();
     }
 }
