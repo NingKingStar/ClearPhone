@@ -430,6 +430,7 @@ private slots:
     void savedDirectAudio();
     void directAudioFailure();
     void directAudioPlayback();
+    void liveAudioSwitch();
     void closeDuringAdbStartup();
     void lanEmulatorFlow();
     void directEmulatorPolicy();
@@ -983,11 +984,16 @@ void ClearPhoneTests::presenceCancellation()
     QVERIFY(session.pairCode().isEmpty());
     QVERIFY(session.discoveryAvailable());
     QVERIFY(!session.invitePhone("192.0.2.1"));
+    // Isolate the simulated phone from any desktop instance sharing port 47731.
+    auto *discovery = session.findChild<QUdpSocket *>();
+    QVERIFY(discovery);
+    discovery->close();
+    QVERIFY(discovery->bind(QHostAddress::AnyIPv4, 0));
     QUdpSocket phone;
     const auto local = QHostAddress(network.address);
     QVERIFY(phone.bind(local, 0));
     const QByteArray query = "CP-PHONE-1|" + QByteArray(32, 'd') + "|" + QByteArray(32, 'e') + "|Pixel";
-    QVERIFY(phone.writeDatagram(query, local, 47731) > 0);
+    QVERIFY(phone.writeDatagram(query, local, discovery->localPort()) > 0);
     QTRY_VERIFY(phone.hasPendingDatagrams());
     QByteArray data(1024, 0);
     data.resize(phone.readDatagram(data.data(), data.size()));
@@ -997,7 +1003,7 @@ void ClearPhoneTests::presenceCancellation()
     QCOMPARE(session.phones().size(), 1);
     QVERIFY(session.invitePhone(network.address));
     QVERIFY(!session.invitePhone(network.address));
-    QVERIFY(phone.writeDatagram(query, local, 47731) > 0);
+    QVERIFY(phone.writeDatagram(query, local, discovery->localPort()) > 0);
     QTRY_VERIFY(phone.hasPendingDatagrams());
     data.resize(1024);
     data.resize(phone.readDatagram(data.data(), data.size()));
@@ -2433,7 +2439,7 @@ void ClearPhoneTests::directAudioPlayback()
     DirectController direct(nullptr);
     direct.m_running = true;
     direct.m_activePlan = {{"audio", "pc"}};
-    direct.m_scrcpyPid = pid;
+    direct.m_audioReady = true;
     direct.parseScrcpyLine("INFO: Texture: 1080x2400");
     QVERIFY(direct.frameReady());
     direct.parseScrcpyLine("ERROR: Audio stream error: device failed");
@@ -2441,6 +2447,113 @@ void ClearPhoneTests::directAudioPlayback()
     QVERIFY(!direct.frameReady());
 #else
     QSKIP("Windows audio session test");
+#endif
+}
+
+void ClearPhoneTests::liveAudioSwitch()
+{
+#ifdef Q_OS_WIN
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const auto file = dir.filePath("port");
+    const auto event = "ClearPhoneAudio-" + QByteArray::number(QCoreApplication::applicationPid());
+    HANDLE stop = CreateEventA(nullptr, TRUE, FALSE, event.constData());
+    QVERIFY(stop);
+    qputenv("CP_REPLAY_STOP", event);
+    qputenv("CP_TEST_AUDIO_PORT", file.toLocal8Bit());
+    const auto cleanup = qScopeGuard([&] {
+        SetEvent(stop);
+        CloseHandle(stop);
+        qunsetenv("CP_REPLAY_STOP");
+        qunsetenv("CP_TEST_AUDIO_PORT");
+    });
+    DirectController direct(nullptr);
+    direct.m_running = true;
+    direct.m_activePlan = {{"serial", "SYNTHETIC"}, {"audio", "phone"}};
+    direct.m_bridgePlan = direct.m_activePlan;
+    direct.m_adbPath = QDir(QCoreApplication::applicationDirPath()).filePath("SyntheticAdb.exe");
+    auto *video = direct.m_scrcpy = new QProcess(&direct);
+    const auto revision = direct.m_revision;
+    QSignalSpy failure(&direct, &DirectController::audioFailed);
+    QSignalSpy opened(&direct, &DirectController::firstFrame);
+    QVERIFY(!direct.setAudioPreference("pc"));
+    direct.parseScrcpyLine("INFO: Texture: 1080x2400");
+    QVERIFY(!direct.setAudioPreference("invalid"));
+    const auto player = direct.m_scrcpyPath;
+    direct.m_scrcpyPath = dir.filePath("missing.exe");
+    QVERIFY(direct.setAudioPreference("pc"));
+    QTRY_COMPARE(failure.size(), 1);
+    QVERIFY(direct.frameReady());
+    QCOMPARE(direct.audioPreference(), "phone");
+    direct.m_scrcpyPath = player;
+    QQmlEngine engine;
+    engine.rootContext()->setContextProperty("direct", &direct);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(
+        QStringLiteral(CLEARPHONE_QML_DIR "/DirectDock.qml")));
+    QScopedPointer<QObject> root(component.create());
+    QVERIFY2(root, qPrintable(component.errorString()));
+    auto *window = qobject_cast<QQuickWindow *>(root.data());
+    QVERIFY(window);
+    window->resize(360, 500);
+    window->show();
+    auto *toggle = findQuickItemByObjectName(window->contentItem(), "directAudioToggle");
+    QVERIFY(toggle);
+    QTRY_VERIFY(toggle->width() > 0 && toggle->property("enabled").toBool());
+    auto clickAudio = [&] {
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                          toggle->mapToScene(toggle->boundingRect().center()).toPoint());
+    };
+    if (QMediaDevices::defaultAudioOutput().isNull())
+        QSKIP("No Windows audio output device");
+
+    clickAudio();
+    QVERIFY(direct.checkingAudio());
+    QVERIFY(!toggle->property("enabled").toBool());
+    QVERIFY(!direct.setAudioPreference("pc"));
+    QCOMPARE(direct.audioPreference(), "phone");
+    QTRY_VERIFY(QFile::exists(file));
+    QFile portFile(file);
+    QVERIFY(portFile.open(QIODevice::ReadOnly));
+    const auto port = portFile.readAll().toUShort();
+    QVERIFY(port > 0);
+    QTcpSocket stream;
+    QTRY_VERIFY_WITH_TIMEOUT(([&] {
+        if (stream.state() == QAbstractSocket::ConnectedState)
+            return true;
+        stream.connectToHost(QHostAddress::LocalHost, port);
+        return stream.waitForConnected(200);
+    })(), 3000);
+    stream.write(QByteArray("SYNTHETIC").leftJustified(64, '\0') + "opus");
+    const auto head = QByteArray::fromHex("4f707573486561640102000080bb0000000000");
+    QDataStream packets(&stream);
+    packets << quint64(1ULL << 62) << quint32(head.size());
+    stream.write(head);
+    for (int i = 0; i < 150 && direct.checkingAudio(); ++i) {
+        packets << quint64(i * 20000) << quint32(3);
+        stream.write("\xf8\xff\xfe", 3);
+        QTest::qWait(20);
+        direct.checkPlayback();
+    }
+    QCOMPARE(direct.audioPreference(), "pc");
+    QCOMPARE(direct.m_bridgePlan.value("audio").toString(), "pc");
+    QCOMPARE(direct.m_activePlan.value("audio").toString(), "pc");
+    QVERIFY(toggle->property("enabled").toBool());
+    clickAudio();
+    QVERIFY(!direct.m_audioProcess);
+    QCOMPARE(direct.m_activePlan.value("audio").toString(), "phone");
+    QCOMPARE(direct.m_bridgePlan.value("audio").toString(), "phone");
+    QCOMPARE(direct.m_revision, revision);
+    QCOMPARE(direct.m_scrcpy, video);
+    QCOMPARE(opened.size(), 1);
+    QCOMPARE(failure.size(), 1);
+    QVERIFY(direct.frameReady());
+    QVERIFY(direct.setAudioPreference("pc"));
+    direct.stop();
+    QVERIFY(!direct.m_audioProcess);
+    QVERIFY(!direct.checkingAudio());
+    QCOMPARE(direct.audioPreference(), "phone");
+#else
+    QSKIP("Windows playback test");
 #endif
 }
 

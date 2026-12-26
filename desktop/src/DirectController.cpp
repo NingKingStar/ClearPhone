@@ -212,9 +212,9 @@ DirectController::DirectController(DeviceStore *store, QObject *parent)
     connect(&m_watchTimer, &QTimer::timeout, this, [this] {
         if (m_renderFps >= 0 && m_fpsDeadline.hasExpired())
             setRenderFps(-1);
-        if (!m_frameReady)
+        if (!m_frameReady || checkingAudio())
             checkPlayback();
-        else
+        if (m_frameReady)
             checkPhoneDisplay();
     });
 }
@@ -252,13 +252,87 @@ QVariantList DirectController::profiles() const
 bool DirectController::setAudioPreference(const QString &audio)
 {
     if ((audio != "pc" && audio != "phone") || m_audioPreference == audio
-        || m_busy || (m_running && !m_paused))
+        || m_busy || m_stopping || checkingAudio() || !m_bridgeRequest.isEmpty())
         return false;
-    m_audioPreference = audio;
-    if (m_paused)
-        m_standbyPlan.insert(QStringLiteral("audio"), audio);
-    emit profilesChanged();
+    if (m_running && !m_paused) {
+        if (!m_frameReady || !m_scrcpy || m_transportLost || m_switching)
+            return false;
+        if (audio == "pc") {
+            startAudio();
+            return true;
+        }
+        stopAudio();
+    }
+    commitAudio(audio);
     return true;
+}
+
+void DirectController::commitAudio(const QString &audio)
+{
+    m_audioPreference = audio;
+    if (m_running && !m_paused)
+        m_activePlan.insert("audio", audio);
+    if (!m_standbyPlan.isEmpty())
+        m_standbyPlan.insert("audio", audio);
+    if (!m_bridgePlan.isEmpty())
+        m_bridgePlan.insert("audio", audio);
+    emit audioPreferenceChanged();
+    emit profilesChanged();
+    emitStatus();
+}
+
+void DirectController::startAudio()
+{
+    // Both video backends stay connected while this audio-only client changes.
+    auto *process = new QProcess(this);
+    m_audioProcess = process;
+    process->setWorkingDirectory(QDir(m_root).filePath("scrcpy"));
+    process->setProcessEnvironment(adbEnvironment());
+    process->setProcessChannelMode(QProcess::MergedChannels);
+    connect(process, &QProcess::readyRead, this, [this, process] {
+        while (m_audioProcess == process && process->canReadLine()) {
+            if (DirectAudio::isFailure(QString::fromUtf8(process->readLine()))) {
+                failAudio();
+                return;
+            }
+        }
+    });
+    connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError error) {
+        if (process == m_audioProcess && error == QProcess::FailedToStart)
+            failAudio();
+    });
+    connect(process, &QProcess::finished, this, [this, process](int code) {
+        if (process != m_audioProcess)
+            return;
+        if (m_frameReady && m_audioReady && (m_transportLost || code == 2)) {
+            suspendFor("offline");
+            return;
+        }
+        failAudio();
+    });
+    QTimer::singleShot(10000, process, [this, process] {
+        if (process == m_audioProcess && !m_audioReady)
+            failAudio();
+    });
+    QStringList args{"-s", m_activePlan.value("serial").toString(), "--no-video",
+                     "--no-control", "--no-window", "--no-power-on"};
+    process->start(m_scrcpyPath, args + DirectAudio::arguments("pc"));
+    emitStatus();
+}
+
+void DirectController::stopAudio()
+{
+    m_audioReady = false;
+    auto *process = m_audioProcess;
+    m_audioProcess = nullptr;
+    if (!process)
+        return;
+    process->disconnect(this);
+    if (process->state() != QProcess::NotRunning) {
+        process->kill();
+        process->waitForFinished(500);
+    }
+    process->deleteLater();
 }
 
 QString DirectController::locateRoot() const
@@ -1300,7 +1374,7 @@ void DirectController::applyRate(int rate, int revision)
     if (revision != m_revision || !m_scrcpy || !m_adaptive || !m_frameReady)
         return;
     const int cap = m_activePlan.value("fps").toInt();
-    if (!m_dockVisible || m_phoneActive || m_busy || m_switching || m_stopping
+    if (!m_dockVisible || m_phoneActive || m_busy || m_switching || m_stopping || checkingAudio()
         || m_renderFps < qMax(20, cap / 3) || m_fpsDeadline.hasExpired()) {
         m_rate.reset(fixedRate(m_activePlan.value("res").toString(), cap,
                                m_activePlan.value("mode").toString()), m_activePlan.value("rate").toInt());
@@ -1530,7 +1604,7 @@ bool DirectController::startInternal(const QVariantMap &options, bool resuming)
         QStringLiteral("--mouse=sdk"),
         m_viewer ? QStringLiteral("--keyboard=disabled") : QStringLiteral("--keyboard=sdk"),
     };
-    arguments << DirectAudio::arguments(audio);
+    arguments << DirectAudio::arguments("phone");
     arguments << QStringLiteral("--no-mouse-hover")
               << QStringLiteral("--no-clipboard-autosync")
               << QStringLiteral("--no-power-on")
@@ -1809,8 +1883,23 @@ void DirectController::checkPlayback()
 {
     if (m_videoSize.isEmpty() || !m_running || m_paused || m_stopping)
         return;
+    // Wait for video before launching a second scrcpy server, so the
+    // initial server push and startup have completed.
+    if (!m_audioProcess && m_scrcpy && m_activePlan.value("audio") == "pc") {
+        startAudio();
+        return;
+    }
+    if (checkingAudio()) {
+        if (!DirectAudio::hasPlayback(m_audioProcess->processId()))
+            return;
+        m_audioReady = true;
+        if (m_frameReady) {
+            commitAudio("pc");
+            return;
+        }
+    }
     if (!m_frameReady) {
-        if (m_activePlan.value("audio").toString() == "pc" && !DirectAudio::hasPlayback(m_scrcpyPid))
+        if (m_activePlan.value("audio") == "pc" && !m_audioReady)
             return;
         m_frameReady = true;
         m_activePlan.remove("automaticAttempt");
@@ -1857,6 +1946,12 @@ void DirectController::checkPlayback()
 
 void DirectController::failAudio()
 {
+    if (m_frameReady && m_activePlan.value("audio") == "phone") {
+        stopAudio();
+        emitStatus();
+        emit audioFailed(QStringLiteral("无法切换到电脑，请检查电脑音频输出。声音仍由手机播放。"));
+        return;
+    }
     m_autoBlocked = true;
     m_activePlan.clear();
     stopProcess(false);
@@ -1878,6 +1973,7 @@ void DirectController::processFinished(int exitCode)
     const bool transportLost = m_transportLost || exitCode == 2;
     const QVariantMap plan = m_activePlan;
     m_scrcpy = nullptr;
+    stopAudio();
     if (!hadFrame && !transportLost && plan.value("audio").toString() == "pc"
         && m_error.isEmpty() && !m_videoSize.isEmpty()) {
         failAudio();
@@ -2071,6 +2167,7 @@ int DirectController::stopProcess(bool keepWaiting)
     const int revision = ++m_revision;
     ++m_displayRevision;
     m_stopping = true;
+    stopAudio();
     stopProbe();
     // Releasing the wake lock pumps events. Ignore remaining player output
     // and exit notifications from this session before entering that loop.
@@ -2741,6 +2838,7 @@ void DirectController::copyText(const QString &text)
 
 void DirectController::close()
 {
+    stopAudio();
     clearBridge();
     cancelReconnect();
     stopProbe();

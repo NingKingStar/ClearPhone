@@ -102,6 +102,11 @@ AppController::AppController(QObject *parent)
     m_mirror.setFpsLimit(fps);
 
     connect(&m_direct, &DirectController::profilesChanged, this, &AppController::profilesChanged);
+    connect(&m_direct, &DirectController::audioPreferenceChanged, this, [this] {
+        QSettings settings(dataFile(QStringLiteral("settings.ini")), QSettings::IniFormat);
+        settings.setValue(QStringLiteral("direct/audio"), m_direct.audioPreference());
+        emit directSettingsChanged();
+    });
     connect(&m_direct, &DirectController::audioFailed, this, [this](const QString &text) {
         setNotice(text, true);
     });
@@ -148,7 +153,7 @@ AppController::~AppController()
 QString AppController::version() const
 {
     return QCoreApplication::applicationVersion().isEmpty()
-        ? QStringLiteral("0.16.0")
+        ? QStringLiteral("0.17.0")
         : QCoreApplication::applicationVersion();
 }
 
@@ -328,11 +333,7 @@ void AppController::setDirectSoftwareDecoding(bool enabled)
 
 void AppController::setDirectAudio(const QString &audio)
 {
-    if (!m_direct.setAudioPreference(audio))
-        return;
-    QSettings settings(dataFile(QStringLiteral("settings.ini")), QSettings::IniFormat);
-    settings.setValue(QStringLiteral("direct/audio"), audio);
-    emit directSettingsChanged();
+    m_direct.setAudioPreference(audio);
 }
 
 QVariantMap AppController::currentInterface(const QString &address) const

@@ -27,7 +27,22 @@ Canvas {
         ctx.lineCap = "round"
         ctx.lineJoin = "round"
 
-        if (icon === "recents") {
+        if (icon === "speaker") {
+            ctx.beginPath()
+            ctx.moveTo(3, 7)
+            ctx.lineTo(7, 7)
+            ctx.lineTo(13, 2)
+            ctx.lineTo(13, 18)
+            ctx.lineTo(7, 13)
+            ctx.lineTo(3, 13)
+            ctx.closePath()
+            ctx.stroke()
+            for (let radius of [6, 10]) {
+                ctx.beginPath()
+                ctx.arc(12, 10, radius, -0.65, 0.65)
+                ctx.stroke()
+            }
+        } else if (icon === "recents") {
             ctx.strokeRect(5.5, 4.5, 13, 11)
         } else if (icon === "home") {
             ctx.beginPath()

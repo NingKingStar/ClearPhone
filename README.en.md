@@ -2,7 +2,7 @@
 
 [Latest published Windows x64 package](https://github.com/NingKingStar/ClearPhone/releases/latest) · [中文](README.md) · [All releases](https://github.com/NingKingStar/ClearPhone/releases) · [Older Android 0.12.1 preview APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Android-0.12.1-preview.apk)
 
-ClearPhone 0.16.0 uses Qt 6.8 Quick and C++20. Two-way requests require Android 0.13.0. The older APK linked above lacks these features. In-place updates preserving data require the same package ID and signing key. Never publicly distribute debug-signed APKs.
+ClearPhone 0.17.0 uses Qt 6.8 Quick and C++20. Two-way requests require Android 0.13.0. The older APK linked above lacks these features. In-place updates preserving data require the same package ID and signing key. Never publicly distribute debug-signed APKs.
 
 The desktop app keeps two main workflows:
 
@@ -27,7 +27,7 @@ Enable “降低显卡占用” (Reduce GPU usage) in Direct control to decode v
 
 ## Direct control
 
-### Choosing a player in 0.16.0
+### Choosing a player in 0.17.0
 
 Normal desktop launches now use ClearPhoneNative for USB and wireless debugging. It shares scrcpy Server 5.1 with the bundled stable player. D3D11 averages luma across each reduced pixel with limited detail enhancement. Touch coordinates use the same aspect-fit rectangle. The player keeps only the latest decoded surface and spaces closely arriving frames. While hidden or minimized, it drains packets, skips dependent frames and requests a fresh picture when needed. Audio and phone takeover stay active. LAN mirroring is unchanged.
 
@@ -63,9 +63,9 @@ On the first direct connection, enable **记住此设备** (Remember device) and
 
 ### Audio, lock recovery, and windows
 
-Under **手机直控 → 首选声音输出** (Direct control → Preferred audio output), choose **手机** (Phone, the default) or **电脑** (PC). New connections, saved devices and automatic connections at startup all use this preference. To switch during an active session, end direct control, change the preference and reconnect. While paused, change the preference before clicking **恢复直控** (Resume).
+Under **手机直控 → 首选声音输出** (Direct control → Preferred audio output), choose **手机** (Phone, the default) or **电脑** (PC). The speaker button at the bottom of the viewer shows the current output. Click it to switch between Phone and PC while video and controls stay connected. Successful switches are saved for new, saved and automatic connections. Changes made while paused take effect on resume.
 
-With PC selected, supported phones stop local playback and send audio to the computer. Switching back to Phone disables forwarding on the next connection. PC mode requires scrcpy audio forwarding and checks for an active Windows playback session belonging to that player. If forwarding fails or output cannot be confirmed, ClearPhone stops direct control and displays an error. If you hear nothing, check ClearPhoneNative or scrcpy in the Windows volume mixer and the selected output device, or retry with Phone selected.
+With PC selected, supported phones stop local playback and send audio to the computer. Switching to Phone stops forwarding. ClearPhone checks the Windows playback session of a separate scrcpy audio process. If switching to PC fails, playback stays on the phone and the title bar shows an error. If initial PC playback fails or confirmed forwarding breaks, direct control stops with an error. If you hear nothing, check scrcpy in the Windows volume mixer and the selected output device.
 
 For LAN mirroring, allow media audio on the phone's session screen and grant Android's recording permission, then select PC playback in the desktop connection settings. This handles only media and game audio that the phone permits sharing and does not use the microphone. Older phone clients support phone playback only.
 
@@ -85,7 +85,7 @@ The custom title bar provides minimize, hide to tray, and exit. The direct-contr
 
 ### Start LAN mirroring from either device
 
-Use Windows 0.16.0 and Android 0.13.0. Keep the PC app running in the main window or tray and the phone unlocked with ClearPhone in the foreground. Both devices need a mutually reachable private IPv4 subnet, with the phone on Wi-Fi. Backgrounding or locking the phone stops discovery and cancels pending requests, except during system consent. A foreground service maintains active sharing. Quitting, guest isolation, VPNs or firewalls can prevent discovery. No internet relay or waiting page is required.
+Use Windows 0.17.0 and Android 0.13.0. Keep the PC app running in the main window or tray and the phone unlocked with ClearPhone in the foreground. Both devices need a mutually reachable private IPv4 subnet, with the phone on Wi-Fi. Backgrounding or locking the phone stops discovery and cancels pending requests, except during system consent. A foreground service maintains active sharing. Quitting, guest isolation, VPNs or firewalls can prevent discovery. No internet relay or waiting page is required.
 
 1. On the PC, open **局域网投屏** and click **请求投屏** beside an online phone. On the phone, tap a nearby PC to initiate instead. Only one request runs at a time.
 2. On first use, compare the codes on both screens, approve and leave **记住此手机** enabled. The PC checks the Android Keystore signature. The phone verifies the PC signature over the current request and TLS certificate. Windows protects the computer identity key with user-scoped DPAPI. Names and addresses are display hints. A changed key or forgotten device requires confirmation again.
@@ -150,7 +150,7 @@ powershell -ExecutionPolicy Bypass -File .\desktop\package-windows.ps1
 The script builds Release, runs `windeployqt` to collect Qt runtime libraries and QML plugins, copies the four FFmpeg DLLs, scrcpy, documentation, and licenses, performs a startup check on the staged files, and then produces:
 
 ```text
-dist\ClearPhone-Windows-x64-0.16.0.zip
+dist\ClearPhone-Windows-x64-0.17.0.zip
 dist\SHA256SUMS.txt
 ```
 
@@ -166,7 +166,7 @@ Windows 0.16.0 and an Android 0.13.0 debug build discovered each other directly 
 
 Additional tests on an Android 12 emulator covered touch, audio capture and playback state, rejection, timeout, stale consent, USB mode and wireless ADB mode. A temporary relay handled emulator NAT. The clients handled TLS, authorization and media. Emulator checks cannot verify accessibility permissions on a physical phone or audible output. The new release has no earlier production build for an in-place upgrade test.
 
-Direct audio tests cover stale device preferences, automatic connections, switching back to Phone, forwarding errors and Windows playback session detection. To verify on hardware, play continuous media on a saved device and reconnect with Phone, PC and Phone selected in turn. Check that only the selected device is audible each time. A playback session cannot confirm speaker volume or whether the phone is actually silent.
+Direct audio tests cover stale device preferences, automatic connections, switching back to Phone, forwarding errors and Windows playback session detection. To verify on hardware, play continuous media on a saved device and switch from Phone to PC and back to Phone within one session. Check that only the selected device is audible each time. A playback session cannot confirm speaker volume or whether the phone is actually silent.
 
 On Windows, run `desktop/tests/input-probe/build.ps1` and install `desktop/build/input-probe/probe.apk` on the test emulator. Set `CLEARPHONE_EMULATOR_SERIAL` and `CLEARPHONE_INPUT_PROBE=1`, then run `ClearPhoneTests.exe directEmulatorPolicy` to check English and Chinese input, editing keys, touch and wheel coordinates with the panel off, after resizing, after handover and with both displays on. With Windows Pinyin active, also set `CLEARPHONE_PINYIN_PROBE=1` to verify that typing nihao and pressing Space commits “你好”. Tests move the pointer, send keystrokes, replace the emulator clipboard and change display power. Keep the viewer unobstructed and avoid switching focus. The test field logs its contents on the emulator. Do not enter personal information.
 

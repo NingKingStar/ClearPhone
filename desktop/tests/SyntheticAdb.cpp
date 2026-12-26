@@ -119,6 +119,19 @@ int main(int argc, char **argv)
             DispatchMessageW(&msg);
         return 0;
     }
+    wchar_t portFile[MAX_PATH]{};
+    if (GetEnvironmentVariableW(L"CP_TEST_AUDIO_PORT", portFile, MAX_PATH)) {
+        for (int i = 1; i < argc; ++i) {
+            if (!strcmp(argv[i], "reverse") && i + 2 < argc && !strncmp(argv[i + 2], "tcp:", 4)) {
+                FILE *output = nullptr;
+                if (_wfopen_s(&output, portFile, L"w"))
+                    return 1;
+                fputs(argv[i + 2] + 4, output);
+                fclose(output);
+                return 0;
+            }
+        }
+    }
     for (int i = 1; i < argc; ++i) {
         if (!strcmp(argv[i], "devices"))
             puts("List of devices attached\nSYNTHETIC\tdevice product:demo model:demo device:demo transport_id:1");

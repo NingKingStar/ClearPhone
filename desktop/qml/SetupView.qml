@@ -1071,7 +1071,8 @@ Item {
                                         objectName: "directAudioSegment"
                                         Layout.fillWidth: true
                                         model: ["手机", "电脑"]
-                                        enabled: !direct.running || direct.paused
+                                        enabled: !direct.bridgeRequest && !direct.checkingAudio
+                                                 && (!direct.running || direct.paused || direct.frameReady)
                                         opacity: enabled ? 1 : 0.6
                                         currentIndex: app.directAudio === "pc" ? 1 : 0
                                         onSelected: function(index) {
@@ -1080,8 +1081,9 @@ Item {
                                     }
                                     Text {
                                         Layout.fillWidth: true
-                                        text: direct.running && !direct.paused
-                                              ? (direct.frameReady ? "结束直控后可更改声音输出"
+                                        text: direct.checkingAudio ? "正在检查电脑音频输出…"
+                                              : direct.running && !direct.paused
+                                              ? (direct.frameReady ? "也可在直控窗口底部切换声音输出"
                                                  : app.directAudio === "pc" ? "正在检查电脑音频输出…" : "正在启动直控…")
                                               : app.directAudio === "pc" ? "连接后仅电脑播放，手机停止播放"
                                                                          : "连接后声音由手机播放"

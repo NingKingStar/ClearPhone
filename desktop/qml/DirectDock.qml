@@ -5,7 +5,21 @@ import QtQuick.Layouts
 Window {
     id: dock
     objectName: "directDock"
-    readonly property string controlTitle: direct.keyboardFailed ? "轻投屏 · 键盘连接失败，请重新直控"
+    property string audioError: ""
+    Timer { id: errorTimer; interval: 5000; onTriggered: dock.audioError = "" }
+    Connections {
+        target: direct
+        function onAudioFailed(text) {
+            if (direct.frameReady) {
+                dock.audioError = "电脑声音切换失败，仍由手机播放"
+                errorTimer.restart()
+            }
+        }
+        function onAudioPreferenceChanged() { dock.audioError = "" }
+    }
+    readonly property string controlTitle: direct.checkingAudio ? "正在切换到电脑播放…"
+           : audioError.length ? audioError
+           : direct.keyboardFailed ? "轻投屏 · 键盘连接失败，请重新直控"
            : direct.frameReady && !direct.keyboardReady ? "轻投屏 · 正在连接键盘"
            : "轻投屏 · 直接控制"
     readonly property string fpsText: (direct.renderFps < 0 ? "—" : direct.renderFps) + " FPS"
@@ -144,6 +158,7 @@ Window {
                     { icon: "recents", label: "多任务", action: "recents" },
                     { icon: "home", label: "桌面", action: "home" },
                     { icon: "back", label: "返回", action: "back" },
+                    { icon: "speaker", label: "声音输出", action: "audio" },
                     { icon: "window", label: "直控", action: "window" }
                 ]
                 delegate: Item {
@@ -160,7 +175,29 @@ Window {
                         Behavior on color { ColorAnimation { duration: 150 } }
                     }
 
+                    Row {
+                        visible: modelData.action === "audio"
+                        anchors.centerIn: parent
+                        spacing: 3
+                        ViewerGlyph {
+                            visible: parent.parent.width >= 53
+                            anchors.verticalCenter: parent.verticalCenter
+                            icon: "speaker"
+                            width: 16
+                            height: 14
+                            glyphColor: route.glyphColor
+                        }
+                        Text {
+                            id: route
+                            readonly property color glyphColor: button.containsMouse ? "#FFFFFF" : "#C5CCD8"
+                            color: glyphColor
+                            text: direct.checkingAudio ? "…" : direct.audioPreference === "pc" ? "电脑" : "手机"
+                            font.pixelSize: 11
+                        }
+                    }
+
                     ViewerGlyph {
+                        visible: modelData.action !== "audio"
                         anchors.centerIn: parent
                         width: 20
                         height: 16
@@ -189,12 +226,17 @@ Window {
                         preventStealing: true
                         cursorShape: Qt.PointingHandCursor
                         Accessible.role: Accessible.Button
-                        Accessible.name: modelData.label
-                        Controls.ToolTip.text: modelData.label
+                        objectName: modelData.action === "audio" ? "directAudioToggle" : ""
+                        enabled: modelData.action !== "audio" || (direct.frameReady && !direct.checkingAudio)
+                        Accessible.name: modelData.action !== "audio" ? modelData.label
+                                         : direct.audioPreference === "pc" ? "切换到手机播放" : "切换到电脑播放"
+                        Controls.ToolTip.text: Accessible.name
                         Controls.ToolTip.delay: 600
                         Controls.ToolTip.visible: containsMouse && !pressed
                         onClicked: {
-                            if (modelData.action === "window")
+                            if (modelData.action === "audio")
+                                direct.setAudioPreference(direct.audioPreference === "pc" ? "phone" : "pc")
+                            else if (modelData.action === "window")
                                 direct.bringDirect()
                             else
                                 direct.sendNav(modelData.action)

@@ -31,6 +31,8 @@ class DirectController : public QObject {
     Q_PROPERTY(bool ready READ ready NOTIFY statusChanged)
     Q_PROPERTY(bool running READ running NOTIFY statusChanged)
     Q_PROPERTY(bool paused READ paused NOTIFY statusChanged)
+    Q_PROPERTY(QString audioPreference READ audioPreference NOTIFY audioPreferenceChanged)
+    Q_PROPERTY(bool checkingAudio READ checkingAudio NOTIFY statusChanged)
     Q_PROPERTY(bool frameReady READ frameReady NOTIFY statusChanged)
     Q_PROPERTY(int renderFps READ renderFps NOTIFY renderFpsChanged)
     Q_PROPERTY(bool canRetry READ canRetry NOTIFY statusChanged)
@@ -73,7 +75,8 @@ public:
     QVariantList devices() const { return m_devices; }
     QVariantList profiles() const;
     QString audioPreference() const { return m_audioPreference; }
-    bool setAudioPreference(const QString &audio);
+    bool checkingAudio() const { return m_audioProcess && !m_audioReady; }
+    Q_INVOKABLE bool setAudioPreference(const QString &audio);
     bool autoBlocked() const { return m_autoBlocked; }
 
     Q_INVOKABLE void refreshDevices();
@@ -118,6 +121,7 @@ signals:
     void firstFrame();
     void viewEnded();
     void message(const QString &text);
+    void audioPreferenceChanged();
     void audioFailed(const QString &text);
 
 private:
@@ -171,6 +175,9 @@ private:
     static int nativeBitRate(int fps, const QString &mode);
     void parseScrcpyLine(const QByteArray &line);
     void checkPlayback();
+    void startAudio();
+    void stopAudio();
+    void commitAudio(const QString &audio);
     void failAudio();
     void processFinished(int exitCode);
     void suspendFor(const QString &reason);
@@ -272,6 +279,8 @@ private:
     QVariantMap m_standbyPlan;
     QByteArray m_generation;
     QString m_quarterTurnTitle;
+    QProcess *m_audioProcess = nullptr;
+    bool m_audioReady = false;
     QString m_audioPreference = QStringLiteral("phone");
     bool m_checkingGuard = false;
     bool m_transportLost = false;
