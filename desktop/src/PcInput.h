@@ -4,6 +4,7 @@
 #include <QSet>
 #include <QLibrary>
 namespace pc {
+bool extendedKey(unsigned code, unsigned scan);
 class Input {
   public:
     ~Input();

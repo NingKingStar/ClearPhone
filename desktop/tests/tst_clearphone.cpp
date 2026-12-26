@@ -8,6 +8,7 @@
 #include "MirrorSession.h"
 #include "Protocol.h"
 #include "PcMedia.h"
+#include "PcInput.h"
 #include "PcPolicy.h"
 #include "VideoDecoder.h"
 #include "VideoItem.h"
@@ -442,6 +443,15 @@ private slots:
 
 void ClearPhoneTests::pcControl()
 {
+#ifdef Q_OS_WIN
+    // Shift+Left must select text even when the layout reports the keypad scan.
+    QVERIFY(pc::extendedKey(VK_LEFT, 0x4b));
+    QVERIFY(pc::extendedKey(VK_LEFT, 0xe04b));
+    QVERIFY(pc::extendedKey(VK_DELETE, 0x53));
+    QVERIFY(pc::extendedKey(VK_RCONTROL, 0x1d));
+    QVERIFY(!pc::extendedKey(VK_NUMPAD4, 0x4b));
+    QVERIFY(!pc::extendedKey(VK_LSHIFT, 0x2a));
+#endif
     QVERIFY(!pc::mayResume(std::nullopt, true, false));
     QVERIFY(!pc::mayResume(true, false, true));
     QVERIFY(!pc::mayResume(false, true, true));

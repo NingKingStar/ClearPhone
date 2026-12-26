@@ -2,6 +2,13 @@
 #include <QCoreApplication>
 #include <windows.h>
 namespace pc {
+bool extendedKey(unsigned code, unsigned scan) {
+    // Some layouts return keypad scans without E0 for navigation keys.
+    // With Num Lock on, Windows then releases Shift while moving the caret.
+    return (scan >> 8) == 0xe0 || (code >= VK_PRIOR && code <= VK_DOWN) || code == VK_INSERT ||
+           code == VK_DELETE || code == VK_RCONTROL || code == VK_RMENU || code == VK_DIVIDE ||
+           code == VK_LWIN || code == VK_RWIN;
+}
 namespace {
 void mouse(DWORD flags, long x = 0, long y = 0, DWORD data = 0) {
     INPUT i{};
@@ -19,7 +26,7 @@ void key(WORD code, bool down, bool unicode = false) {
         i.ki.wVk = code;
         auto scan = MapVirtualKeyW(code, MAPVK_VK_TO_VSC_EX);
         i.ki.wScan = scan & 255;
-        if ((scan >> 8) == 0xe0)
+        if (extendedKey(code, scan))
             i.ki.dwFlags = KEYEVENTF_EXTENDEDKEY;
     }
     if (!down)
