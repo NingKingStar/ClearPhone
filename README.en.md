@@ -6,7 +6,7 @@ ClearPhone 0.18.0 uses Qt 6.8 Quick and C++20. Two-way requests require Android 
 
 The desktop app has three connection modes.
 
-- **PC control** requires Android 0.14.0. Windows hosting is off by default. See [setup, permissions and test limits](docs/pc-control.en.md).
+- **PC control** requires ClearPhone 0.14.0 for Android. Windows hosting is off by default. On first connection, compare the codes on both devices and choose **仅观看** (View only) or **允许操控** (Allow control) on the PC. Both devices remember the grant by default, so the same device can reconnect with the same permissions without another prompt. To confirm every connection, enable **每次连接前询问** (Ask every time) on Windows. Standard and administrator modes require separate grants. Switching from viewing to control requires fresh approval. Existing mirroring trust never grants control of the PC. See [setup, permissions and test limits](docs/pc-control.en.md).
 - **Direct control**: connect over wireless or USB debugging and use the bundled scrcpy and adb. It supports remembered devices, automatic startup connection, quality and frame rate, audio, single-screen or dual-screen display, manual reconnect, screen controls, the system tray, and a hide-viewer shortcut.
 - **LAN mirroring**: does not require ADB. It supports nearby discovery, QR or pairing codes, pasting a phone CP02 pairing code, trusted devices, touch input, synchronized audio, lock recovery, and a 90-second connection retry window.
 
@@ -23,7 +23,7 @@ Enable “降低显卡占用” (Reduce GPU usage) in Direct control to decode v
 ## Quick start
 
 1. Extract the complete Windows x64 portable ZIP, then run `ClearPhone.exe`. Keep the Qt and FFmpeg DLLs, the `platforms`, `qml`, and other Qt runtime directories, and the `scrcpy` folder beside it. GitHub source archives do not include the runtime.
-2. Choose a connection method. Direct control requires Android 12 or later with Developer options enabled. LAN mirroring can use the ClearPhone app on Android 10 or later.
+2. Choose a connection method. Direct control of the phone requires Android 12 or later with Developer options enabled. PC control and LAN mirroring use the ClearPhone app on Android 10 or later without ADB.
 3. Authorize only computers you trust. Do not expose pairing codes, QR codes, debugging ports, or the local data directory.
 
 ## Direct control
@@ -161,11 +161,17 @@ Use `-QtDir` to select another Qt installation or `-SkipBuild` to reuse an exist
 
 ### Verification scope
 
+On an Android 12 emulator, we updated ClearPhone 0.13.0 (version code 18) in place using the production-signed 0.14.0 APK (version code 19). The signatures matched. The app UID, first installation time and tested preferences were preserved. The daily phone kept its existing installation. See [PC control test results and pending checks](docs/pc-control.en.md).
+
+#### Previous Android 0.13.0 verification
+
 On a OnePlus 13 running Android 17, the installed release APK matched the distributed SHA-256. The packaged Windows client initiated a session, the phone stopped and restarted it, then the PC stopped and restarted it. All three sessions showed a live timer. Each stop released projection, the service and both connections without an automatic restart. On both USB and wireless ADB the phone stopped direct control and requested a fresh live session with fixed bitrate. Both older apps remained installed.
 
 Windows 0.16.0 and an Android 0.13.0 debug build discovered each other directly on the same LAN with a OnePlus 13 running Android 17. The PC initiated, then the phone disconnected and initiated again. The phone initiated, then the PC disconnected and initiated again. All three sessions showed live video and required fresh system consent. Each deliberate stop released the projection, foreground service and connections. Both endpoints stayed online without reconnecting automatically. Each device also rejected a request with the switch enabled. With both switches off, paired devices went directly to system consent. Locking the phone revoked projection and cleared the PC display. After unlocking, tapping **重新授权屏幕** on the phone and granting system consent restored live video in the same session without pairing again. In one retest, the PC displayed a frame about 1.1 seconds after system confirmation. Both physical USB and wireless ADB testing covered stopping and requesting a restart from the phone. USB testing also confirmed direct restart with prompts off.
 
-Additional tests on an Android 12 emulator covered touch, audio capture and playback state, rejection, timeout, stale consent, USB mode and wireless ADB mode. A temporary relay handled emulator NAT. The clients handled TLS, authorization and media. Emulator checks cannot verify accessibility permissions on a physical phone or audible output. The new release has no earlier production build for an in-place upgrade test.
+Additional tests on an Android 12 emulator covered touch, audio capture and playback state, rejection, timeout, stale consent, USB mode and wireless ADB mode. A temporary relay handled emulator NAT. The clients handled TLS, authorization and media. Emulator checks cannot verify accessibility permissions on a physical phone or audible output. Version 0.13.0 was the first release under this production package name, so no earlier production build was available for an in-place upgrade test at the time.
+
+#### Phone control and mirroring regression tests
 
 Direct audio tests cover stale device preferences, automatic connections, switching back to Phone, forwarding errors and Windows playback session detection. To verify on hardware, play continuous media on a saved device and switch from Phone to PC and back to Phone within one session. Check that only the selected device is audible each time. A playback session cannot confirm speaker volume or whether the phone is actually silent.
 
@@ -184,7 +190,7 @@ Input events were checked on a physical phone. List scrolling and switching betw
 - `desktop/tests/`: QtTest automated tests.
 - `desktop/third_party/`: qrcodegen source and locally placed FFmpeg development files.
 - `desktop/licenses/`: third-party license texts shipped with the desktop app.
-- `android/`: Android 0.13.0 source, tests, and build scripts; the original protocol is preserved and a software-encoding fallback is included.
+- `android/` contains the source, tests and build scripts for ClearPhone 0.14.0 for Android. It retains the original protocol and software encoding fallback.
 - `scrcpy/`: scrcpy 5.1, adb, and runtime files used by direct control.
 - `docs/history/`: historical connection and wireless design notes; they do not describe the current Qt implementation.
 - `dist/`: locally generated portable packages and checksums; excluded from Git.

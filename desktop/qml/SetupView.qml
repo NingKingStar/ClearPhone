@@ -1538,7 +1538,7 @@ Item {
                                     Text { text: "每次连接前询问"; color: "#12151C"; font.pixelSize: 13; font.weight: Font.DemiBold }
                                     Text {
                                         Layout.fillWidth: true
-                                        text: "开启后，已记住的手机发起投屏或请求恢复直控时，也要在电脑确认。首次配对始终需要确认。"
+                                        text: "默认记住授权。开启后，已配对设备使用电脑直控、发起投屏或恢复手机直控时也需要确认。"
                                         color: "#687080"
                                         font.pixelSize: 11
                                         wrapMode: Text.WordWrap

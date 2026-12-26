@@ -115,7 +115,7 @@ public final class PcActivity extends Activity {
         TextView title = label("电脑直控", 27);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         home.addView(title);
-        home.addView(label("仅限同一局域网。请在电脑上开启被控，首次连接核对确认码。", 14));
+        home.addView(label("在同一局域网的电脑上开启被控。首次授权后，点电脑即可重连。", 14));
         LinearLayout row = new LinearLayout(this);
         row.addView(button("刷新附近电脑", this::scan), new LinearLayout.LayoutParams(0, -2, 1));
         row.addView(button("扫码配对",
@@ -132,7 +132,7 @@ public final class PcActivity extends Activity {
         sheet.setBackground(round(this, SURFACE, 22, HAIR));
         sheet.setPadding(d(10), d(10), d(10), d(10));
         add(home, sheet);
-        control = box(sheet, "请求操控权限（关闭时仅观看）", false);
+        control = box(sheet, "请求操控权限（关闭时仅观看）", getPreferences(0).getBoolean("pcControl", true));
         height = choice(sheet, "分辨率上限 · 短边", 1080, 720, 1440, 2160);
         fps = choice(sheet, "帧率上限", 60, 30, 90, 120, 144);
         rate = choice(sheet, "固定码率 · Mbps", 16, 8, 12, 24, 32, 48, 64, 80);
@@ -408,7 +408,8 @@ public final class PcActivity extends Activity {
         }
         String[] labels = new String[ids.length];
         for (int i = 0; i < ids.length; i++)
-            labels[i] = ids[i].substring(0, 8) + "  ·  " + p.getString(ids[i], "");
+            labels[i] = (getPreferences(0).getBoolean("pcAdmin." + ids[i], false) ? "管理员  ·  " : "")
+                        + ids[i].substring(0, 8) + "  ·  " + p.getString(ids[i], "");
         new AlertDialog.Builder(this)
             .setTitle("已记住的电脑")
             .setItems(labels,
@@ -425,7 +426,10 @@ public final class PcActivity extends Activity {
                                                                    () -> toast("请检查 Wi-Fi 和网卡地址"));
                                                            }
                                                        }).start())
-                                 .setNegativeButton("忘记", (d, k) -> p.edit().remove(ids[i]).apply())
+                                 .setNegativeButton("忘记", (d, k) -> {
+                                     p.edit().remove(ids[i]).apply();
+                                     getPreferences(0).edit().remove("pcAdmin." + ids[i]).apply();
+                                 })
                                  .show())
             .show();
     }
@@ -518,10 +522,13 @@ public final class PcActivity extends Activity {
     void connected(PcLink pc) {
         if (pc != link)
             return;
+        // Follow the mode actually granted, including a downgrade to view only.
+        control.setChecked(pc.control);
+        getPreferences(0).edit().putBoolean("pcControl", pc.control).apply();
         controls.reset(pc);
         mouse.show(false);
         if (pc.administrator && pc.control)
-            toast("已获本次管理员操控权限，断开后需重新确认");
+            toast("已连接 · 管理员操控");
         else if (!pc.control)
             toast("仅观看");
         else if (pc.pad)

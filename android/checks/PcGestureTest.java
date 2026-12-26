@@ -877,7 +877,9 @@ public final class PcGestureTest extends Instrumentation {
         touch = ui.touch;
         touch.mouseSpeed = touch.lookSpeed = 100;
         touch.floatingStick = false;
-        check(!ui.adaptive.isChecked() && !ui.control.isChecked(), "defaults");
+        check(!ui.adaptive.isChecked() && ui.control.isChecked() == ui.getPreferences(0).getBoolean("pcControl", true),
+              "fixed bitrate and most recent mode");
+        check(!link.control, "requesting control never grants control");
         check(touch.getWidth() > 0 && touch.getHeight() > 0, "layout");
         ui.video.layout(0, 0, touch.getWidth(), touch.getHeight() / 2);
         event(0, .5f, .5f);

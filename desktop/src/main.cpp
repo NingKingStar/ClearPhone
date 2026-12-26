@@ -87,6 +87,9 @@ int main(int argc, char *argv[])
 #endif
     clearphone::AppController controller;
     PcHost pcHost;
+    pcHost.setAskBeforeConnect(controller.askBeforeConnect());
+    QObject::connect(&controller, &clearphone::AppController::connectionPolicyChanged,
+                     &pcHost, [&] { pcHost.setAskBeforeConnect(controller.askBeforeConnect()); });
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty("pcHost", &pcHost);
     engine.addImageProvider(QStringLiteral("qr"), new QrImageProvider);

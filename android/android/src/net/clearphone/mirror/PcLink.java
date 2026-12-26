@@ -113,7 +113,7 @@ final class PcLink {
     static String hash(byte[] bytes) throws Exception {
         return LanDiscovery.hex(MessageDigest.getInstance("SHA-256").digest(bytes));
     }
-    private void login(JSONObject challenge, DataOutputStream out, ReversePair endpoint) throws Exception {
+    private String login(JSONObject challenge, DataOutputStream out, ReversePair endpoint) throws Exception {
         String pin = LanDiscovery.hex(endpoint.pin), nonce = challenge.getString("nonce");
         if (!nonce.matches("[0-9a-f]{32}"))
             throw new IOException();
@@ -142,11 +142,11 @@ final class PcLink {
                                .put("name", android.os.Build.MODEL)
                                .put("key", Base64.encodeToString(key, 2))
                                .put("sig", Base64.encodeToString(sig.sign(), 2))
+                               .put("deferCheck", challenge.optBoolean("deferCheck"))
                                .put("known", prefs.contains(host));
-        String check = LanDiscovery.check(pin, nonce + hash(key));
-        post(() -> ui.message("请在电脑核对确认码  " + check));
         out.write(frame('J', hello.toString().getBytes(StandardCharsets.UTF_8)));
         out.flush();
+        return LanDiscovery.check(pin, nonce + hash(key));
     }
     private void post(Runnable action) {
         ui.runOnUiThread(() -> {
@@ -253,9 +253,18 @@ final class PcLink {
                     DataOutputStream out = new DataOutputStream(tls.getOutputStream());
                     DataInputStream in =
                         new DataInputStream(new BufferedInputStream(tls.getInputStream(), 65536));
-                    login(object(read(in)), out, target);
+                    JSONObject challenge = object(read(in));
+                    String check = login(challenge, out, target);
                     tls.setSoTimeout(33000);
+                    Runnable prompt = () -> ui.message("请在电脑核对确认码  " + check);
+                    boolean deferred = challenge.optBoolean("deferCheck");
+                    if (!deferred)
+                        post(prompt);
                     JSONObject ok = object(read(in));
+                    if (deferred && "approval".equals(ok.optString("op"))) {
+                        post(prompt);
+                        ok = object(read(in));
+                    }
                     if (!"ok".equals(ok.getString("op")))
                         throw new IOException();
                     control = options.optBoolean("control") && ok.optBoolean("control");
@@ -267,9 +276,14 @@ final class PcLink {
                     for (int i = 0; i < screens.length; i++)
                         screens[i] = names.getString(i);
                     administrator = ok.optBoolean("administrator");
-                    remembered = !administrator && ok.optBoolean("trusted");
-                    if (remembered)
+                    remembered = ok.optBoolean("trusted");
+                    if (remembered) {
                         prefs.edit().putString(host, mac).apply();
+                        ui.getPreferences(0).edit().putBoolean("pcAdmin." + host, administrator).apply();
+                    } else if (prefs.contains(host)) {
+                        prefs.edit().remove(host).apply();
+                        ui.getPreferences(0).edit().remove("pcAdmin." + host).apply();
+                    }
                     tls.setSoTimeout(6000);
                     active = true;
                     new Thread(() -> write(out), "pc-writer").start();

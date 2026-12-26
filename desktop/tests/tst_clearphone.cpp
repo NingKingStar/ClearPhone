@@ -414,6 +414,7 @@ class ClearPhoneTests : public QObject {
 
 private slots:
     void pcControl();
+    void pcRememberedAccess();
     void pcPointer();
     void pcMicrophonePcm();
     void pairingCodes();
@@ -569,6 +570,39 @@ void ClearPhoneTests::pcPointer()
     QCOMPARE(probe.calls, QList<int>({1, -1, -1}));
 }
 
+void ClearPhoneTests::pcRememberedAccess()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString phone(64, 'a');
+    for (bool elevated : {false, true}) {
+        const auto filename = dir.filePath(pc::grantFile(elevated));
+        QSettings other(dir.filePath(pc::grantFile(!elevated)), QSettings::IniFormat);
+        {
+            QSettings first(filename, QSettings::IniFormat);
+            QVERIFY(!pc::savedGrant(first, phone));
+            QVERIFY(pc::updateGrant(first, phone, "test", false));
+        }
+        QSettings saved(filename, QSettings::IniFormat);
+        auto grant = pc::savedGrant(saved, phone);
+        QVERIFY(pc::mayResume(grant, true, false, false));
+        QVERIFY(!pc::mayResume(grant, true, true, false));
+        QVERIFY(!pc::savedGrant(other, phone));
+        QVERIFY(pc::updateGrant(saved, phone, "test", true));
+        grant = pc::savedGrant(saved, phone);
+        QVERIFY(pc::mayResume(grant, true, true, false));
+        QVERIFY(!pc::mayResume(grant, false, true, false));
+        QVERIFY(!pc::mayResume(grant, true, true, true));
+        QVERIFY(!pc::savedGrant(other, phone));
+        QVERIFY(!pc::savedGrant(saved, QString(64, 'b')));
+        QVERIFY(pc::updateGrant(saved, phone, {}, std::nullopt));
+        QVERIFY(!pc::savedGrant(saved, phone));
+        saved.setValue(phone + "/control", "invalid");
+        QVERIFY(!pc::savedGrant(saved, phone));
+        QVERIFY(pc::updateGrant(saved, phone, {}, std::nullopt));
+    }
+}
+
 void ClearPhoneTests::pcControl()
 {
 #ifdef Q_OS_WIN
@@ -580,15 +614,19 @@ void ClearPhoneTests::pcControl()
     QVERIFY(!pc::extendedKey(VK_NUMPAD4, 0x4b));
     QVERIFY(!pc::extendedKey(VK_LSHIFT, 0x2a));
 #endif
-    QVERIFY(!pc::mayResume(std::nullopt, true, false));
-    QVERIFY(!pc::mayResume(true, false, true));
-    QVERIFY(!pc::mayResume(false, true, true));
-    QVERIFY(pc::mayResume(false, true, false));
-    QVERIFY(pc::mayResume(true, true, true));
+    QCOMPARE(pc::grantFile(false), QStringLiteral("phones.ini"));
+    QCOMPARE(pc::identityFile(false), QStringLiteral("host.dpapi"));
+    QVERIFY(pc::grantFile(true) != pc::grantFile(false));
+    QVERIFY(pc::identityFile(true) != pc::identityFile(false));
+    QVERIFY(!pc::mayResume(std::nullopt, true, false, false));
+    QVERIFY(!pc::mayResume(true, false, true, false));
+    QVERIFY(!pc::mayResume(false, true, true, false));
+    QVERIFY(pc::mayResume(false, true, false, false));
+    QVERIFY(pc::mayResume(true, true, true, false));
     QVERIFY(!pc::mayResume(true, true, true, true));
     QVERIFY(!pc::mayResume(true, true, false, true));
     QVERIFY(!pc::mayResume(false, true, false, true));
-    QVERIFY(pc::mayResume(true, true, false));
+    QVERIFY(pc::mayResume(true, true, false, false));
     QCOMPARE(pc::nextRate(16, 16, false, 90, 0), 16);
     QCOMPARE(pc::nextRate(16, 16, true, 4, 0), 12);
     QCOMPARE(pc::nextRate(8, 16, true, 4, 0), 8);

@@ -2,13 +2,39 @@
 #include "CryptoIdentity.h"
 #include <QCryptographicHash>
 #include <QJsonObject>
+#include <QSettings>
 #include <optional>
 
 namespace pc {
-// A saved viewing grant can never authorize input. A request for a new
-// permission needs fresh approval even when both keys are recognized.
-inline bool mayResume(std::optional<bool> grant, bool knownHost, bool control, bool administrator = false) {
-    return !administrator && knownHost && grant.has_value() && (!control || *grant);
+// Keep the existing standard-mode records. Neither side can use them
+// to recognize a new administrator-mode pairing.
+inline QString grantFile(bool administrator) {
+    return administrator ? QStringLiteral("admin-phones.ini") : QStringLiteral("phones.ini");
+}
+inline QString identityFile(bool administrator) {
+    return administrator ? QStringLiteral("admin-host.dpapi") : QStringLiteral("host.dpapi");
+}
+inline std::optional<bool> savedGrant(const QSettings &file, const QString &id) {
+    const auto value = file.value(id + "/control").toString();
+    if (file.status() != QSettings::NoError || id.isEmpty() || (value != "true" && value != "false"))
+        return {};
+    return value == "true";
+}
+inline bool updateGrant(QSettings &file, const QString &id, const QString &name, std::optional<bool> permission) {
+    if (id.isEmpty())
+        return false;
+    if (permission.has_value()) {
+        file.setValue(id + "/control", *permission);
+        file.setValue(id + "/name", name);
+    } else {
+        file.remove(id);
+    }
+    file.sync();
+    return file.status() == QSettings::NoError;
+}
+// A saved viewing grant cannot authorize input.
+inline bool mayResume(std::optional<bool> grant, bool knownHost, bool control, bool askBeforeConnect) {
+    return !askBeforeConnect && knownHost && grant.has_value() && (!control || *grant);
 }
 
 inline QString verifyPhone(const QJsonObject &hello, const QByteArray &pin, const QByteArray &nonce) {

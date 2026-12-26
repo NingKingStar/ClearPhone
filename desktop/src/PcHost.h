@@ -7,6 +7,7 @@ class PcHost : public QDialog {
     PcHost();
     ~PcHost() override;
     Q_INVOKABLE void openPanel(QString preferred);
+    void setAskBeforeConnect(bool ask);
 
   protected:
     bool nativeEvent(const QByteArray &, void *, qintptr *) override;

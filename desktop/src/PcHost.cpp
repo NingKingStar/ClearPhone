@@ -37,7 +37,8 @@ struct PcHost::State {
     PcHost *ui;
     const std::optional<bool> elevation = WindowHotkey::elevation();
     const bool administrator = elevation.value_or(false);
-    const bool allowTrust = elevation == false;
+    const bool allowTrust = elevation.has_value();
+    bool askBeforeConnect = false;
     QLabel privilege;
     QComboBox net, micDevice, trusted;
     QPushButton toggle{"开启被控"}, view{"仅观看"}, control{"允许操控"}, reject{"拒绝"}, forget{"撤销"},
@@ -46,7 +47,7 @@ struct PcHost::State {
     QPushButton extend{"扩展显示设置"};
     QLabel status{"默认关闭  ·  仅在可信局域网开启"}, qr, prompt;
     QLabel inputWarning{"前台窗口权限较高，可能无法接收键鼠输入"};
-    QSettings grants{dataDir() + "phones.ini", QSettings::IniFormat};
+    QSettings grants{dataDir() + pc::grantFile(administrator), QSettings::IniFormat};
     QSslServer server;
     QUdpSocket udp;
     QSslSocket *peer = nullptr;
@@ -105,10 +106,10 @@ struct PcHost::State {
         qr.setAlignment(Qt::AlignCenter);
         privilege.setStyleSheet("color:#805313;font-weight:bold");
         privilege.setWordWrap(true);
-        privilege.setText(administrator ? "管理员模式 · 操控可影响高权限窗口。每次连接须在电脑确认。"
+        privilege.setText(administrator ? "管理员模式 · 授权后可操作高权限窗口。请只记住自己的设备。"
                                        : "无法核实当前权限 · 每次连接须在电脑确认。");
         layout->addWidget(&privilege);
-        privilege.setVisible(!allowTrust);
+        privilege.setVisible(administrator || !allowTrust);
         row({&net, &toggle});
         layout->addWidget(&status);
         inputWarning.setStyleSheet("color:#805313");
@@ -147,8 +148,10 @@ struct PcHost::State {
             auto id = trusted.currentData().toString();
             if (id.isEmpty())
                 return;
-            grants.remove(id);
-            grants.sync();
+            if (!pc::updateGrant(grants, id, {}, {})) {
+                off("未能保存撤销结果 · 已关闭被控，请检查用户数据目录");
+                return;
+            }
             reload();
             if (id == identity)
                 off("已撤销授权");
@@ -213,7 +216,7 @@ struct PcHost::State {
             return;
         for (auto id : grants.childGroups())
             trusted.addItem(grants.value(id + "/name").toString() + " · " + id.left(8) +
-                                (grants.value(id + "/control").toBool() ? " 操控" : " 观看"),
+                                (pc::savedGrant(grants, id).value_or(false) ? " 操控" : " 观看"),
                             id);
         forget.setEnabled(trusted.count() > 0);
     }
@@ -287,7 +290,6 @@ struct PcHost::State {
         inputWarning.hide();
         writable = false;
         identity.clear();
-        remember.setChecked(false);
         ++generation;
         if (peer) {
             auto s = std::exchange(peer, nullptr);
@@ -373,10 +375,11 @@ struct PcHost::State {
             s->setSocketOption(QAbstractSocket::LowDelayOption, 1);
             s->setReadBufferSize(262144);
             challenge = QUuid::createUuid().toString(QUuid::Id128);
-            auto proof = signComputerOffer(dataDir() + "host.dpapi", tls.pin.toLatin1(), challenge);
+            auto proof = signComputerOffer(dataDir() + pc::identityFile(administrator), tls.pin.toLatin1(), challenge);
             if (proof.signature.isEmpty())
                 return end("电脑身份验证不可用");
             json({{"nonce", challenge},
+                  {"deferCheck", true},
                   {"pcKey", b64(proof.publicKey)},
                   {"pcSig", b64(proof.signature)},
                   {"mac", net.currentText().section(' ', 0, 0)}});
@@ -430,10 +433,15 @@ struct PcHost::State {
         stage = Approval;
         lease.restart();
         std::optional<bool> grant;
-        if (allowTrust && grants.contains(identity + "/control"))
-            grant = grants.value(identity + "/control").toBool();
-        if (pc::mayResume(grant, j["known"].toBool(), j["control"].toBool(), !allowTrust))
-            return approve(j["control"].toBool());
+        if (allowTrust)
+            grant = pc::savedGrant(grants, identity);
+        if (pc::mayResume(grant, j["known"].toBool(), j["control"].toBool(), askBeforeConnect))
+            return approve(j["control"].toBool(), true);
+        const bool canRemember = allowTrust && grants.status() == QSettings::NoError;
+        remember.setChecked(canRemember);
+        remember.setEnabled(canRemember);
+        if (j["deferCheck"].toBool())
+            json({{"op", "approval"}});
         prompt.setText(device + "  ·  " + peer->peerAddress().toString() + "\n请核对手机确认码   " +
                        nearbyCheck(tls.pin.toLatin1(), challenge + identity) + "\n" +
                        (j["control"].toBool() ? "请求操控电脑和文件传输" : "请求观看桌面") +
@@ -444,18 +452,18 @@ struct PcHost::State {
         refresh();
     }
 
-    void approve(bool allow) {
+    void approve(bool allow, bool resumed = false) {
         if (stage != Approval || !pc::unlocked() || lease.elapsed() > 30000)
             return end("请求失效");
         screens = pc::displays();
         if (screens.isEmpty())
             return end("无可用显示器");
         writable = allow && request["control"].toBool();
-        if (allowTrust && remember.isChecked()) {
-            grants.setValue(identity + "/control", writable);
-            grants.setValue(identity + "/name", device);
-            grants.sync();
-            if (grants.status() != QSettings::NoError)
+        // A remembered controller may deliberately request only a view this time.
+        // A reconnect must never rewrite its stored permission.
+        const bool persist = allowTrust && !resumed && remember.isEnabled() && remember.isChecked();
+        if (allowTrust && !resumed && (persist || grants.contains(identity + "/control"))) {
+            if (!pc::updateGrant(grants, identity, device, persist ? std::optional(writable) : std::nullopt))
                 return off("保存授权失败");
             reload();
         }
@@ -485,7 +493,7 @@ struct PcHost::State {
         json({{"op", "ok"},
               {"screens", names},
               {"control", writable},
-              {"trusted", allowTrust && grants.contains(identity + "/control")},
+              {"trusted", resumed || persist},
               {"administrator", administrator},
               {"mic", micSink != nullptr},
               {"clip", writable && clipboard.isChecked()},
@@ -673,6 +681,9 @@ bool PcHost::nativeEvent(const QByteArray &type, void *message, qintptr *result)
         return true;
     }
     return QDialog::nativeEvent(type, message, result);
+}
+void PcHost::setAskBeforeConnect(bool ask) {
+    state->askBeforeConnect = ask;
 }
 void PcHost::openPanel(QString preferred) {
     auto &s = *state;
