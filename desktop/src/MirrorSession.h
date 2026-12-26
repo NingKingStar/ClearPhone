@@ -4,6 +4,7 @@
 #include "Protocol.h"
 
 #include <QImage>
+#include <QMap>
 #include <QJsonObject>
 #include <QObject>
 #include <QPointer>
@@ -13,6 +14,7 @@
 #include <QTimer>
 #include <QVariantMap>
 
+struct SwrContext;
 class QAudioSink;
 class QIODevice;
 class QSslServer;
@@ -26,6 +28,7 @@ class VideoDecoder;
 
 class MirrorSession : public QObject {
     Q_OBJECT
+    Q_PROPERTY(QVariantList phones READ phones NOTIFY phonesChanged)
     Q_PROPERTY(QString state READ state NOTIFY stateChanged)
     Q_PROPERTY(QString pairCode READ pairCode NOTIFY pairCodeChanged)
     Q_PROPERTY(qint64 expiresAt READ expiresAt NOTIFY pairCodeChanged)
@@ -98,6 +101,10 @@ public:
     int fpsLimit() const { return m_fpsLimit; }
     bool smartAuto() const { return m_qualitySetting == QStringLiteral("auto"); }
 
+    QVariantList phones() const;
+    void maintainPresence(const QVariantList &interfaces, bool available);
+    bool busy() const;
+    Q_INVOKABLE bool invitePhone(const QString &address);
     void setApprovalAllowed(bool allowed) { m_approvalAllowed = allowed; }
 
 public slots:
@@ -117,6 +124,7 @@ public slots:
     void setInteracting(bool interacting);
 
 signals:
+    void phonesChanged();
     void stateChanged();
     void pairCodeChanged();
     void discoveryChanged();
@@ -153,6 +161,8 @@ private:
 
     enum class Role { Unknown, Discover, Control, Video };
 
+    bool listenReverse(bool discover, bool passive, QString *error);
+    QVariantMap route(const QHostAddress &peer, const QString &local = {}) const;
     void resetInternal(bool keepConfig = true);
     void setState(const QString &state);
     void setHint(const QString &title, const QString &text);
@@ -195,6 +205,13 @@ private:
     QPointer<QSslSocket> m_control;
     QPointer<QSslSocket> m_video;
     QPointer<QSslSocket> m_requestSocket;
+    QPointer<QSslSocket> m_grantSocket;
+    bool m_passive = false;
+    QVariantList m_routes;
+    struct Presence { QString name, nonce; qint64 seen; };
+    QMap<QString, Presence> m_phones;
+    QString m_invitedPeer, m_invitation, m_invitedNonce;
+    quint32 m_decodeGeneration = 0;
 
     QHash<QTcpSocket *, Role> m_roles;
     QHash<QTcpSocket *, QByteArray> m_buffers;
@@ -283,6 +300,7 @@ private:
     QImage m_frame;
     QThread m_decoderThread;
     VideoDecoder *m_decoder = nullptr;
+    SwrContext *m_resampler = nullptr;
     QAudioSink *m_audioSink = nullptr;
     QIODevice *m_audioDevice = nullptr;
     int m_connectTimeoutMs = 6500;

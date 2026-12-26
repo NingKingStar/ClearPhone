@@ -21,7 +21,7 @@ int main(int argc, char *argv[])
     QApplication application(argc, argv);
     QCoreApplication::setOrganizationName(QStringLiteral("ClearPhone"));
     QCoreApplication::setApplicationName(QStringLiteral("ClearPhone"));
-    QCoreApplication::setApplicationVersion(QStringLiteral("0.15.1"));
+    QCoreApplication::setApplicationVersion(QStringLiteral("0.16.0"));
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 
     qmlRegisterType<VideoItem>("ClearPhone.Native", 1, 0, "VideoItem");
@@ -67,7 +67,10 @@ int main(int argc, char *argv[])
     engine.loadFromModule("ClearPhone", "Main");
     if (engine.rootObjects().isEmpty())
         return 1;
-    if (qEnvironmentVariableIsSet("CLEARPHONE_SMOKE_TEST"))
-        QTimer::singleShot(1800, &application, &QCoreApplication::quit);
+    if (qEnvironmentVariableIsSet("CLEARPHONE_SMOKE_TEST")) {
+        // Longer isolated runs exercise the packaged UI alongside an installed client.
+        const int ms = qEnvironmentVariableIntValue("CLEARPHONE_SMOKE_TEST");
+        QTimer::singleShot(qBound(1800, ms, 1800000), &application, &QCoreApplication::quit);
+    }
     return application.exec();
 }

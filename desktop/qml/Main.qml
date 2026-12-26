@@ -197,6 +197,38 @@ ApplicationWindow {
         }
     }
 
+    Dialog {
+        id: directConsent
+        width: Math.min(360, root.width - 24)
+        anchors.centerIn: parent
+        modal: true
+        closePolicy: Popup.NoAutoClose
+        property string ticket: direct.bridgeRequest
+        title: ticket === "waiting" ? "等待手机确认 ADB 直控" : "上次的手机请求恢复 ADB 直控"
+        contentItem: RowLayout {
+            CpButton {
+                text: directConsent.ticket === "waiting" ? "取消请求" : "拒绝"
+                onClicked: direct.answerDirect(directConsent.ticket, false)
+            }
+            CpButton {
+                visible: directConsent.ticket !== "waiting"
+                text: "允许直控"
+                primary: true
+                onClicked: direct.answerDirect(directConsent.ticket, true)
+            }
+        }
+        onTicketChanged: {
+            if (!ticket) {
+                close()
+                return
+            }
+            if (!root.visible || root.visibility === Window.Minimized)
+                root.showNormal()
+            root.raise()
+            open()
+        }
+    }
+
     Connections {
         target: direct
         function onMessage(text) {
@@ -214,6 +246,15 @@ ApplicationWindow {
 
     Connections {
         target: mirror
+        function onNearbyRequestChanged() {
+            if (mirror.nearbyRequest.id) {
+                root.setupOpen = true
+                if (!root.visible || root.visibility === Window.Minimized)
+                    root.showNormal()
+                root.raise()
+                root.requestActivate()
+            }
+        }
         function onStateChanged() {
             if (mirror.state === "disconnected") {
                 root.setupOpen = true
@@ -225,6 +266,8 @@ ApplicationWindow {
         }
         function onControlStatusChanged() {
             if (mirror.connected && !root.wasConnected) {
+                if (!root.visible || root.visibility === Window.Minimized)
+                    root.showNormal()
                 root.wasConnected = true
                 root.setupOpen = false
             } else if (!mirror.connected) {

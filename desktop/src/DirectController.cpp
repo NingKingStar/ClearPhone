@@ -27,6 +27,7 @@
 #include <QTcpSocket>
 #include <QThread>
 #include <QWindow>
+#include <QUuid>
 
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -38,7 +39,7 @@ namespace clearphone {
 
 namespace {
 
-bool keyguardOpen(const QString &text)
+bool keyguardOpen(const QString &text, bool *uninitialized)
 {
     static const QRegularExpression screenOff(
         QStringLiteral("(?:^|[ \\t])(?:mAwake|mScreenOnFully)[ \\t]*=[ \\t]*false(?:[ \\t]|$)"),
@@ -70,6 +71,12 @@ bool keyguardOpen(const QString &text)
                                   QRegularExpression::MultilineOption | QRegularExpression::CaseInsensitiveOption)
             .match(block).hasMatch();
     };
+    // Some virtual devices never initialize the policy delegate's user.
+    // Its cached occlusion flag then conflicts with the live keyguard state.
+    *uninitialized = hasLine("currentUser=-10000") && hasLine("showing=false")
+        && hasLine("inputRestricted=false") && hasLine("screenState=SCREEN_STATE_ON")
+        && hasLine("interactiveState=INTERACTIVE_STATE_AWAKE")
+        && hasLine("showingAndNotOccluded=true");
     return hasLine(QStringLiteral("showing[ \\t]*=[ \\t]*false"))
         && hasLine(QStringLiteral("inputRestricted[ \\t]*=[ \\t]*false"))
         && !hasLine(QStringLiteral("showingAndNotOccluded[ \\t]*=[ \\t]*true"))
@@ -173,6 +180,7 @@ DirectController::DirectController(DeviceStore *store, QObject *parent)
     m_notice = m_available ? QStringLiteral("正在查找已授权的设备…")
                            : QStringLiteral("本机缺少官方 scrcpy 组件，请使用完整 Windows 便携包。");
 
+    connect(&m_bridgeTimer, &QTimer::timeout, this, &DirectController::pollBridge);
     m_reconnect.setSingleShot(true);
     connect(&m_reconnect, &QTimer::timeout, this, [this] {
         const auto id = m_reconnectId;
@@ -545,7 +553,18 @@ bool DirectController::phoneUnlocked(const QString &serial) const
         m_adbPath, {QStringLiteral("-s"), serial, QStringLiteral("shell"),
                     QStringLiteral("dumpsys"), QStringLiteral("window"), QStringLiteral("policy")},
         adbEnvironment(), QDir(m_root).filePath(QStringLiteral("scrcpy")), 1500);
-    return result.code == 0 && keyguardOpen(result.out);
+    if (result.code != 0)
+        return false;
+    bool uninitialized = false;
+    if (keyguardOpen(result.out, &uninitialized))
+        return true;
+    if (!uninitialized)
+        return false;
+    const auto live = runCommand(m_adbPath, {"-s", serial, "shell", "dumpsys", "activity", "activities"},
+                                 adbEnvironment(), QDir(m_root).filePath("scrcpy"), 1500);
+    static const QRegularExpression open(
+        R"((?:^|\n)\s*KeyguardController:\s+mKeyguardShowing=false\s+mAodShowing=false\s+mKeyguardGoingAway=false\s+Occluded=false DismissingKeyguardActivity=null TurnScreenOnActivity=null at display=0\s)");
+    return live.code == 0 && open.match(live.out).hasMatch();
 }
 
 bool DirectController::singleScreenSession() const
@@ -1166,7 +1185,7 @@ QVariantMap DirectController::matchingDevice(const QString &mode, const QString 
 
 bool DirectController::start(const QVariantMap &options)
 {
-    if (m_busy || m_scrcpy || m_paused) {
+    if (occupied() || m_lanBusy) {
         setNotice(QStringLiteral("已有控制窗口、正在连接或正在恢复原设备。"));
         return false;
     }
@@ -1342,6 +1361,8 @@ void DirectController::restartVideo(int newRate)
 
 bool DirectController::startInternal(const QVariantMap &options, bool resuming)
 {
+    if (m_lanBusy || !m_bridgeRequest.isEmpty())
+        return false;
     const int entryRevision = m_revision;
     if (!m_available) {
         setNotice(QStringLiteral("未找到官方 scrcpy 组件，请完整解压 Windows 便携包。"));
@@ -1433,6 +1454,45 @@ bool DirectController::startInternal(const QVariantMap &options, bool resuming)
                      || m_standbyPlan.value(QStringLiteral("profileId")).toString() != profile)) {
         setError(QStringLiteral("原设备身份已变化，未恢复。"));
         return false;
+    }
+    // A companion never grants ADB access. This runs only after ADB identity,
+    // transport, and screen lock checks. Recheck the same identity after approval.
+    if (entryRevision != m_revision || m_lanBusy)
+        return false;
+    const bool continuing = !options.value("bridgeId").toString().isEmpty();
+    if (continuing && options.value("bridgeId") != m_bridgeId)
+        return false;
+    const auto link = continuing ? m_bridgeId : QUuid::createUuid().toString(QUuid::Id128);
+    const auto action = continuing ? options.value("bridgeAction", "poll").toString() : QString("begin");
+    const auto reply = bridgeCall(serial, link, action);
+    if (entryRevision != m_revision || m_lanBusy)
+        return false;
+    if (reply == "busy" || (continuing && reply != "live")) {
+        cancelReconnect();
+        if (continuing && (reply == "stop" || reply == "gone"))
+            stop();
+        setError(QStringLiteral("手机忙、已取消或直控请求失效。"));
+        return false;
+    }
+    if (!continuing) {
+        m_bridgeTimer.stop();
+        m_bridgeId.clear();
+        m_bridgePlan.clear();
+    }
+    if (reply == "ask" || reply == "live") {
+        m_bridgeId = link;
+        m_bridgePlan = {{"serial", serial}, {"mode", mode}, {"expected", profile},
+                        {"audio", audio}, {"res", resolution}, {"fps", fps}, {"bridgeId", link},
+                        {"remember", options.value("remember")}, {"auto", options.value("auto")}};
+        m_bridgeTimer.start(650);
+        if (reply == "ask") {
+            cancelReconnect();
+            m_bridgeRequest = "waiting";
+            m_bridgeExpiry = QDeadlineTimer(30000);
+            setNotice(QStringLiteral("请在手机轻投屏确认 ADB 直控。"));
+            emitStatus();
+            return true;
+        }
     }
     int maxSize = 0;
     if (resolution != QStringLiteral("native")) {
@@ -1622,6 +1682,8 @@ bool DirectController::startInternal(const QVariantMap &options, bool resuming)
         {QStringLiteral("resuming"), resuming},
         {QStringLiteral("dualScreen"), m_dualScreen},
     };
+    if (!m_bridgeId.isEmpty())
+        m_activePlan.insert("bridgeId", m_bridgeId);
     if (options.contains("previousSize"))
         m_activePlan.insert("previousSize", options.value("previousSize"));
     m_running = true;
@@ -2037,8 +2099,83 @@ int DirectController::stopProcess(bool keepWaiting)
     return revision;
 }
 
+QString DirectController::bridgeCall(const QString &serial, const QString &id, const QString &action)
+{
+    const auto result = runCommand(m_adbPath, {"-s", serial, "shell", "content", "call",
+        "--uri", "content://net.clearphone.mirror.preview.direct", "--method", action, "--arg", id},
+        adbEnvironment(), QDir(m_root).filePath("scrcpy"), 2000);
+    static const QRegularExpression field("cp=(ask|ready|live|busy|gone|stop|idle|request[0-9a-f]{32})[},]");
+    return field.match(result.out).captured(1);
+}
+
+void DirectController::answerDirect(QString request, bool allow)
+{
+    if (request.isEmpty() || request != m_bridgeRequest || m_busy)
+        return;
+    const auto plan = m_bridgePlan;
+    m_bridgeRequest.clear();
+    if (!allow || m_lanBusy || m_bridgeExpiry.hasExpired()) {
+        if (request == "waiting") {
+            stop();
+        } else {
+            emitStatus();
+            bridgeCall(plan.value("serial").toString(), m_bridgeId, "deny" + request);
+        }
+        return;
+    }
+    auto options = plan;
+    options.insert("bridgeAction", request == "waiting" ? "commit" : "allow" + request);
+    if (!start(options))
+        emitStatus();
+}
+
+void DirectController::pollBridge()
+{
+    if (m_busy || m_polling || m_stopping || m_bridgeId.isEmpty() || !m_adbServer)
+        return;
+    QScopedValueRollback<bool> polling(m_polling, true);
+    const auto revision = m_revision;
+    const auto id = m_bridgeId;
+    const auto serial = m_bridgePlan.value("serial").toString();
+    const bool watching = m_running || m_paused || m_bridgeRequest == "waiting" || m_reconnect.isActive();
+    m_bridgeTimer.setInterval(watching ? 650 : 1800);
+    const auto reply = bridgeCall(serial, id, watching ? "poll" : "idle");
+    if (revision != m_revision || id != m_bridgeId || m_busy)
+        return;
+    if (!m_bridgeRequest.isEmpty() && m_bridgeExpiry.hasExpired()) {
+        answerDirect(m_bridgeRequest, false);
+        return;
+    }
+    if (reply == "stop" || reply == "gone") {
+        if (watching)
+            stop();
+        if (reply == "gone") {
+            m_bridgeTimer.stop();
+            m_bridgeId.clear();
+            m_bridgeRequest.clear();
+            emitStatus();
+        }
+    } else if (m_bridgeRequest == "waiting") {
+        if (reply == "ready")
+            answerDirect("waiting", true);
+    } else if (!watching && reply.startsWith("request")) {
+        const auto request = reply.mid(7);
+        if (m_lanBusy || m_bridgePlan.value("expected").toString().isEmpty()) {
+            bridgeCall(serial, id, "deny" + request);
+        } else if (request != m_bridgeRequest) {
+            m_bridgeRequest = request;
+            m_bridgeExpiry = QDeadlineTimer(30000);
+            emitStatus();
+        }
+    } else if (!m_bridgeRequest.isEmpty()) {
+        m_bridgeRequest.clear();
+        emitStatus();
+    }
+}
+
 bool DirectController::stop()
 {
+    m_bridgeRequest.clear();
     cancelReconnect();
     m_autoBlocked = true;
     m_activePlan.clear();
@@ -2071,7 +2208,7 @@ QVariantMap DirectController::savedProfile(const QString &id) const
 
 bool DirectController::connectSaved(const QString &id)
 {
-    if (m_busy || m_running || m_paused || !m_store || (id.isEmpty() && m_autoBlocked))
+    if (occupied() || m_lanBusy || !m_store || (id.isEmpty() && m_autoBlocked))
         return false;
     const QVariantMap record = savedProfile(id);
     if (record.isEmpty() || record.value(QStringLiteral("mode")).toString() == QStringLiteral("lan"))
@@ -2510,6 +2647,9 @@ void DirectController::copyText(const QString &text)
 
 void DirectController::close()
 {
+    m_bridgeTimer.stop();
+    m_bridgeId.clear();
+    m_bridgeRequest.clear();
     cancelReconnect();
     stopProbe();
     ++m_revision;

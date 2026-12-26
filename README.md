@@ -1,8 +1,8 @@
 # ClearPhone 轻投屏
 
-[下载 Windows x64 便携包](https://github.com/NingKingStar/ClearPhone/releases/download/v0.15.1/ClearPhone-Windows-x64-0.15.1.zip) · [English](README.en.md) · [全部版本](https://github.com/NingKingStar/ClearPhone/releases) · [下载 Android 0.12.1 预览 APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Android-0.12.1-preview.apk)
+[最近发布的 Windows x64 便携包](https://github.com/NingKingStar/ClearPhone/releases/latest) · [English](README.en.md) · [全部版本](https://github.com/NingKingStar/ClearPhone/releases) · [历史 Android 0.12.1 预览 APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Android-0.12.1-preview.apk)
 
-在 Windows 上查看并操作自己的 Android 手机。ClearPhone 0.15.1 使用 **Qt 6.8 Quick 与 C++20** 重写桌面端，不再依赖 Node.js、Edge、Chrome 或 .NET/C#。直控成功后任务栏只保留投屏窗口，结束直控后自动返回原设置页。本次发布 Windows 便携包和 Android 0.12.5 源码。由于本地 APK 的签名与已发布的 0.12.1 不同，本次不分发新 APK。已安装的安卓端可继续使用。Android 0.12.5 采用「浅铂金 · Liquid Platinum」双端改版界面，继续兼容原有局域网配对与投屏协议，并在没有硬件 H.264 编码器时改用同画质的软件编码。
+ClearPhone 0.16.0 使用 Qt 6.8 Quick 与 C++20。双向请求需要 Android 0.13.0。上方历史 APK 不含新功能。仅使用原签名和相同包名才能保留数据覆盖升级。不要公开分发调试签名 APK。
 
 桌面端保留了两条主要使用路径：
 
@@ -27,7 +27,7 @@
 
 ## 手机直控
 
-### 0.15.1 内核选择
+### 0.16.0 内核选择
 
 从桌面正常启动时，USB 和无线调试默认使用 ClearPhoneNative，与随包稳定播放器共用 scrcpy Server 5.1。缩小窗口时，D3D11 在目标像素范围内采样亮度并适度增强细节，触控坐标沿用同一等比显示区域。播放器只保留最新解码画面，错开短时间内连续到达的帧。隐藏或最小化后仍读取视频包，跳过依赖前帧的解码，恢复时按需请求新画面。声音和手机接管保持可用。局域网投屏不变。
 
@@ -83,19 +83,21 @@ try { Start-Process -FilePath .\ClearPhone.exe } finally { Remove-Item Env:CLEAR
 
 ## 局域网投屏
 
-**Android 0.12.5 手动断开**
+### 双方发起局域网投屏
 
-局域网投屏时，打开手机上的轻投屏，点共享页底部固定的「断开连接」。等待重新授权时也能断开。也可展开共享通知，点「断开连接」。Android 13 及以上可在共享页点「允许在通知栏断开连接」开启通知。断开会停止画面、声音和触控，作废本次配对码，解锁后不会恢复。USB 和无线 ADB 直控请在电脑上点「结束直控」。
+使用 Windows 0.16.0 和 Android 0.13.0。电脑在主窗口或托盘运行，手机解锁并让轻投屏留在前台。两端须在可互通的私有 IPv4 子网内，手机连接 Wi-Fi。手机切入后台或锁屏后停止发现并撤销待处理请求，系统授权界面除外。已经开始的共享由前台服务维护。退出程序、访客网络隔离、VPN 或防火墙可能导致不可见。发现不跨公网，不需要预先打开等待页。
 
-### 附近连接
+1. 电脑发起时，点「局域网投屏」中在线手机旁的「请求投屏」。手机发起时，点首页附近的电脑。一次只处理一个请求。
+2. 核对两端标识后在电脑允许或拒绝。可勾选「记住手机」。电脑仅在 Android Keystore 签名与保存的公钥指纹相符时自动批准。可以在「我的设备」忘记手机。手机上的地址历史仅用于显示。
+3. 在手机确认并同意本次 Android 系统屏幕共享。双方都能取消。请求或审批约 30 秒过期，批准后有 45 秒建立连接。电脑点「断开」，或手机点共享页底部或共享通知中的「断开连接」。主动断开结束音画、触控与本次重试，保留设备信任。回到前台后任一端都可重新发起，每次仍须系统授权。
 
-1. 电脑打开「局域网投屏 → 附近连接」。只有一块可用的专用 IPv4 网卡时会自动等待；有多块网卡时，选择与手机同网的网卡，再点「开启附近连接」。
-2. 手机打开 ClearPhone，在同一 Wi-Fi 子网内选择这台电脑。
-3. 核对两端显示的确认标识，确认设备可信后在电脑点「允许连接」，再同意 Android 的屏幕共享请求。
+发现使用 UDP 47731，广播手机型号和临时标识，也向同子网 Wi-Fi 网关发送探测。电脑用临时 TLS 端口，只在固定证书的通道内发送一次性令牌。请只在可信网络使用，不要对公网转发端口。旧版可继续使用两分钟有效的备用二维码、配对码或 CP02。
 
-发现使用电脑本地 UDP 47731 和所选网卡上的临时 TLS 端口。发现报文不携带授权令牌；只有电脑批准后，才通过固定证书的 TLS 通道发送一次性会话令牌。等待窗口有效期为两分钟，每次审批最多等待 30 秒。企业 Wi-Fi、访客隔离、VPN 或防火墙可能阻止发现，此时改用下方配对方式。请只在可信网络中使用，不要关闭防火墙，也不要把这些端口转发到公网。
+### USB 和无线 ADB 直控
 
-首次批准时可勾选「记住手机」。电脑保存手机公钥指纹，手机使用 Android Keystore 为新连接的标识签名；只有电脑正在等待附近连接时才会自动允许已记住且签名有效的手机。可在「我的设备」中忘记手机。系统屏幕共享授权始终由 Android 管理。
+直控依赖独立的 Android 调试授权和 scrcpy，不使用局域网共享令牌。电脑先选择已授权、解锁的设备。默认包名的新版手机应用在前台时可允许或拒绝，电脑可取消。后台沿用原有 ADB 授权。单端息屏时先按电源键接管，在手机轻投屏点「断开 ADB 直控」。电脑也可结束直控。保持这次电脑进程和原 ADB 连接可用，在手机点「请求上次的电脑重新直控」，电脑允许后会重新核对设备身份。手机可取消，电脑可拒绝。
+
+直控状态通过已授权 ADB 定期同步，断开指令在下一次成功同步时生效。调试链路中断时无法即时通知对端。旧版、不同包名、系统限制 shell 访问或无法核实身份时，请从电脑控制或重新发起。直控默认固定码率，自适应仍需手动开启。
 
 ### 二维码、配对码和 CP02
 
@@ -103,7 +105,7 @@ try { Start-Process -FilePath .\ClearPhone.exe } finally { Remove-Item Env:CLEAR
 
 局域网查看无需无障碍服务。需要触控时，手机上必须同时满足：共享页打开「允许本次电脑单指触控」，并在系统无障碍设置中启用「轻投屏触控（ClearPhone）」。触控由手机端无障碍服务执行（局域网模式不通过 ADB 注入点击）。任一条件未满足时，电脑端画面左上角会显示来自手机的具体原因（例如控制开关未开或无障碍未启用），点击提示可立即重新检测；连接后电脑端也会自动刷新触控状态，在手机上开启后无需重连。
 
-共享授权有效且控制连接仍在时，解锁后会自动恢复画面；如果 Android 在锁屏时撤销媒体投影授权，则必须先在手机上重新确认共享。附近、二维码或电脑配对码会话在双方都检测到锁屏或等待共享授权时，会为断开的控制连接重试最多 90 秒；主动断开、超时或地址变化后需要重新配对。粘贴 CP02 码只延长锁屏心跳等待，控制连接断开后仍需重新配对。
+共享授权有效且控制连接仍在时，解锁后会自动恢复画面；如果 Android 在锁屏时撤销媒体投影授权，则必须先在手机上重新确认共享。附近、二维码或电脑配对码会话在双方都检测到锁屏或等待共享授权时，会为断开的控制连接重试最多 90 秒；主动断开、超时或地址变化后须重新发起。粘贴 CP02 码只延长锁屏心跳等待，控制连接断开后仍需重新配对。
 
 ## 源码与开发
 
@@ -144,7 +146,7 @@ powershell -ExecutionPolicy Bypass -File .\desktop\package-windows.ps1
 脚本会构建 Release 程序，调用 `windeployqt` 收集 Qt 运行库和 QML 插件，复制四个 FFmpeg DLL、scrcpy、文档和许可，先对暂存目录执行启动检查，再生成：
 
 ```text
-dist\ClearPhone-Windows-x64-0.15.1.zip
+dist\ClearPhone-Windows-x64-0.16.0.zip
 dist\SHA256SUMS.txt
 ```
 
@@ -154,13 +156,17 @@ dist\SHA256SUMS.txt
 
 ### 验证范围
 
+本轮 Windows 0.16.0 客户端与 Android 0.13.0 调试包在 Android 12 模拟器上完成了两次往返。电脑发起后手机断开并重新发起，手机发起后电脑断开并重新发起。检查了实际画面、触控、音频采集与播放状态、拒绝、超时、投影释放和主动断开后保持空闲。两种 ADB 模式均测试了手机中断和请求恢复。
+
+模拟器处于 NAT 后，测试用临时转发传递发现报文和 TCP 数据，TLS、授权和媒体由两端实际处理。模拟器无法正常锁屏。原生局域网广播、实体 USB 和无线调试、锁屏恢复、扬声器实际出声及正式签名升级仍需验证。
+
 直控声音回归测试覆盖历史设备记录与当前选项不一致、自动连接、切回手机、转发失败及 Windows 播放会话检测。实机验收时，用已保存的设备播放一段连续媒体，按「手机 → 电脑 → 手机」依次重连，每次确认仅所选一端出声。播放会话检测无法判断扬声器是否静音，也无法确认手机实际是否出声。
 
 在 Windows 上运行 `desktop/tests/input-probe/build.ps1`，将生成的 `desktop/build/input-probe/probe.apk` 安装到测试模拟器。设置 `CLEARPHONE_EMULATOR_SERIAL` 和 `CLEARPHONE_INPUT_PROBE=1` 后运行 `ClearPhoneTests.exe directEmulatorPolicy`，检查熄屏、缩放、切换和双端亮屏时的中英文输入、编辑键、触控和滚轮坐标。启用 Windows 中文拼音后可加设 `CLEARPHONE_PINYIN_PROBE=1`，验证键入 nihao 再按空格能提交「你好」。测试会移动鼠标、发送按键、更新模拟器剪贴板并切换亮屏状态，请保持窗口无遮挡且不要切换焦点。测试输入框会将测试内容写入模拟器日志，请勿输入私人信息。
 
 设置 `CLEARPHONE_RECENTS_TEST_SERIAL` 为同一模拟器序列号，并设置 `CLEARPHONE_SETTINGS_SCROLL=1`，运行 `ClearPhoneTests.exe directRecentsOnDevice` 检查设置列表滚动和连续两次多任务操作。
 
-当前自动化已覆盖协议、身份认证、TLS、两个投屏方向、附近审批、视频解码、手势原始事件和主要媒体流程。真实 Windows GUI 已验证启动布局、网卡枚举、页面切换、二维码与倒计时、滚动设置、等待状态和返回流程。Android 模拟器上的局域网测试（`lanEmulatorFlow`，模拟电脑端 TLS 服务 + 真实 APK）验证了完整配对、TLS、视频帧、无障碍开关后触控状态切换、连续手势分段完成真实拖拽并滚动系统设置列表，以及系统 Home 导航。直控模拟器策略测试（`directEmulatorPolicy`）覆盖单端/双端参数、一次电源键接管手机、切回电脑后熄灭手机屏、快捷键隐藏/恢复、锁屏暂停与手动恢复，以及导航条紧贴手机画面下方、与画面等宽对齐且不遮挡画面。
+项目既有自动化覆盖协议、身份认证、TLS、两个投屏方向、附近审批、视频解码、手势原始事件和主要媒体流程。真实 Windows GUI 已验证启动布局、网卡枚举、页面切换、二维码与倒计时、滚动设置、等待状态和返回流程。Android 模拟器上的局域网测试（`lanEmulatorFlow`，模拟电脑端 TLS 服务 + 真实 APK）验证了完整配对、TLS、视频帧、无障碍开关后触控状态切换、连续手势分段完成真实拖拽并滚动系统设置列表，以及系统 Home 导航。直控模拟器策略测试（`directEmulatorPolicy`）覆盖单端/双端参数、一次电源键接管手机、切回电脑后熄灭手机屏、快捷键隐藏/恢复、锁屏暂停与手动恢复，以及导航条紧贴手机画面下方、与画面等宽对齐且不遮挡画面。
 
 已在部分真机上检查输入事件。真机列表滚动和多任务切换尚未完整验证。无线调试、后台保活、无障碍、音频采集和 MediaProjection 的表现可能因厂商而异。
 
@@ -171,7 +177,7 @@ dist\SHA256SUMS.txt
 - `desktop/tests/`：QtTest 自动测试。
 - `desktop/third_party/`：qrcodegen 源码及本地放置的 FFmpeg 开发文件。
 - `desktop/licenses/`：桌面端随包第三方许可文本。
-- `android/`：Android 0.12.5 源码、测试与构建脚本；保留原协议并增加软件编码回退。
+- `android/`：Android 0.13.0 源码、测试与构建脚本；保留原协议并增加软件编码回退。
 - `scrcpy/`：直控使用的 scrcpy 5.1、adb 和运行文件。
 - `docs/history/`：早期连接和无线方案设计记录，不代表当前 Qt 实现。
 - `dist/`：本地生成的便携包与校验文件，不纳入 Git。
@@ -185,4 +191,4 @@ ClearPhone 自有源码采用 [MIT 许可](LICENSE)。第三方组件分别遵�
 - **qrcodegen**：Project Nayuki 的 MIT 许可二维码实现，见 `desktop/third_party/qrcodegen/LICENSE.txt`。
 - **scrcpy 5.1**：独立程序及运行文件，见 `scrcpy/LICENSE.txt`。
 
-Android 预览 APK 继续使用独立的 `net.clearphone.mirror.link121` 包名。每次发布必须提高 `versionCode`，并始终使用同一把签名私钥；从其他测试签名切换过来时，需要先卸载旧包一次，之后即可覆盖安装。若要从原 0.10 APK 覆盖升级，仍需保留其原包名和原发布私钥。
+0.13.0 默认包名为 `net.clearphone.mirror.preview`，版本号为 `versionCode 18`。历史 0.12.1 预览包使用 `net.clearphone.mirror.link121`，两者可并存，数据与授权相互独立。覆盖升级要求包名和签名匹配并递增版本号。签名不符时请保留旧安装和数据。调试签名仅限本地测试。

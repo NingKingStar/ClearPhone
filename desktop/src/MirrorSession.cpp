@@ -27,6 +27,10 @@
 #include <algorithm>
 #include <cmath>
 
+extern "C" {
+#include <libswresample/swresample.h>
+}
+
 namespace clearphone {
 
 namespace {
@@ -218,6 +222,15 @@ void MirrorSession::closeServer()
     m_buffers.clear();
     m_tokens.clear();
     m_requestSocket = nullptr;
+    m_grantSocket = nullptr;
+    m_invitation.clear();
+    m_invitedPeer.clear();
+    m_invitedNonce.clear();
+    m_passive = false;
+    if (!m_phones.isEmpty()) {
+        m_phones.clear();
+        emit phonesChanged();
+    }
 }
 
 void MirrorSession::closeDiscovery()
@@ -239,6 +252,7 @@ void MirrorSession::closeControl()
     m_control = nullptr;
     if (socket) {
         socket->disconnect(this);
+        m_peers.remove(socket);
         m_buffers.remove(socket);
         m_roles.remove(socket);
         socket->abort();
@@ -250,11 +264,13 @@ void MirrorSession::closeVideo()
 {
     QSslSocket *socket = m_video;
     m_video = nullptr;
+    ++m_decodeGeneration;
     m_videoBinary = false;
     m_waitingVideo = false;
     m_packetParser.clear();
     if (socket) {
         socket->disconnect(this);
+        m_peers.remove(socket);
         m_buffers.remove(socket);
         m_roles.remove(socket);
         socket->abort();
@@ -273,10 +289,11 @@ void MirrorSession::closeVideo()
 void MirrorSession::closeAudio()
 {
     if (m_audioSink) {
-        m_audioSink->stop();
+        m_audioSink->reset();
         m_audioSink->deleteLater();
         m_audioSink = nullptr;
     }
+    swr_free(&m_resampler);
     m_audioDevice = nullptr;
     emit audioChanged();
 }
@@ -377,6 +394,73 @@ bool MirrorSession::startReverse(const QString &address, const QString &netmask,
         return false;
     }
 
+    return listenReverse(discover, false, error);
+}
+
+bool MirrorSession::busy() const
+{
+    return m_connected || m_state == "waiting" || m_state == "connecting"
+        || m_state == "recovering" || !m_requestInfo.isEmpty();
+}
+
+void MirrorSession::maintainPresence(const QVariantList &interfaces, bool available)
+{
+    if (busy())
+        return;
+    if (m_passive && (!available || interfaces != m_routes || !m_discoveryAvailable))
+        resetInternal();
+    if (!available || interfaces.isEmpty() || m_server || m_control)
+        return;
+    m_routes = interfaces;
+    m_sessionMode = "reverse";
+    listenReverse(true, true, nullptr);
+}
+
+QVariantMap MirrorSession::route(const QHostAddress &peer, const QString &local) const
+{
+    for (const auto &value : m_routes) {
+        const auto entry = value.toMap();
+        const auto address = entry.value("address").toString();
+        if ((local.isEmpty() || local == address)
+            && sameSubnet(peer.toIPv4Address(), ipv4ToUint(address),
+                          ipv4ToUint(entry.value("netmask").toString())))
+            return entry;
+    }
+    return {};
+}
+
+QVariantList MirrorSession::phones() const
+{
+    QVariantList result;
+    for (auto i = m_phones.cbegin(); i != m_phones.cend(); ++i)
+        result.append(QVariantMap{{"address", i.key()}, {"label", i->name + " · " + i.key()}});
+    return result;
+}
+
+bool MirrorSession::invitePhone(const QString &address)
+{
+    const auto target = m_phones.constFind(address);
+    if (!m_discoveryAvailable || !m_approvalAllowed || busy() || target == m_phones.cend()
+        || QDateTime::currentMSecsSinceEpoch() - target->seen > 10000)
+        return false;
+    m_invitedPeer = address;
+    m_invitedNonce = target->nonce;
+    m_invitation = QString::fromLatin1(randomHex(16));
+    m_expiryTimer.start(30000);
+    setState("connecting");
+    setHint(QStringLiteral("已请求投屏"), QStringLiteral("等待手机回应，请在两端核对确认标识。"));
+    return true;
+}
+
+bool MirrorSession::listenReverse(bool discover, bool passive, QString *error)
+{
+    m_passive = passive;
+    if (passive) {
+        m_interfaceAddress.clear();
+        m_interfaceName.clear();
+        m_interfaceNetmask.clear();
+    }
+    const auto address = m_interfaceAddress;
     m_identity = generateCryptoIdentity();
     if (!m_identity.isValid()) {
         if (error)
@@ -392,7 +476,7 @@ bool MirrorSession::startReverse(const QString &address, const QString &netmask,
     m_server->setSslConfiguration(m_sslConfig);
     m_server->setHandshakeTimeout(4000);
     connect(m_server, &QTcpServer::newConnection, this, &MirrorSession::acceptServerConnection);
-    if (!m_server->listen(QHostAddress(address), 0)) {
+    if (!m_server->listen(passive ? QHostAddress(QHostAddress::AnyIPv4) : QHostAddress(address), 0)) {
         if (error)
             *error = QStringLiteral("无法监听所选网卡，请确认该地址仍在使用。");
         resetInternal();
@@ -400,18 +484,22 @@ bool MirrorSession::startReverse(const QString &address, const QString &netmask,
     }
     m_acceptTimer.start();
     m_serverPort = m_server->serverPort();
-    m_pairCode = QStringLiteral("CP03R|%1|%2|%3|%4")
-                     .arg(address)
-                     .arg(m_serverPort)
-                     .arg(QString::fromLatin1(m_pin))
-                     .arg(QString::fromLatin1(m_expectedToken.toHex()));
-    m_expiresAt = QDateTime::currentMSecsSinceEpoch() + kReverseTtlMs;
-    m_expiryTimer.start(kReverseTtlMs);
-    m_networkTimer.start();
-    setState(QStringLiteral("waiting"));
-    setHint(QStringLiteral("等待手机发现"),
-            QStringLiteral("打开手机轻投屏，选择这台电脑；也可展开备用二维码或配对码。"));
-    emit pairCodeChanged();
+    if (!passive) {
+        m_pairCode = QStringLiteral("CP03R|%1|%2|%3|%4")
+                         .arg(address)
+                         .arg(m_serverPort)
+                         .arg(QString::fromLatin1(m_pin))
+                         .arg(QString::fromLatin1(m_expectedToken.toHex()));
+        m_expiresAt = QDateTime::currentMSecsSinceEpoch() + kReverseTtlMs;
+        m_expiryTimer.start(kReverseTtlMs);
+        m_networkTimer.start();
+        setState(QStringLiteral("waiting"));
+        setHint(QStringLiteral("等待手机发现"),
+                QStringLiteral("打开手机轻投屏，选择这台电脑；也可展开备用二维码或配对码。"));
+        emit pairCodeChanged();
+    } else {
+        m_expectedToken.clear(); // No QR credential is valid while idle.
+    }
 
     if (discover) {
         m_discovery = new QUdpSocket(this);
@@ -591,7 +679,8 @@ void MirrorSession::acceptServerConnection()
         auto *socket = qobject_cast<QSslSocket *>(m_server->nextPendingConnection());
         if (!socket)
             continue;
-        if (m_peers.size() >= 6 || !localPeer(socket->peerAddress())) {
+        if (m_peers.size() >= 6 || !localPeer(socket->peerAddress())
+            || (m_passive && route(socket->peerAddress(), normalizedAddress(socket->localAddress())).isEmpty())) {
             socket->abort();
             socket->deleteLater();
             continue;
@@ -603,7 +692,18 @@ void MirrorSession::acceptServerConnection()
             handleSocketBytes(socket, socket->readAll());
         });
         connect(socket, &QSslSocket::disconnected, this,
-                [this, socket] { m_peers.remove(socket); });
+                [this, socket] {
+            m_peers.remove(socket);
+            m_buffers.remove(socket);
+            m_roles.remove(socket);
+            if (socket == m_requestSocket || socket == m_grantSocket)
+                finishSession("pair-denied");
+            socket->deleteLater();
+        });
+        QTimer::singleShot(5000, socket, [this, socket] {
+            if (m_roles.value(socket) == Role::Unknown)
+                socket->abort();
+        });
         connect(socket, &QSslSocket::errorOccurred, this,
                 [socket](QAbstractSocket::SocketError) { socket->abort(); });
         if (socket->bytesAvailable() > 0)
@@ -670,6 +770,8 @@ bool MirrorSession::handleAuthLine(QSslSocket *socket, const QJsonObject &messag
     if (provided.isEmpty())
         return false;
     if (role == QStringLiteral("control")) {
+        if (m_requestSocket || (!m_invitation.isEmpty() && m_grantToken.isEmpty()))
+            return false;
         const bool valid = m_grantToken.size() == 20
             ? (normalizedAddress(socket->peerAddress()) == m_grantPeer
                && constantTimeEquals(provided, m_grantToken))
@@ -696,21 +798,14 @@ void MirrorSession::acceptControl(QSslSocket *socket, const QByteArray &token,
     const QString peer = normalizedAddress(socket->peerAddress());
     const QByteArray proof = decodedHex(message.value(QStringLiteral("resume")), 20);
     if (m_control || m_resumeUntil > 0) {
-        if (!m_control || !paused() || proof.isEmpty() || m_originalPeer != peer
+        if (m_control || !m_recovering || proof.isEmpty() || m_originalPeer != peer
             || !constantTimeEquals(m_resumeKey, proof)
             || QDateTime::currentMSecsSinceEpoch() > m_resumeUntil) {
+            socket->abort();
             return;
         }
         closeVideo();
-        QSslSocket *oldControl = m_control;
-        m_control = nullptr;
-        if (oldControl) {
-            oldControl->disconnect(this);
-            m_buffers.remove(oldControl);
-            m_roles.remove(oldControl);
-            oldControl->abort();
-            oldControl->deleteLater();
-        }
+        m_expiryTimer.start(10000);
         m_resumeUntil = 0;
         m_resumeTimer.stop();
     } else if (!proof.isEmpty()) {
@@ -718,6 +813,11 @@ void MirrorSession::acceptControl(QSslSocket *socket, const QByteArray &token,
         m_originalPeer = peer;
     }
 
+    if (m_grantSocket) {
+        auto *held = m_grantSocket.data();
+        m_grantSocket = nullptr;
+        held->disconnectFromHost();
+    }
     m_control = socket;
     m_controlToken = token;
     m_roles.insert(socket, Role::Control);
@@ -792,7 +892,15 @@ void MirrorSession::acceptDiscovery(QSslSocket *socket, const QJsonObject &messa
     static const QRegularExpression idPattern(QStringLiteral("^[a-f0-9]{32}$"));
     const QString id = message.value(QStringLiteral("id")).toString();
     const QString name = message.value(QStringLiteral("name")).toString();
-    if (!m_discoveryAvailable || !m_approvalAllowed || m_control || !m_requestInfo.isEmpty()
+    const QString peer = normalizedAddress(socket->peerAddress());
+    const auto invite = message.value("invite").toString();
+    // Both users may tap before the next UDP reply. Coalesce only the same
+    // foreground presence. Approval and identity checks still run below.
+    const bool crossed = !m_invitation.isEmpty() && invite.isEmpty() && message.value("hold").toBool()
+        && message.value("presence").toString() == m_invitedNonce;
+    if ((!m_invitation.isEmpty() && m_invitedPeer != peer)
+        || (!crossed && invite != m_invitation)
+        || !m_discoveryAvailable || !m_approvalAllowed || m_control || !m_requestInfo.isEmpty()
         || m_grantToken.size() == 20 || !idPattern.match(id).hasMatch()
         || name.isEmpty() || name.size() > 64) {
         reject();
@@ -801,6 +909,21 @@ void MirrorSession::acceptDiscovery(QSslSocket *socket, const QJsonObject &messa
     const QString fingerprint = verifyNearbyIdentity(
         message.value(QStringLiteral("identity")).toString(),
         message.value(QStringLiteral("signature")).toString(), m_pin, id);
+    if (m_passive) {
+        const auto link = route(socket->peerAddress(), normalizedAddress(socket->localAddress()));
+        if (link.isEmpty()) {
+            reject();
+            return;
+        }
+        m_interfaceAddress = link.value("address").toString();
+        m_interfaceName = link.value("name").toString();
+        m_interfaceNetmask = link.value("netmask").toString();
+        m_ipv4Address = ipv4ToUint(m_interfaceAddress);
+        m_ipv4Mask = ipv4ToUint(m_interfaceNetmask);
+        m_networkTimer.start();
+        m_expiryTimer.start(30000);
+        setState("connecting");
+    }
     m_roles.insert(socket, Role::Discover);
     m_requestSocket = socket;
     const QVariantMap request{
@@ -810,6 +933,7 @@ void MirrorSession::acceptDiscovery(QSslSocket *socket, const QJsonObject &messa
         {QStringLiteral("check"), nearbyCheck(m_pin, id)},
         {QStringLiteral("identity"), fingerprint},
         {QStringLiteral("canRemember"), !fingerprint.isEmpty()},
+        {"hold", message.value("hold").toBool()},
     };
     if (!fingerprint.isEmpty() && m_trusted && !m_trusted->find(fingerprint).isEmpty()
         && m_approvalAllowed) {
@@ -828,7 +952,8 @@ void MirrorSession::acceptDiscovery(QSslSocket *socket, const QJsonObject &messa
 
 bool MirrorSession::answerNearby(const QString &id, bool allow, bool remember)
 {
-    if (m_requestInfo.value(QStringLiteral("id")).toString() != id || !m_requestSocket)
+    if (id.isEmpty() || m_requestInfo.value(QStringLiteral("id")).toString() != id
+        || !m_requestSocket || m_requestSocket->state() != QAbstractSocket::ConnectedState)
         return false;
     QSslSocket *socket = m_requestSocket;
     m_requestSocket = nullptr;
@@ -839,6 +964,7 @@ bool MirrorSession::answerNearby(const QString &id, bool allow, bool remember)
         socket->write("{\"event\":\"rejected\"}\n");
         socket->flush();
         socket->disconnectFromHost();
+        finishSession("disconnected");
         return true;
     }
     const QString identity = request.value(QStringLiteral("identity")).toString();
@@ -852,27 +978,37 @@ bool MirrorSession::answerNearby(const QString &id, bool allow, bool remember)
             socket->write("{\"event\":\"rejected\"}\n");
             socket->flush();
             socket->disconnectFromHost();
+            finishSession("disconnected");
             return false;
         }
         emit trustedDeviceRemembered(record);
     }
+    m_passive = false;
+    setState("connecting");
+    m_expiryTimer.start(45000);
+    const bool hold = request.value("hold").toBool();
+    if (hold)
+        m_grantSocket = socket;
     m_grantToken = QByteArray::fromHex(randomHex(20));
     m_grantPeer = request.value(QStringLiteral("peer")).toString();
     socket->write(jsonLine({
         {QStringLiteral("event"), QStringLiteral("approved")},
+        {"hold", hold},
         {QStringLiteral("token"), QString::fromLatin1(m_grantToken.toHex())},
     }));
     socket->flush();
-    socket->disconnectFromHost();
+    if (!hold)
+        socket->disconnectFromHost();
     closeDiscovery();
     return true;
 }
 
 void MirrorSession::onDiscoveryDatagram()
 {
-    if (!m_discovery || !m_discoveryAvailable || m_control || m_grantToken.size() == 20)
+    if (!m_discovery || !m_discoveryAvailable)
         return;
     static const QRegularExpression pattern(QStringLiteral("^CP-DISCOVER-1\\|([a-f0-9]{32})$"));
+    static const QRegularExpression presence(QStringLiteral("^CP-PHONE-1\\|([a-f0-9]{32})\\|([a-f0-9]{32})\\|(.{1,64})$"));
     while (m_discovery && m_discovery->hasPendingDatagrams()) {
         QByteArray data;
         data.resize(static_cast<qsizetype>(m_discovery->pendingDatagramSize()));
@@ -880,16 +1016,39 @@ void MirrorSession::onDiscoveryDatagram()
         quint16 port = 0;
         if (m_discovery->readDatagram(data.data(), data.size(), &peer, &port) < 0)
             continue;
-        if (!localPeer(peer) || normalizedAddress(peer) == m_interfaceAddress || data.size() > 64)
+        const auto remote = normalizedAddress(peer);
+        QString address = m_interfaceAddress;
+        if (m_passive) {
+            // Pick the actual reply route, including when two adapters share a subnet.
+            QUdpSocket replyRoute;
+            replyRoute.setProxy(QNetworkProxy::NoProxy);
+            replyRoute.connectToHost(peer, port);
+            address = route(peer, normalizedAddress(replyRoute.localAddress())).value("address").toString();
+        }
+        if (m_control || !m_grantToken.isEmpty() || !m_approvalAllowed || !localPeer(peer) || address.isEmpty()
+            || data.size() > 384 || m_requestSocket || (!m_invitedPeer.isEmpty() && remote != m_invitedPeer))
             continue;
-        const QRegularExpressionMatch match = pattern.match(QString::fromLatin1(data));
-        if (!match.hasMatch())
-            continue;
+        auto match = pattern.match(QString::fromLatin1(data));
+        QString invitation;
+        if (!match.hasMatch()) {
+            match = presence.match(QString::fromUtf8(data));
+            if (!match.hasMatch() || (!m_phones.contains(remote) && m_phones.size() >= 32))
+                continue;
+            const auto name = cleanDeviceName(match.captured(3));
+            const auto nonce = match.captured(2);
+            const bool changed = !m_phones.contains(remote) || m_phones.value(remote).name != name;
+            m_phones.insert(remote, {name, nonce, QDateTime::currentMSecsSinceEpoch()});
+            if (changed)
+                emit phonesChanged();
+            if (nonce == m_invitedNonce)
+                invitation = m_invitation;
+        }
         const QJsonObject offer{
             {QStringLiteral("type"), QStringLiteral("CP-OFFER-1")},
             {QStringLiteral("nonce"), match.captured(1)},
+            {"invite", invitation},
             {QStringLiteral("name"), cleanDeviceName(QHostInfo::localHostName())},
-            {QStringLiteral("address"), m_interfaceAddress},
+            {QStringLiteral("address"), address},
             {QStringLiteral("port"), m_serverPort},
             {QStringLiteral("pin"), QString::fromLatin1(m_pin)},
         };
@@ -902,7 +1061,8 @@ bool MirrorSession::localPeer(const QHostAddress &address) const
 {
     bool ok = false;
     const quint32 ipv4 = address.toIPv4Address(&ok);
-    return ok && isPrivateIpv4(ipv4) && sameSubnet(ipv4, m_ipv4Address, m_ipv4Mask);
+    return ok && isPrivateIpv4(ipv4)
+        && (m_passive ? !route(address).isEmpty() : sameSubnet(ipv4, m_ipv4Address, m_ipv4Mask));
 }
 
 void MirrorSession::onLine(QTcpSocket *socket, const QJsonObject &message)
@@ -911,6 +1071,10 @@ void MirrorSession::onLine(QTcpSocket *socket, const QJsonObject &message)
         return;
     m_lastControl = QDateTime::currentMSecsSinceEpoch();
     const QString event = message.value(QStringLiteral("event")).toString();
+    if (event == "ended") {
+        finishSession("closed");
+        return;
+    }
     if (event == QStringLiteral("rejected")) {
         finishSession(QStringLiteral("pair-denied"));
         return;
@@ -994,6 +1158,8 @@ void MirrorSession::applyPauseState(bool wasPaused)
 {
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     if (paused()) {
+        ++m_decodeGeneration;
+        closeAudio();
         m_packetParser.clear();
         m_dropForSync = true;
         m_decoderPending = 0;
@@ -1049,8 +1215,20 @@ void MirrorSession::processPacket(const Packet &packet)
         if (m_audioRequested && m_audioAllowed) {
             if (!m_audioSink)
                 startAudioSink();
-            if (m_audioDevice)
+            if (m_audioDevice && m_resampler) {
+                const auto *src = reinterpret_cast<const uint8_t *>(packet.payload.constData());
+                const int samples = int(packet.payload.size() / 2);
+                const int capacity = swr_get_out_samples(m_resampler, samples);
+                if (capacity <= 0 || capacity > 48000)
+                    return;
+                QByteArray buffer(capacity * 8, Qt::Uninitialized);
+                auto *dst = reinterpret_cast<uint8_t *>(buffer.data());
+                const int frames = swr_convert(m_resampler, &dst, capacity, &src, samples);
+                if (frames > 0)
+                    m_audioDevice->write(buffer.constData(), frames * 8);
+            } else if (m_audioDevice) {
                 m_audioDevice->write(packet.payload);
+            }
         }
         return;
     }
@@ -1071,6 +1249,7 @@ void MirrorSession::processPacket(const Packet &packet)
             && m_sourceHeight == sourceHeight && m_videoWidth == width && m_videoHeight == height;
         if (sameGeometry)
             return;
+        ++m_decodeGeneration;
         m_epoch = packet.epoch;
         m_sourceWidth = sourceWidth;
         m_sourceHeight = sourceHeight;
@@ -1110,16 +1289,16 @@ void MirrorSession::processPacket(const Packet &packet)
     }
     ++m_wireFrames;
     ++m_decoderPending;
-    emit decodePacket(packet.payload, static_cast<qint64>(packet.pts), packet.epoch,
+    emit decodePacket(packet.payload, static_cast<qint64>(packet.pts), m_decodeGeneration,
                       packet.kind == 1);
 }
 
 void MirrorSession::onFrameDecoded(const QImage &image, quint32 epoch, qint64 pts)
 {
     Q_UNUSED(pts);
-    m_decoderPending = std::max(0, m_decoderPending - 1);
-    if (epoch != m_epoch || paused())
+    if (epoch != m_decodeGeneration || !m_connected || paused())
         return;
+    m_decoderPending = std::max(0, m_decoderPending - 1);
     m_frame = image;
     ++m_displayFrames;
     m_lastFrameAt = QDateTime::currentMSecsSinceEpoch();
@@ -1144,7 +1323,8 @@ void MirrorSession::onFrameDecoded(const QImage &image, quint32 epoch, qint64 pt
 
 void MirrorSession::onDecoderError(const QString &message, quint32 epoch)
 {
-    Q_UNUSED(epoch);
+    if (epoch != m_decodeGeneration)
+        return;
     m_decoderPending = 0;
     m_dropForSync = true;
     if (m_connected && !paused()) {
@@ -1167,14 +1347,32 @@ void MirrorSession::startAudioSink()
     format.setChannelCount(1);
     format.setSampleFormat(QAudioFormat::Int16);
     if (!device.isFormatSupported(format)) {
-        emit notice(QStringLiteral("当前音频设备不支持手机声音格式。"));
-        m_audioRequested = false;
-        emit audioChanged();
-        return;
+        // WASAPI endpoints can reject 24 kHz mono. Use the same output
+        // format as the native player without changing the LAN wire format.
+        format.setChannelCount(2);
+        format.setSampleRate(48000);
+        format.setSampleFormat(QAudioFormat::Float);
+        AVChannelLayout stereo = AV_CHANNEL_LAYOUT_STEREO;
+        AVChannelLayout mono = AV_CHANNEL_LAYOUT_MONO;
+        if (!device.isFormatSupported(format)
+            || swr_alloc_set_opts2(&m_resampler, &stereo, AV_SAMPLE_FMT_FLT, 48000,
+                                   &mono, AV_SAMPLE_FMT_S16, 24000, 0, nullptr) < 0
+            || swr_init(m_resampler) < 0) {
+            m_audioRequested = false;
+            closeAudio();
+            emit notice(QStringLiteral("当前音频设备不支持手机声音格式。"));
+            return;
+        }
     }
     m_audioSink = new QAudioSink(device, format, this);
-    m_audioSink->setBufferSize(3840);
+    m_audioSink->setBufferSize(format.bytesForDuration(80000));
     m_audioDevice = m_audioSink->start();
+    if (!m_audioDevice) {
+        m_audioRequested = false;
+        closeAudio();
+        emit notice(QStringLiteral("无法启动电脑声音输出。"));
+        return;
+    }
     emit audioChanged();
 }
 
@@ -1358,6 +1556,12 @@ void MirrorSession::requestVideoRetry()
 void MirrorSession::tick()
 {
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (m_phones.removeIf([now](auto i) { return now - i.value().seen > 10000; }))
+        emit phonesChanged();
+    if (m_connected && paused() && m_lastControl > 0 && now - m_lastControl > kResumeWindowMs) {
+        finishSession("resume-expired");
+        return;
+    }
     if (!m_connected || paused()) {
         m_wireFrames = m_displayFrames = 0;
         m_fpsStamp = now;
@@ -1437,6 +1641,15 @@ void MirrorSession::disconnectSession()
     if (m_connected && m_control && m_control->state() == QAbstractSocket::ConnectedState) {
         m_control->write(jsonLine({{QStringLiteral("type"), QStringLiteral("end-session")}}));
         m_control->flush();
+        // Let TLS drain the explicit end before tearing down the server.
+        auto *ending = m_control.data();
+        m_control = nullptr;
+        m_peers.remove(ending);
+        ending->disconnect(this);
+        ending->setParent(this);
+        connect(ending, &QSslSocket::disconnected, ending, &QObject::deleteLater);
+        QTimer::singleShot(500, ending, &QObject::deleteLater);
+        ending->disconnectFromHost();
     }
     finishSession(QStringLiteral("disconnected"));
 }

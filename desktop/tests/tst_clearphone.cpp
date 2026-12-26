@@ -42,6 +42,7 @@
 #include <QSslSocket>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <QUdpSocket>
 
 #include <cstring>
 #include <cwchar>
@@ -407,6 +408,7 @@ private slots:
     void tlsLoopback();
     void reverseMirrorFlow();
     void nearbyApproval();
+    void presenceCancellation();
     void phoneMirrorFlow();
     void h264Decode();
     void viewerAspect();
@@ -920,6 +922,104 @@ void ClearPhoneTests::nearbyApproval()
     QCOMPARE(QByteArray::fromHex(token).size(), 20);
     QVERIFY(session.nearbyRequest().isEmpty());
     session.disconnectSession();
+}
+
+void ClearPhoneTests::presenceCancellation()
+{
+    LocalNetwork network;
+    if (!findLocalNetwork(network))
+        QSKIP("No private IPv4 adapter");
+    const QVariantList links{QVariantMap{{"address", network.address}, {"name", network.name},
+                                         {"netmask", network.netmask}}};
+    QTemporaryDir directory;
+    DeviceStore trusted(directory.filePath("nearby.json"));
+    MirrorSession session(&trusted);
+    session.maintainPresence(links, true);
+    QVERIFY(!session.busy());
+    QVERIFY(session.pairCode().isEmpty());
+    QVERIFY(session.discoveryAvailable());
+    QVERIFY(!session.invitePhone("192.0.2.1"));
+    QUdpSocket phone;
+    const auto local = QHostAddress(network.address);
+    QVERIFY(phone.bind(local, 0));
+    const QByteArray query = "CP-PHONE-1|" + QByteArray(32, 'd') + "|" + QByteArray(32, 'e') + "|Pixel";
+    QVERIFY(phone.writeDatagram(query, local, 47731) > 0);
+    QTRY_VERIFY(phone.hasPendingDatagrams());
+    QByteArray data(1024, 0);
+    data.resize(phone.readDatagram(data.data(), data.size()));
+    auto offer = QJsonDocument::fromJson(data).object();
+    QVERIFY(!offer.contains("token"));
+    QVERIFY(offer.value("invite").toString().isEmpty());
+    QCOMPARE(session.phones().size(), 1);
+    QVERIFY(session.invitePhone(network.address));
+    QVERIFY(!session.invitePhone(network.address));
+    QVERIFY(phone.writeDatagram(query, local, 47731) > 0);
+    QTRY_VERIFY(phone.hasPendingDatagrams());
+    data.resize(1024);
+    data.resize(phone.readDatagram(data.data(), data.size()));
+    offer = QJsonDocument::fromJson(data).object();
+    QCOMPARE(offer.value("invite").toString().size(), 32);
+    // Crossed requests require the selected foreground instance. Neither
+    // discovery nor a matching invitation grants access to the screen.
+    for (const bool stale : {true, false}) {
+        QSslSocket crossed;
+        crossed.setPeerVerifyMode(QSslSocket::VerifyNone);
+        crossed.setProxy(QNetworkProxy::NoProxy);
+        crossed.connectToHostEncrypted(network.address, offer.value("port").toInt());
+        QTRY_VERIFY_WITH_TIMEOUT(crossed.isEncrypted(), 5000);
+        const QString id(32, 'a');
+        crossed.write(jsonLine({{"role", "discover"}, {"id", id}, {"name", "Android"},
+                                {"hold", true}, {"presence", QString(32, stale ? 'b' : 'e')}}));
+        if (stale) {
+            QTRY_COMPARE(crossed.state(), QAbstractSocket::UnconnectedState);
+            QVERIFY(session.nearbyRequest().isEmpty());
+        } else {
+            QTRY_COMPARE(session.nearbyRequest().value("id").toString(), id);
+            QVERIFY(!session.connected());
+            session.disconnectSession();
+            QTRY_COMPARE(crossed.state(), QAbstractSocket::UnconnectedState);
+        }
+    }
+    QVERIFY(!session.connected());
+    session.disconnectSession();
+    session.maintainPresence(links, true);
+    session.maintainPresence(links, false);
+    QVERIFY(!session.discoveryAvailable());
+
+    // A closed request must revoke a grant even before Android returns consent.
+    for (int pass = 0; pass < 3; ++pass) {
+        QVERIFY(session.startReverse(network.address, network.netmask, network.name, true));
+        const auto endpoint = parseReversePairCode(session.pairCode());
+        QVERIFY(endpoint.has_value());
+        QSslSocket socket;
+        socket.setPeerVerifyMode(QSslSocket::VerifyNone);
+        socket.setProxy(QNetworkProxy::NoProxy);
+        socket.connectToHostEncrypted(endpoint->ip, endpoint->port);
+        QTRY_VERIFY_WITH_TIMEOUT(socket.isEncrypted(), 5000);
+        const QString id(32, QChar('a' + pass));
+        socket.write(jsonLine({{"role", "discover"}, {"id", id}, {"name", "Android"}, {"hold", true}}));
+        QTRY_COMPARE(session.nearbyRequest().value("id").toString(), id);
+        QVERIFY(!session.answerNearby("stale", true, true));
+        if (pass == 0) {
+            socket.abort();
+        } else if (pass == 1) {
+            QVERIFY(session.answerNearby(id, true, false));
+            QByteArray buffer;
+            QJsonObject reply;
+            QVERIFY(readJsonMessage(&socket, buffer, reply));
+            QVERIFY(reply.value("hold").toBool());
+            QCOMPARE(session.state(), "connecting");
+            socket.abort();
+        } else {
+            QVERIFY(session.answerNearby(id, false, false));
+        }
+        QTRY_VERIFY(!session.busy());
+        QVERIFY(!session.answerNearby(id, true, true));
+        QVERIFY(!session.connected() && !session.frameAvailable() && !session.audioActive());
+        session.maintainPresence(links, true);
+        QVERIFY(session.discoveryAvailable());
+        QVERIFY(trusted.list().isEmpty());
+    }
 }
 
 void ClearPhoneTests::phoneMirrorFlow()

@@ -105,6 +105,7 @@ AppController::AppController(QObject *parent)
         setNotice(text);
     });
     connect(&m_mirror, &MirrorSession::stateChanged, this, [this] {
+        m_direct.setLanBusy(m_mirror.busy());
         if (m_mirror.state() != "disconnected")
             m_direct.cancelReconnect();
     });
@@ -119,7 +120,20 @@ AppController::AppController(QObject *parent)
         settings.setValue(QStringLiteral("lan/fps"), m_mirror.fpsLimit());
     });
 
-    refreshInterfaces();
+    auto *presence = new QTimer(this);
+    auto update = [this] {
+        if (m_shuttingDown)
+            return;
+        refreshInterfaces();
+        m_mirror.setApprovalAllowed(!m_direct.occupied());
+        m_mirror.maintainPresence(m_interfaces, !m_direct.occupied());
+    };
+    connect(presence, &QTimer::timeout, this, update);
+    connect(&m_direct, &DirectController::statusChanged, this, [this] {
+        m_mirror.setApprovalAllowed(!m_direct.occupied());
+    });
+    presence->start(2000);
+    update();
 }
 
 AppController::~AppController()
@@ -130,7 +144,7 @@ AppController::~AppController()
 QString AppController::version() const
 {
     return QCoreApplication::applicationVersion().isEmpty()
-        ? QStringLiteral("0.15.1")
+        ? QStringLiteral("0.16.0")
         : QCoreApplication::applicationVersion();
 }
 
@@ -323,8 +337,8 @@ void AppController::refresh()
 
 bool AppController::startReverse(const QString &address, bool discover)
 {
-    if (m_direct.running() || m_direct.paused()) {
-        setNotice(QStringLiteral("请先关闭手机直控，再用局域网投屏。"), true);
+    if (m_direct.occupied() || m_mirror.busy()) {
+        setNotice(QStringLiteral("请先结束当前请求或投屏。"), true);
         return false;
     }
     const QVariantMap entry = currentInterface(address);
@@ -343,8 +357,8 @@ bool AppController::startReverse(const QString &address, bool discover)
 
 bool AppController::connectPhone(const QString &code)
 {
-    if (m_direct.running() || m_direct.paused()) {
-        setNotice(QStringLiteral("请先关闭手机直控，再用局域网投屏。"), true);
+    if (m_direct.occupied() || m_mirror.busy()) {
+        setNotice(QStringLiteral("请先结束当前请求或投屏。"), true);
         return false;
     }
     QString error;
@@ -356,9 +370,7 @@ bool AppController::connectPhone(const QString &code)
 
 bool AppController::startDirect(const QVariantMap &options)
 {
-    if (m_mirror.connected() || m_mirror.state() == QStringLiteral("waiting")
-        || m_mirror.state() == QStringLiteral("connecting")
-        || m_mirror.state() == QStringLiteral("recovering")) {
+    if (m_mirror.busy()) {
         setNotice(QStringLiteral("请先停止局域网投屏，再用手机直控。"), true);
         return false;
     }
@@ -401,6 +413,8 @@ bool AppController::connectProfile(const QString &id)
         setNotice(QStringLiteral("已选择局域网设备，请开启附近连接。"));
         return false;
     }
+    if (m_mirror.busy())
+        return false;
     const bool connecting = m_direct.connectSaved(id);
     if (!connecting)
         setNotice(m_direct.error().isEmpty() ? QStringLiteral("未找到匹配且已解锁的设备，请确认调试连接。")
@@ -417,7 +431,7 @@ bool AppController::tryAutoConnect()
         const QVariantMap profile = value.toMap();
         if (profile.value(QStringLiteral("mode")).toString() != QStringLiteral("lan")
             && profile.value(QStringLiteral("auto")).toBool()) {
-            return m_direct.connectSaved();
+            return !m_mirror.busy() && m_direct.connectSaved();
         }
     }
     return false;

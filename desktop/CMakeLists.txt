@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(ClearPhone VERSION 0.15.1 LANGUAGES CXX)
+project(ClearPhone VERSION 0.16.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -71,6 +71,7 @@ target_link_libraries(clearphone_core
         "${CLEARPHONE_FFMPEG_LIB}/avcodec.lib"
         "${CLEARPHONE_FFMPEG_LIB}/avutil.lib"
         "${CLEARPHONE_FFMPEG_LIB}/swscale.lib"
+        "${CLEARPHONE_FFMPEG_LIB}/swresample.lib"
 )
 
 if(WIN32)

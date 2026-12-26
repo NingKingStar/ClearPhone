@@ -214,18 +214,18 @@ Item {
         if (setup.waiting)
             return "停止等待"
         if (setup.connecting)
-            return "正在建立安全连接…"
+            return "取消请求 / 连接"
         if (setup.activeTab === "adv")
             return "返回手机直控"
         if (setup.activeTab === "lan")
-            return setup.lanMode === "paste" ? "核验 CP02 并连接" : "开始局域网等待"
+            return setup.lanMode === "paste" ? "核验 CP02 并连接" : "生成备用二维码"
         if (setup.selectedProfile && setup.selectedProfile.id && !setup.addingDevice)
             return setup.selectedProfile.mode === "lan" ? "打开局域网投屏" : "连接已保存设备"
         return "开始手机直控"
     }
 
     function primaryEnabled() {
-        return !setup.connecting && (!direct.running || direct.paused || direct.frameReady)
+        return (!direct.running || direct.paused || direct.frameReady)
     }
 
     function triggerPrimary() {
@@ -240,12 +240,10 @@ Item {
             setup.viewerRequested()
             return
         }
-        if (setup.waiting) {
+        if (setup.waiting || setup.connecting) {
             mirror.disconnectSession()
             return
         }
-        if (setup.connecting)
-            return
         if (setup.activeTab === "adv") {
             setup.selectTab("direct")
             return
@@ -410,6 +408,8 @@ Item {
     Connections {
         target: mirror
         function onNearbyRequestChanged() {
+            if (mirror.nearbyRequest.id)
+                setup.selectTab("lan")
             setup.trustNearby = false
             setup.approvalSeconds = 30
         }
@@ -761,6 +761,7 @@ Item {
 
                         Text {
                             Layout.fillWidth: true
+                            textFormat: Text.PlainText
                             text: setup.nearbyInfo.name + " 请求连接"
                             color: "#12151C"
                             font.pixelSize: 15
@@ -1230,10 +1231,8 @@ Item {
                                     font.pixelSize: 11
                                     font.weight: Font.DemiBold
                                 }
-                                MouseArea {
-                                    anchors.fill: parent
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: setup.pairingOpen = !setup.pairingOpen
+                                TapHandler {
+                                    onTapped: setup.pairingOpen = !setup.pairingOpen
                                 }
                             }
 
@@ -1342,7 +1341,36 @@ Item {
                                 spacing: 8
                                 RowLayout {
                                     Layout.fillWidth: true
-                                    Text { text: "专用局域网网卡"; color: "#12151C"; font.pixelSize: 13; font.weight: Font.DemiBold }
+                                    Text {
+                                        text: mirror.phones.length ? "在线手机 · 请核对两端确认码" : "等待手机打开轻投屏…"
+                                        color: "#545C68"
+                                        font.pixelSize: 12
+                                    }
+                                }
+                                Repeater {
+                                    model: mirror.phones
+                                    delegate: RowLayout {
+                                        required property var modelData
+                                        Layout.fillWidth: true
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: modelData.label
+                                            textFormat: Text.PlainText
+                                            elide: Text.ElideRight
+                                        }
+                                        CpButton {
+                                            text: "请求投屏"
+                                            enabled: !setup.connecting && !setup.waiting && !setup.directActive
+                                            onClicked: {
+                                                if (!mirror.invitePhone(modelData.address))
+                                                    setup.showToast("手机离线或已有请求，请稍后重试。", true)
+                                            }
+                                        }
+                                    }
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Text { text: "备用二维码网卡"; color: "#12151C"; font.pixelSize: 13; font.weight: Font.DemiBold }
                                     Item { Layout.fillWidth: true }
                                     Text { text: "请避开 VPN"; color: "#848B99"; font.pixelSize: 11 }
                                 }
@@ -1365,9 +1393,9 @@ Item {
                                 }
                                 Text {
                                     Layout.fillWidth: true
-                                    text: setup.waiting
+                                    text: setup.connecting ? "等待对端确认或系统授权，可随时取消。" : setup.waiting
                                           ? "正在等待附近手机。手机端选择这台电脑后，请在左侧核对确认码。"
-                                          : "单私网网卡会直接进入等待；多网卡时可在这里选择。"
+                                          : "在线时双方均可发起。二维码仅用于备用配对。"
                                     color: "#848B99"
                                     font.pixelSize: 11
                                     wrapMode: Text.WordWrap

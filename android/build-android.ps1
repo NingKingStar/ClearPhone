@@ -39,7 +39,7 @@ if ($PackageId -notmatch '^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$') {
     throw 'PackageId must be a valid reverse-domain Android application ID.'
 }
 if (-not $Output) {
-    $Output = Join-Path $root 'out\ClearPhone-Android-0.12.5-preview.apk'
+    $Output = Join-Path $root 'out\ClearPhone-Android-0.13.0-preview.apk'
 }
 $Output = [IO.Path]::GetFullPath($Output)
 $OutputDirectory = Split-Path -Parent $Output
@@ -53,6 +53,7 @@ New-Item -ItemType Directory -Path $work, (Join-Path $work 'gen'), (Join-Path $w
 try {
     $manifest = [IO.File]::ReadAllText((Join-Path $source 'AndroidManifest.xml'))
     $manifest = $manifest -replace 'package="[^"]+"', ('package="' + $PackageId + '"')
+    $manifest = $manifest.Replace('net.clearphone.mirror.preview.direct', "$PackageId.direct")
     $manifestPath = Join-Path $work 'AndroidManifest.xml'
     [IO.File]::WriteAllText($manifestPath, $manifest, [Text.UTF8Encoding]::new($false))
 
@@ -67,7 +68,7 @@ try {
             ForEach-Object { $_.FullName }
     )
     $bootClasspath = $platformJar + [IO.Path]::PathSeparator + $coreStubs
-    & $java.Source -jar $EcjJar -1.8 -proc:none -warn:none -bootclasspath $bootClasspath `
+    & $java.Source -jar $EcjJar -1.8 -encoding UTF-8 -proc:none -warn:none -bootclasspath $bootClasspath `
         -classpath $ZxingJar -d (Join-Path $work 'classes') @sources
     if ($LASTEXITCODE -ne 0) { throw "ECJ compilation failed with exit code $LASTEXITCODE" }
 

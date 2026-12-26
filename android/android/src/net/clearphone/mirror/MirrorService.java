@@ -286,7 +286,16 @@ public final class MirrorService extends Service {
             show(reason);
         }
         close(listener);TouchService.release();
-        ui.post(this::stopSelf);
+        SSLSocket channel=control;
+        // Notify a paused peer before closing, so a user stop cannot be
+        // mistaken for transient network loss. Never block local teardown.
+        if(channel!=null && owner==null) {
+            ui.postDelayed(this::stopSelf, 200);
+            new Thread(()->{
+                try{sendLine(channel,object("event","ended"));}catch(Exception ignored){}
+                ui.post(this::stopSelf);
+            },"clearphone-end").start();
+        } else ui.post(this::stopSelf);
     }
     private static void close(AutoCloseable c){if(c!=null)try{c.close();}catch(Exception ignored){}}
     @Override public IBinder onBind(Intent i){return null;}
@@ -883,6 +892,7 @@ public final class MirrorService extends Service {
         double x=((Number)value).doubleValue();return Double.isFinite(x)&&x>=0&&x<=1?x:Double.NaN;
     }
     private void command(JSONObject req){
+        if(closing)return;
         switch(req.optString("type")){
             case "ping":try{boolean ready=acceptingTouch();sendLine(control,object("event","keepalive","epoch",epoch,"drops",drops,"audioAllowed",audioPermission,"touch",ready,"nav",ready,"tap",ready,"stroke",ready,"liveDrag",ready,"touchSlopPx",touchSlop(),"longPressMs",android.view.ViewConfiguration.getLongPressTimeout(),"locked",deviceLocked(),"grantRequired",grantRequired,"controlMessage",ready?"":touchStatusMessage()));}catch(Exception ignored){}break;
             case "audio":{

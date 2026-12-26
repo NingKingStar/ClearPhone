@@ -1,8 +1,8 @@
 # ClearPhone
 
-[Download for Windows x64](https://github.com/NingKingStar/ClearPhone/releases/download/v0.15.1/ClearPhone-Windows-x64-0.15.1.zip) · [中文](README.md) · [All releases](https://github.com/NingKingStar/ClearPhone/releases) · [Download Android 0.12.1 preview APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Android-0.12.1-preview.apk)
+[Latest published Windows x64 package](https://github.com/NingKingStar/ClearPhone/releases/latest) · [中文](README.md) · [All releases](https://github.com/NingKingStar/ClearPhone/releases) · [Older Android 0.12.1 preview APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Android-0.12.1-preview.apk)
 
-View and control your own Android phone on Windows. ClearPhone 0.15.1 uses **Qt 6.8 Quick and C++20** and no longer depends on Node.js, Edge, Chrome, or .NET/C#. During direct control, only the viewer appears on the taskbar. Ending the session restores the original setup page. This release includes the Windows portable build and Android 0.12.5 source. The local APK signature differs from the published 0.12.1 signature, so no new APK is distributed. Existing Android installations can continue to be used. Android 0.12.5 introduces the shared Liquid Platinum redesign, remains compatible with the existing LAN pairing and mirroring protocol, and falls back to software encoding at the same quality when a hardware H.264 encoder is unavailable.
+ClearPhone 0.16.0 uses Qt 6.8 Quick and C++20. Two-way requests require Android 0.13.0. The older APK linked above lacks these features. In-place updates preserving data require the same package ID and signing key. Never publicly distribute debug-signed APKs.
 
 The desktop app keeps two main workflows:
 
@@ -27,7 +27,7 @@ Enable “降低显卡占用” (Reduce GPU usage) in Direct control to decode v
 
 ## Direct control
 
-### Choosing a player in 0.15.1
+### Choosing a player in 0.16.0
 
 Normal desktop launches now use ClearPhoneNative for USB and wireless debugging. It shares scrcpy Server 5.1 with the bundled stable player. D3D11 averages luma across each reduced pixel with limited detail enhancement. Touch coordinates use the same aspect-fit rectangle. The player keeps only the latest decoded surface and spaces closely arriving frames. While hidden or minimized, it drains packets, skips dependent frames and requests a fresh picture when needed. Audio and phone takeover stay active. LAN mirroring is unchanged.
 
@@ -83,19 +83,21 @@ The custom title bar provides minimize, hide to tray, and exit. The direct-contr
 
 ## LAN mirroring
 
-**Disconnect in Android 0.12.5**
+### Start LAN mirroring from either device
 
-For LAN sharing, open ClearPhone on your phone and tap the fixed Disconnect (断开连接) button at the bottom, even while waiting for a new screen capture grant. You can also expand the sharing notification and tap Disconnect. On Android 13 or later, use 允许在通知栏断开连接 on the sharing screen to enable notifications. Disconnecting stops video, audio and touch, invalidates the session code and prevents resuming after unlock. For USB or wireless ADB direct control, end the session on the PC.
+Use Windows 0.16.0 and Android 0.13.0. Keep the PC app running in the main window or tray and the phone unlocked with ClearPhone in the foreground. Both devices need a mutually reachable private IPv4 subnet, with the phone on Wi-Fi. Backgrounding or locking the phone stops discovery and cancels pending requests, except during system consent. A foreground service maintains active sharing. Quitting, guest isolation, VPNs or firewalls can prevent discovery. No internet relay or waiting page is required.
 
-### Nearby connection
+1. On the PC, open **局域网投屏** and click **请求投屏** beside an online phone. On the phone, tap a nearby PC to initiate instead. Only one request runs at a time.
+2. Compare identifiers and allow or decline on the PC. Optionally select **记住手机**. Automatic approval requires a valid Android Keystore signature matching the stored public-key fingerprint. Forget a phone in **我的设备**. Phone address history is only a display hint.
+3. Confirm on the phone and approve Android screen sharing for this session. Either side can cancel. Requests and approvals expire after about 30 seconds each. Connection must follow approval within 45 seconds. Click **断开** on the PC or **断开连接** at the bottom of the sharing page or in the phone notification. Ending stops video, audio, touch and retries while preserving trust. Return to the foreground to initiate again from either side, with fresh system consent.
 
-1. On the PC, open **局域网投屏 → 附近连接** (LAN mirroring → Nearby connection). Waiting starts automatically with a single eligible private IPv4 adapter. With multiple adapters, select the one on the phone's LAN and click **开启附近连接** (Start nearby connection).
-2. Open ClearPhone on the phone and select this computer within the same Wi-Fi subnet.
-3. Compare the confirmation identifiers on both screens. After confirming the device is trusted, click **允许连接** (Allow connection) on the PC, then approve Android's screen-sharing prompt.
+Discovery uses UDP 47731, broadcasts the phone model and a temporary ID, and probes the local Wi-Fi gateway. The PC uses an ephemeral TLS port and sends one-time grants only over the pinned channel. Use trusted networks and never forward these ports to the internet. Older versions can use a two-minute fallback QR or pairing code, or CP02.
 
-Discovery uses local UDP port 47731 on the PC and a temporary TLS port on the selected adapter. Discovery packets carry no authorization token. Only after PC approval is a one-session token sent over certificate-pinned TLS. The waiting window lasts two minutes and each approval request can wait up to 30 seconds. Enterprise Wi-Fi, guest isolation, VPNs, or firewalls may block discovery; use the pairing methods below instead. Use trusted networks only. Do not disable the firewall or forward these ports to the internet.
+### USB and wireless ADB direct control
 
-Enable **记住手机** (Remember phone) during first approval if desired. The PC stores the phone's public-key fingerprint, and the phone signs the identifier for each new connection with Android Keystore. A remembered phone with a valid signature is allowed automatically only while the PC is actively waiting for a nearby connection. Forget phones in **我的设备** (My devices). Android always remains responsible for the system screen-sharing grant.
+Direct control requires independent Android debugging authorization and scrcpy. On the PC select an authorized, unlocked phone. The updated phone app with its default package ID can accept or reject in the foreground. The PC can cancel. In the background existing ADB authorization applies. In single-screen mode press power to take over, then tap **断开 ADB 直控** in ClearPhone. The PC can also end control. Keep the same PC process and ADB connection available. Tap **请求上次的电脑重新直控** on the phone. PC approval triggers a fresh identity check. The phone can cancel and the PC can decline.
+
+Status is polled over authorized ADB. Stop takes effect at the next successful poll. An offline transport cannot notify the other endpoint immediately. For older versions, different package IDs, shell restrictions or unverifiable identities, use the PC to control or restart. Direct bitrate stays fixed unless adaptive mode is explicitly enabled.
 
 ### QR codes, pairing codes, and CP02
 
@@ -103,7 +105,7 @@ The desktop app can also generate a QR code and computer pairing code for scanni
 
 Viewing does not require an accessibility service. For touch input, two conditions must both hold on the phone: **允许本次电脑单指触控** (Allow single-finger computer touch) is on in the sharing screen, and **轻投屏触控（ClearPhone）** is enabled in Android's accessibility settings. Touch is executed by the phone-side accessibility service (LAN mode does not inject taps through ADB). When either condition is missing, the top-left of the PC viewer shows the exact reason reported by the phone (for example, computer control disabled or accessibility not enabled); click the hint to re-check immediately. The PC also refreshes touch status automatically after connecting, so enabling it on the phone does not require reconnecting.
 
-While sharing permission and the control connection remain valid, video resumes automatically after unlock. If Android revokes the media-projection grant on lock, approve sharing on the phone first. Nearby, QR, and computer-code sessions retry a dropped control connection for up to 90 seconds when both ends detect a lock or pending sharing consent. Explicit disconnection, timeout, or an address change requires a new pairing. Pasting a phone CP02 code extends only the lock heartbeat wait; a lost control connection still requires pairing again.
+While sharing permission and the control connection remain valid, video resumes automatically after unlock. If Android revokes the media-projection grant on lock, approve sharing on the phone first. Nearby, QR, and computer-code sessions retry a dropped control connection for up to 90 seconds when both ends detect a lock or pending sharing consent. Explicit disconnection, timeout, or an address change requires a new request. Pasting a phone CP02 code extends only the lock heartbeat wait; a lost control connection still requires pairing again.
 
 ## Source and development
 
@@ -144,7 +146,7 @@ powershell -ExecutionPolicy Bypass -File .\desktop\package-windows.ps1
 The script builds Release, runs `windeployqt` to collect Qt runtime libraries and QML plugins, copies the four FFmpeg DLLs, scrcpy, documentation, and licenses, performs a startup check on the staged files, and then produces:
 
 ```text
-dist\ClearPhone-Windows-x64-0.15.1.zip
+dist\ClearPhone-Windows-x64-0.16.0.zip
 dist\SHA256SUMS.txt
 ```
 
@@ -154,13 +156,17 @@ Use `-QtDir` to select another Qt installation or `-SkipBuild` to reuse an exist
 
 ### Verification scope
 
+The Windows 0.16.0 client and the Android 0.13.0 debug build completed two round trips on an Android 12 emulator. The PC started sharing, then the phone disconnected and initiated again. The phone started sharing, then the PC disconnected and initiated again. Checks covered live video, touch, audio capture and playback state, rejection, timeout, projection release and remaining idle after a deliberate stop. Both ADB modes exercised phone-initiated stop and restart requests.
+
+A temporary relay forwarded discovery and TCP traffic across emulator NAT. The actual clients handled TLS, authorization and media. The emulator did not enter the locked state. Native LAN broadcast, physical USB and wireless debugging, lock recovery, audible output and upgrades with a production signature still need verification.
+
 Direct audio tests cover stale device preferences, automatic connections, switching back to Phone, forwarding errors and Windows playback session detection. To verify on hardware, play continuous media on a saved device and reconnect with Phone, PC and Phone selected in turn. Check that only the selected device is audible each time. A playback session cannot confirm speaker volume or whether the phone is actually silent.
 
 On Windows, run `desktop/tests/input-probe/build.ps1` and install `desktop/build/input-probe/probe.apk` on the test emulator. Set `CLEARPHONE_EMULATOR_SERIAL` and `CLEARPHONE_INPUT_PROBE=1`, then run `ClearPhoneTests.exe directEmulatorPolicy` to check English and Chinese input, editing keys, touch and wheel coordinates with the panel off, after resizing, after handover and with both displays on. With Windows Pinyin active, also set `CLEARPHONE_PINYIN_PROBE=1` to verify that typing nihao and pressing Space commits “你好”. Tests move the pointer, send keystrokes, replace the emulator clipboard and change display power. Keep the viewer unobstructed and avoid switching focus. The test field logs its contents on the emulator. Do not enter personal information.
 
 Set `CLEARPHONE_RECENTS_TEST_SERIAL` to the same emulator serial and `CLEARPHONE_SETTINGS_SCROLL=1`, then run `ClearPhoneTests.exe directRecentsOnDevice` to check Settings scrolling and two consecutive Recents actions.
 
-Automation currently covers protocols, identity and authentication, TLS, both mirroring directions, nearby approval, video decoding, raw gesture events, and the main media flow. The real Windows GUI has been checked for startup layout, adapter enumeration, page transitions, QR code and countdown, scrolling settings, waiting state, and return flow. The Android emulator LAN test (`lanEmulatorFlow`, a mock PC TLS server plus the real APK) exercises the complete pairing and TLS path, video frames, touch-capability flips when accessibility is toggled, continuous real drag gestures scrolling the Settings list, and Android Home navigation. The direct-control emulator policy test (`directEmulatorPolicy`) covers single/dual-screen arguments, one-power-press takeover of the phone, turning the phone display off when returning to the PC, shortcut hide/restore, lock pause and manual recovery, and the navigation bar attaching flush below the video frame with matching width and no overlap. The standalone portable package also receives a clean-environment startup smoke test.
+Existing project automation covers protocols, identity and authentication, TLS, both mirroring directions, nearby approval, video decoding, raw gesture events, and the main media flow. The real Windows GUI has been checked for startup layout, adapter enumeration, page transitions, QR code and countdown, scrolling settings, waiting state, and return flow. The Android emulator LAN test (`lanEmulatorFlow`, a mock PC TLS server plus the real APK) exercises the complete pairing and TLS path, video frames, touch-capability flips when accessibility is toggled, continuous real drag gestures scrolling the Settings list, and Android Home navigation. The direct-control emulator policy test (`directEmulatorPolicy`) covers single/dual-screen arguments, one-power-press takeover of the phone, turning the phone display off when returning to the PC, shortcut hide/restore, lock pause and manual recovery, and the navigation bar attaching flush below the video frame with matching width and no overlap. The standalone portable package also receives a clean-environment startup smoke test.
 
 Input events were checked on a physical phone. List scrolling and switching between recent apps still need full device testing. Wireless debugging, background operation, accessibility, audio capture and MediaProjection behavior may vary by vendor.
 
@@ -171,7 +177,7 @@ Input events were checked on a physical phone. List scrolling and switching betw
 - `desktop/tests/`: QtTest automated tests.
 - `desktop/third_party/`: qrcodegen source and locally placed FFmpeg development files.
 - `desktop/licenses/`: third-party license texts shipped with the desktop app.
-- `android/`: Android 0.12.5 source, tests, and build scripts; the original protocol is preserved and a software-encoding fallback is included.
+- `android/`: Android 0.13.0 source, tests, and build scripts; the original protocol is preserved and a software-encoding fallback is included.
 - `scrcpy/`: scrcpy 5.1, adb, and runtime files used by direct control.
 - `docs/history/`: historical connection and wireless design notes; they do not describe the current Qt implementation.
 - `dist/`: locally generated portable packages and checksums; excluded from Git.
@@ -185,4 +191,4 @@ ClearPhone's own source code uses the [MIT license](LICENSE). Third-party compon
 - **qrcodegen**: Project Nayuki's MIT-licensed QR code implementation, covered by `desktop/third_party/qrcodegen/LICENSE.txt`.
 - **scrcpy 5.1**: standalone program and runtime files, covered by `scrcpy/LICENSE.txt`.
 
-The Android preview APK keeps the separate `net.clearphone.mirror.link121` application ID. Every release must increment `versionCode` and use the same signing key. Switching from a different test signature requires uninstalling the old app once; later releases can then update in place. Updating an existing 0.10 APK still requires its original application ID and private signing key.
+The default 0.13.0 app ID is `net.clearphone.mirror.preview` with `versionCode 18`. The older 0.12.1 preview used `net.clearphone.mirror.link121`. Both can coexist with separate data and permissions. In-place updates require a matching ID and signature and an increased version code. Keep the old installation and data when signatures differ. Debug builds are for local testing only.

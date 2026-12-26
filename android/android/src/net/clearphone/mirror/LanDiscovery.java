@@ -87,22 +87,39 @@ final class LanDiscovery {
 
     static final class Device {
         final String name,address,pin;
+        String invite="",presence="";
         final int port;
         Device(String n,String a,int p,String f){name=n;address=a;port=p;pin=f;}
         String code(String token){return "CP03R|"+address+"|"+port+"|"+pin+"|"+token;}
     }
-    static List<Device> find(Context c) throws Exception {
+    static List<Device> find(Context c, String presence) throws Exception {
         Wifi w=wifi(c);
         List<Device> empty=new ArrayList<>();
         if(w==null)return empty;
         String nonce=newRequestId();
         byte[] query=("CP-DISCOVER-1|"+nonce).getBytes(StandardCharsets.US_ASCII);
+        String model=android.os.Build.MODEL.replaceAll("[\\p{Cc}\\p{Cf}|]","").trim();
+        if(model.isEmpty())model="Android";
+        byte[] announce=("CP-PHONE-1|"+nonce+"|"+presence+"|"+model.substring(0, Math.min(64,model.length())))
+                .getBytes(StandardCharsets.UTF_8);
         LinkedHashMap<String,Device> found=new LinkedHashMap<>();
         try(DatagramSocket socket=new DatagramSocket(null)){
             w.network.bindSocket(socket);
             socket.bind(new InetSocketAddress(w.ip,0));socket.setBroadcast(true);
+            // A Windows mobile hotspot can be the local gateway. Some hotspot
+            // drivers suppress directed broadcasts but still accept unicast.
+            LinkProperties links=c.getSystemService(ConnectivityManager.class).getLinkProperties(w.network);
+            if(links!=null)for(android.net.RouteInfo route:links.getRoutes()){
+                InetAddress gateway=route.getGateway();
+                if(route.isDefaultRoute() && w.contains(gateway)){
+                    try{socket.send(new DatagramPacket(announce,announce.length,gateway,PORT));}
+                    catch(java.io.IOException ignored){}
+                    break;
+                }
+            }
             long deadline=SystemClock.elapsedRealtime()+1900;
             for(int attempt=0;attempt<2;attempt++){
+                socket.send(new DatagramPacket(announce,announce.length,w.broadcast(),PORT));
                 socket.send(new DatagramPacket(query,query.length,w.broadcast(),PORT));
                 long until=attempt==0?deadline-900:deadline;
                 while(SystemClock.elapsedRealtime()<until&&found.size()<16){
@@ -118,8 +135,12 @@ final class LanDiscovery {
                                 ||!address.equals(packet.getAddress().getHostAddress())||!pin.matches("[a-f0-9]{64}")
                                 ||name.isEmpty()||name.length()>64||name.matches("(?s).*[\\p{Cc}\\p{Cf}].*"))continue;
                         Device d=new Device(name,address,port,pin);
+                        d.presence=presence;
                         ReversePair.parse(d.code(ZERO_TOKEN));
-                        found.put(address+":"+port,d);
+                        String invite=o.optString("invite");
+                        if(invite.matches("[a-f0-9]{32}"))d.invite=invite;
+                        String key=address+":"+port;
+                        if(!d.invite.isEmpty()||!found.containsKey(key))found.put(key,d);
                     }catch(Exception ignored){}
                 }
             }
@@ -151,8 +172,13 @@ final class LanDiscovery {
     static final class Request {
         private volatile Socket socket;
         private volatile boolean cancelled;
-        void cancel(){cancelled=true;Socket s=socket;if(s!=null)try{s.close();}catch(Exception ignored){}}
-        String pair(Context c, Device d,String id,String name)throws Exception{
+        interface Approval { void ready(String code); }
+        void cancel(){
+            cancelled=true;
+            Socket s=socket;
+            if(s!=null)new Thread(()->{try{s.close();}catch(Exception ignored){}},"clearphone-cancel").start();
+        }
+        void pair(Context c, Device d,String id,String name,Approval approval)throws Exception{
             Wifi w=wifi(c);ReversePair target=ReversePair.parse(d.code(ZERO_TOKEN));
             if(w==null||!w.contains(target.address)||cancelled)throw new IllegalStateException();
             try(Socket raw=w.network.getSocketFactory().createSocket()){
@@ -165,6 +191,7 @@ final class LanDiscovery {
                     String safe=name==null?"Android":name.replaceAll("[\\p{Cc}\\p{Cf}]","").trim();
                     if(safe.isEmpty())safe="Android";if(safe.length()>64)safe=safe.substring(0,64);
                     JSONObject hello=new JSONObject().put("role","discover").put("id",id).put("name",safe);
+                    hello.put("hold",true).put("invite",d.invite).put("presence",d.presence);
                     identify(hello,d.pin,id);
                     secure.getOutputStream().write((hello.toString()+"\n").getBytes(StandardCharsets.UTF_8));
                     secure.getOutputStream().flush();
@@ -176,7 +203,17 @@ final class LanDiscovery {
                             String token=reply.optString("token");
                             if(cancelled||!"approved".equals(reply.optString("event"))||!token.matches("[a-f0-9]{40}"))
                                 throw new IllegalStateException();
-                            String code=d.code(token);ReversePair.parse(code);return code;
+                            String code=d.code(token);
+                            ReversePair.parse(code);
+                            approval.ready(code);
+                            // A new PC holds this socket until the service authenticates.
+                            // EOF before handoff invalidates even a pending consent result.
+                            if(reply.optBoolean("hold")){
+                                secure.setSoTimeout(47000);
+                                in.read();
+                                throw new IllegalStateException();
+                            }
+                            return;
                         }
                         if(line.size()>=512)throw new IllegalStateException();line.write(b);
                     }

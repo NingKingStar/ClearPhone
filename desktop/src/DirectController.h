@@ -26,6 +26,7 @@ class DirectKeyboard;
 
 class DirectController : public QObject {
     Q_OBJECT
+    Q_PROPERTY(QString bridgeRequest READ bridgeRequest NOTIFY statusChanged)
     Q_PROPERTY(bool available READ available NOTIFY statusChanged)
     Q_PROPERTY(bool ready READ ready NOTIFY statusChanged)
     Q_PROPERTY(bool running READ running NOTIFY statusChanged)
@@ -52,6 +53,10 @@ public:
 
     bool available() const { return m_available; }
     bool ready() const { return m_ready; }
+    QString bridgeRequest() const { return m_bridgeRequest; }
+    void setLanBusy(bool busy) { m_lanBusy = busy; }
+    Q_INVOKABLE void answerDirect(QString request, bool allow);
+    bool occupied() const { return !m_bridgeRequest.isEmpty() || m_busy || m_running || m_paused || m_scrcpy; }
     bool running() const { return m_running; }
     bool paused() const { return m_paused; }
     bool frameReady() const { return m_frameReady; }
@@ -145,6 +150,14 @@ private:
     void restartVideo(int newRate = 0);
     void applyRate(int rate, int revision);
     void stopProbe();
+    QString bridgeCall(const QString &serial, const QString &id, const QString &action);
+    void pollBridge();
+    QTimer m_bridgeTimer;
+    QString m_bridgeId, m_bridgeRequest;
+    QVariantMap m_bridgePlan;
+    bool m_lanBusy = false;
+    bool m_polling = false;
+    QDeadlineTimer m_bridgeExpiry;
     void probeLatency(int rendered);
     int fixedRate(const QString &resolution, int fps, const QString &mode) const;
     void scheduleReconnect(const QString &id);

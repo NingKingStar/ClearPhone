@@ -132,6 +132,13 @@ public final class MainActivity extends Activity {
     private boolean findingNearby;
     private boolean wasSharing;
     private int nearbyGeneration;
+    private String presence = LanDiscovery.newRequestId();
+    private boolean unlocked() {
+        android.app.KeyguardManager lock = getSystemService(android.app.KeyguardManager.class);
+        android.os.PowerManager power = getSystemService(android.os.PowerManager.class);
+        return lock != null && power != null && power.isInteractive()
+                && !lock.isDeviceLocked() && !lock.isKeyguardLocked();
+    }
     private LanDiscovery.Request nearbyRequest;
     private Dialog nearbyDialog;
     private Dialog computerCodeDialog;
@@ -160,7 +167,12 @@ public final class MainActivity extends Activity {
     private Button pasteButton;
     private Button createButton;
     private Button connectButton;
-    private Button stopButton;
+    private Button stopButton, directAction, directReject;
+    private String directState = "";
+    private boolean directBusy() {
+        String state = DirectBridge.current();
+        return !state.isEmpty() && !"idle".equals(state);
+    }
     private Button enableNotifications;
     private LinearLayout pastePanel;
     private EditText pairField;
@@ -240,7 +252,7 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams brandParams = new LinearLayout.LayoutParams(-2, -2);
         brandParams.leftMargin = dp(9);
         header.addView(brand, brandParams);
-        TextView version = pill("0.12.5", LIGHT, FAINT);
+        TextView version = pill("0.13.0", LIGHT, FAINT);
         version.setTextSize(9);
         version.setPadding(dp(7), dp(3), dp(7), dp(3));
         LinearLayout.LayoutParams versionParams = new LinearLayout.LayoutParams(-2, -2);
@@ -260,6 +272,18 @@ public final class MainActivity extends Activity {
         homeStatus = text("本机待连接", 11, MUTED, true);
         meta.addView(homeStatus);
         add(homeView, meta, 6, 2);
+        directAction = button("ADB 直控", BUTTON_PRIMARY);
+        directReject = button("拒绝直控", BUTTON_DANGER);
+        directAction.setOnClickListener(view -> {
+            DirectBridge.choose(directState, true);
+            draw();
+        });
+        directReject.setOnClickListener(view -> {
+            DirectBridge.choose(directState, false);
+            draw();
+        });
+        add(homeView, directAction, 6, 0);
+        add(homeView, directReject, 6, 0);
 
         LinearLayout shelf = new LinearLayout(this);
         shelf.setOrientation(LinearLayout.VERTICAL);
@@ -1191,27 +1215,42 @@ public final class MainActivity extends Activity {
 
     private void refreshNearby() {
         ui.removeCallbacks(nearbyRefreshTask);
-        if (!refreshing || MirrorService.active || preparing || invitation != null || nearbyRequest != null
+        if (!refreshing || directBusy() || MirrorService.active || preparing || invitation != null || nearbyRequest != null
                 || pendingCode != null || findingNearby) return;
+        if (!unlocked()) {
+            ui.postDelayed(nearbyRefreshTask, 1500);
+            return;
+        }
+        String currentPresence = presence;
         findingNearby = true;
         final int generation = ++nearbyGeneration;
         nearbyStatus.setText("正在查找附近电脑…");
         nearbyRefresh.setEnabled(false);
         new Thread(() -> {
             List<LanDiscovery.Device> devices;
-            try { devices = LanDiscovery.find(getApplicationContext()); }
+            try { devices = LanDiscovery.find(getApplicationContext(), currentPresence); }
             catch (Exception e) { devices = new ArrayList<>(); }
             final List<LanDiscovery.Device> found = devices;
             ui.post(() -> {
                 if (generation != nearbyGeneration || isDestroyed()) return;
                 findingNearby = false;
                 nearbyRefresh.setEnabled(true);
-                if (!refreshing || MirrorService.active || preparing || nearbyRequest != null || pendingCode != null) return;
+                if (!refreshing || directBusy() || MirrorService.active || preparing || nearbyRequest != null || pendingCode != null) return;
+                if (invitation != null || !unlocked()) {
+                    ui.postDelayed(nearbyRefreshTask, 1500);
+                    return;
+                }
+                for (LanDiscovery.Device device : found) {
+                    if (!device.invite.isEmpty()) {
+                        connectNearby(device);
+                        return;
+                    }
+                }
                 nearbyList.removeAllViews();
                 if(found.isEmpty()) {
                     nearbyStatus.setText(MirrorService.currentLanAddress(this) == null
                             ? "请先连接 Wi-Fi。"
-                            : "暂无电脑。请在电脑轻投屏选择「局域网投屏」，开启附近连接。");
+                            : "暂无电脑。请在同一局域网打开电脑轻投屏。");
                     LinearLayout empty = new LinearLayout(this);
                     empty.setOrientation(LinearLayout.VERTICAL);
                     empty.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -1222,7 +1261,7 @@ public final class MainActivity extends Activity {
                     TextView emptyTitle = text("还没有发现电脑", 14, INK, true);
                     emptyTitle.setGravity(Gravity.CENTER);
                     add(empty, emptyTitle, 10, 0).gravity = Gravity.CENTER_HORIZONTAL;
-                    TextView emptyHint = text("让电脑端打开「局域网投屏」，并确认两端在同一 Wi‑Fi。",
+                    TextView emptyHint = text("确认电脑轻投屏正在运行，且两端局域网互通。",
                             11, FAINT, false);
                     emptyHint.setGravity(Gravity.CENTER);
                     emptyHint.setLineSpacing(dp(2), 1f);
@@ -1234,7 +1273,7 @@ public final class MainActivity extends Activity {
                         nearbyList.addView(nearbyCard(device), nearbyCardParams());
                     }
                 }
-                ui.postDelayed(nearbyRefreshTask, 6500);
+                ui.postDelayed(nearbyRefreshTask, 1400);
             });
         }, "clearphone-discovery").start();
     }
@@ -1265,7 +1304,7 @@ public final class MainActivity extends Activity {
         card.addView(copy, copyParams);
 
         TextView badge = isRemembered(device.address)
-                ? pill("已信任", COPPER_SOFT, COPPER)
+                ? pill("曾连接", COPPER_SOFT, COPPER)
                 : pill("可直连", LIGHT, MUTED);
         badge.setTextSize(10);
         badge.setPadding(dp(8), dp(4), dp(8), dp(4));
@@ -1280,7 +1319,11 @@ public final class MainActivity extends Activity {
         nearbyDismissing = true;
         LanDiscovery.Request request = nearbyRequest;
         nearbyRequest = null;
-        if (request != null) request.cancel();
+        if (request != null) {
+            pendingCode = null;
+            request.cancel();
+        }
+        presence = LanDiscovery.newRequestId();
         Dialog dialog = nearbyDialog;
         nearbyDialog = null;
         if (dialog != null) dialog.dismiss();
@@ -1291,7 +1334,8 @@ public final class MainActivity extends Activity {
     }
 
     private void connectNearby(LanDiscovery.Device device) {
-        if(MirrorService.active||preparing||invitation!=null||nearbyRequest!=null||pendingCode!=null)return;
+        if(!refreshing||directBusy()||!unlocked()||MirrorService.active||preparing||invitation!=null
+                ||nearbyRequest!=null||pendingCode!=null)return;
         ui.removeCallbacks(nearbyRefreshTask);
         final String id=LanDiscovery.newRequestId();
         final LanDiscovery.Request request = new LanDiscovery.Request();
@@ -1299,31 +1343,29 @@ public final class MainActivity extends Activity {
         nearbyDevice = device;
         nearbyApprovedCode = null;
         showNearbySheet(device, id);
+        ui.postDelayed(() -> {
+            if (nearbyRequest == request) cancelNearby();
+        }, 80000);
         draw();
         new Thread(() -> {
-            String code;
-            try{code=request.pair(getApplicationContext(),device,id,Build.MODEL);}
-            catch(Exception e){code=null;}
-            final String result=code;
-            ui.post(()->{
-                if (nearbyRequest != request || isDestroyed()) return;
-                nearbyRequest = null;
-                if(result==null){
-                    if (nearbySheetStatus != null) {
-                        nearbySheetStatus.setText("连接未获批准或已超时。关闭后可重试，也可使用扫码或粘贴配对码。");
-                    }
-                    if (nearbyPrimary != null) nearbyPrimary.setEnabled(false);
-                    draw();
-                    return;
-                }
-                nearbyApprovedCode = result;
-                rememberNearby(device.address);
-                if (nearbySheetStatus != null) {
+            try {
+                request.pair(getApplicationContext(),device,id,Build.MODEL,code -> ui.post(() -> {
+                    if (nearbyRequest != request || isDestroyed()) return;
+                    nearbyApprovedCode = code;
                     nearbySheetStatus.setText("电脑已允许连接。确认后将继续 Android 系统屏幕共享授权。");
-                }
-                if (nearbyPrimary != null) nearbyPrimary.setEnabled(true);
-                draw();
-            });
+                    nearbyPrimary.setEnabled(true);
+                    draw();
+                }));
+            } catch (Exception ended) {
+                android.util.Log.i("ClearPhone", "Nearby closed: " + ended.getClass().getSimpleName()
+                        + " at " + (ended.getStackTrace().length > 0 ? ended.getStackTrace()[0] : "unknown"));
+                ui.post(() -> {
+                    if (nearbyRequest != request || isDestroyed()) return;
+                    cancelNearby();
+                    android.widget.Toast.makeText(this, "请求已取消、拒绝或超时。", android.widget.Toast.LENGTH_SHORT).show();
+                    draw();
+                });
+            }
         },"clearphone-nearby-pair").start();
     }
 
@@ -1351,13 +1393,13 @@ public final class MainActivity extends Activity {
 
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
-        nearbyClose = button("关闭", BUTTON_SECONDARY);
+        nearbyClose = button(device.invite.isEmpty() ? "取消请求" : "拒绝", BUTTON_SECONDARY);
         nearbyClose.setOnClickListener(view -> cancelNearby());
         addSegment(actions, nearbyClose, 0);
         nearbyPrimary = button("确认并开始共享", BUTTON_PRIMARY);
         nearbyPrimary.setEnabled(false);
         nearbyPrimary.setOnClickListener(view -> {
-            if (nearbyApprovedCode == null) return;
+            if (nearbyApprovedCode == null || nearbyRequest == null || !unlocked()) return;
             String approved = nearbyApprovedCode;
             nearbyApprovedCode = null;
             Dialog dialog = nearbyDialog;
@@ -1372,8 +1414,9 @@ public final class MainActivity extends Activity {
         add(body, text("本机会保留这台电脑的局域网地址标记，但每次连接仍会重新确认。",
                 11, FAINT, false), 10, 1);
 
-        nearbyDialog = showSheet("连接 " + device.name, body, 0.64f,
-                dialog -> cancelNearby());
+        nearbyDialog = showSheet(device.invite.isEmpty() ? "连接 " + device.name : device.name + " 请求投屏",
+                body, 0.64f, null);
+        nearbyDialog.setOnDismissListener(dialog -> { if (dialog == nearbyDialog) cancelNearby(); });
     }
 
     private void revealComputerCode() {
@@ -1409,6 +1452,7 @@ public final class MainActivity extends Activity {
     }
 
     private void begin(String value) {
+        if (directBusy() || MirrorService.active) return;
         MediaProjectionManager manager = getSystemService(MediaProjectionManager.class);
         if (manager == null) return;
         pendingCode = value;
@@ -1478,9 +1522,10 @@ public final class MainActivity extends Activity {
         pendingCode = null;
         String invite = request == SCREEN ? invitation : null;
         invitation = null;
-        if (result != RESULT_OK || data == null
+        if (result != RESULT_OK || data == null || !unlocked() || directBusy() || MirrorService.active
                 || (request == SCREEN_REVERSE && value == null)
                 || (request == SCREEN && !MirrorService.invitationIsPending(invite))) {
+            if (nearbyRequest != null) cancelNearby();
             if (invite != null) {
                 MirrorService.expireInvitation(invite);
                 clearOwnedClipboard(invite);
@@ -1488,6 +1533,13 @@ public final class MainActivity extends Activity {
             }
             draw();
             return;
+        }
+        if (nearbyRequest != null) {
+            // The service opens its authenticated control socket before the held
+            // discovery socket closes. Never close it at consent handoff.
+            nearbyRequest = null;
+            rememberNearby(nearbyDevice.address);
+            nearbyDevice = null;
         }
         Intent service = new Intent(this, MirrorService.class)
                 .putExtra("result", result)
@@ -1529,14 +1581,17 @@ public final class MainActivity extends Activity {
 
     @Override protected void onPause() {
         refreshing = false;
+        DirectBridge.visibility(false, pendingCode != null || invitation != null);
         nearbyGeneration++;findingNearby=false;
         ui.removeCallbacks(nearbyRefreshTask);
-        if(nearbyRequest!=null)cancelNearby();
+        presence = LanDiscovery.newRequestId();
+        if(nearbyRequest!=null && pendingCode==null)cancelNearby();
         ui.removeCallbacks(refresh);
         super.onPause();
     }
 
     @Override protected void onDestroy() {
+        if (nearbyRequest != null) cancelNearby();
         if (nearbyDialog != null) {
             Dialog dialog = nearbyDialog;
             nearbyDialog = null;
@@ -1567,6 +1622,21 @@ public final class MainActivity extends Activity {
     private void draw() {
         if (homeStatus == null || shareStatus == null) return;
         boolean active = MirrorService.active;
+        boolean lanBusy = active || preparing || invitation != null || nearbyRequest != null || pendingCode != null;
+        DirectBridge.visibility(refreshing && unlocked(), lanBusy);
+        String next = DirectBridge.current();
+        if (!directState.equals(next) && refreshing && !directBusy()) ui.post(nearbyRefreshTask);
+        directState = next;
+        directAction.setVisibility(!lanBusy && !next.isEmpty() ? View.VISIBLE : View.GONE);
+        directAction.setEnabled(!"stop".equals(next));
+        directReject.setVisibility(!lanBusy && "ask".equals(next) ? View.VISIBLE : View.GONE);
+        switch (next) {
+            case "ask": directAction.setText("允许已授权电脑发起 ADB 直控"); break;
+            case "idle": directAction.setText("请求上次的电脑重新直控"); break;
+            case "request": directAction.setText("取消直控请求"); break;
+            case "stop": directAction.setText("等待电脑确认断开…"); break;
+            default: directAction.setText("断开 ADB 直控");
+        }
         if(wasSharing&&!active&&refreshing)ui.post(nearbyRefreshTask);
         wasSharing=active;
         homeView.setVisibility(active ? View.GONE : View.VISIBLE);
@@ -1631,7 +1701,7 @@ public final class MainActivity extends Activity {
         }
         updateOptionButtons();
 
-        boolean inactive = !active && !preparing && invitation == null && nearbyRequest == null && pendingCode == null;
+        boolean inactive = !directBusy() && !active && !preparing && invitation == null && nearbyRequest == null && pendingCode == null;
         nearbyRefresh.setEnabled(inactive&&!findingNearby);
         scanButton.setEnabled(inactive);
         pasteButton.setEnabled(inactive);

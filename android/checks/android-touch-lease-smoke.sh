@@ -15,7 +15,19 @@ public class Looper {public static Looper getMainLooper(){return new Looper();}}
 JAVA
 cat > "$W/android/os/Handler.java" <<'JAVA'
 package android.os;
-public class Handler {public Handler(Looper l){} public boolean post(Runnable r){r.run();return true;}}
+public class Handler {
+ public static Runnable timer;
+ public boolean postDelayed(Runnable r,long delay){timer=r;return true;}
+ public void removeCallbacks(Runnable r){if(timer==r)timer=null;}
+ public Handler(Looper l){} public boolean post(Runnable r){r.run();return true;}}
+JAVA
+cat > "$W/android/view/ViewConfiguration.java" <<'JAVA'
+package android.view;
+public class ViewConfiguration {
+ public static ViewConfiguration get(Object context){return new ViewConfiguration();}
+ public int getScaledTouchSlop(){return 12;}
+ public static int getLongPressTimeout(){return 500;}
+}
 JAVA
 cat > "$W/android/view/accessibility/AccessibilityEvent.java" <<'JAVA'
 package android.view.accessibility;
@@ -65,7 +77,7 @@ public abstract class AccessibilityService {
 JAVA
 cat > "$W/net/clearphone/mirror/MirrorService.java" <<'JAVA'
 package net.clearphone.mirror;
-class MirrorService {static boolean permitted=true;static boolean acceptingTouch(){return permitted;}static boolean acceptingTouch(int n){return permitted&&n==7;}}
+class MirrorService {static void touchAvailabilityChanged(){}static boolean permitted=true;static boolean acceptingTouch(){return permitted;}static boolean acceptingTouch(int n){return permitted&&n==7;}}
 JAVA
 cat > "$W/net/clearphone/mirror/TouchSmoke.java" <<'JAVA'
 package net.clearphone.mirror;
@@ -75,10 +87,10 @@ final class TouchSmoke {
  public static void main(String[] args){
   TouchService s=new TouchService();s.onServiceConnected();
   TouchService.send("tap",11,12,7,false);
-  must(s.dispatched!=null&&!s.dispatched.stroke.continuing&&s.dispatched.stroke.duration==45,"atomic tap 45ms");
+  must(s.dispatched!=null&&!s.dispatched.stroke.continuing&&s.dispatched.stroke.duration==22,"atomic tap 22ms");
   s.simulateCompletion(45);must(s.dispatched==null&&s.count==1,"tap doesn't chain");
   TouchService.send("tap",0,0,8,false);must(s.count==1,"old epoch never dispatches");
-  TouchService.send("down",10,10,7,true);must(s.dispatched.stroke.continuing&&s.dispatched.stroke.duration==16,"drag starts once");
+  TouchService.send("down",10,10,7,true);must(s.dispatched.stroke.continuing&&s.dispatched.stroke.duration==24,"drag starts once");
   TouchService.send("move",22,33,7,false);s.simulateCompletion(16);
   must(s.dispatched.stroke.path.x==22,"latest motion");
   TouchService.send("up",31,38,7,false);s.simulateCompletion(16);
@@ -86,8 +98,9 @@ final class TouchSmoke {
   s.simulateCompletion(16);must(s.dispatched==null,"no repeat after release");
   TouchService.send("down",20,25,7,true);
   SystemClock.now+=425;TouchService.send("keep",0,0,7,false);
-  s.simulateCompletion(425);must(s.dispatched.stroke.continuing,"valid hold remains active with lease");
-  s.simulateCompletion(560);must(!s.dispatched.stroke.continuing&&s.dispatched.stroke.path.x==20,"lost release has bounded lease stop");
+  s.simulateCompletion(24);must(s.dispatched==null&&android.os.Handler.timer!=null,"stationary hold waits for lease");
+  SystemClock.now+=400;android.os.Handler.timer.run();must(s.dispatched==null,"renewed lease");
+  SystemClock.now+=160;android.os.Handler.timer.run();must(!s.dispatched.stroke.continuing&&s.dispatched.stroke.path.x==20,"lost release has bounded lease stop");
   s.simulateCompletion(16);must(s.dispatched==null,"expired hold inactive");
   TouchService.send("down",12,15,7,true);TouchService.send("move",53,72,7,false);
   MirrorService.permitted=false;TouchService.release();s.simulateCompletion(16);
@@ -97,5 +110,5 @@ final class TouchSmoke {
  }
 }
 JAVA
-java -jar "$ECJ" -source 17 -target 17 -proc:none -warn:none -d "$W/classes" $(find "$W" -name '*.java') "$ROOT/android/src/net/clearphone/mirror/TouchService.java"
+java -jar "$ECJ" -source 17 -target 17 -proc:none -warn:none -d "$W/classes" $(find "$W" -name '*.java') "$ROOT/android/src/net/clearphone/mirror/TouchService.java" "$ROOT/android/src/net/clearphone/mirror/StrokePlan.java"
 java -cp "$W/classes" net.clearphone.mirror.TouchSmoke
