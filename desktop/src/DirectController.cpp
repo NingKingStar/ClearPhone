@@ -10,6 +10,7 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QEventLoop>
+#include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QHostAddress>
@@ -728,6 +729,11 @@ void DirectController::releaseDirectWakeLock()
                adbEnvironment(), QDir(m_root).filePath(QStringLiteral("scrcpy")), 1200);
 }
 
+bool DirectController::shouldPrepareRefresh(bool on) const
+{
+    return !on && singleScreenSession() && m_activePlan.value("fps").toInt() == 120;
+}
+
 bool DirectController::setPhoneDisplayPower(const QString &serial, bool on)
 {
     if (serial.isEmpty())
@@ -749,6 +755,15 @@ bool DirectController::setPhoneDisplayPower(const QString &serial, bool on)
         runCommand(m_adbPath, {"-s", serial, "shell", "input", "keyevent", "KEYCODE_WAKEUP"},
                    adbEnvironment(), directory, 1600);
 #ifdef Q_OS_WIN
+    if (shouldPrepareRefresh(on)) {
+        QFile script(QStringLiteral(":/clearphone/prepare-refresh.sh"));
+        if (script.open(QIODevice::ReadOnly | QIODevice::Text)) {
+            runCommand(m_adbPath, {"-s", serial, "shell", "-T", "sh", "-s"},
+                       adbEnvironment(), directory, 2000, script.readAll());
+            if (revision != m_displayRevision || !m_running || m_paused)
+                return false;
+        }
+    }
     // scrcpy handles Right Ctrl+O (off) and Right Ctrl+Shift+O (on)
     // even with phone keyboard forwarding disabled. Target only this player.
     const HWND video = reinterpret_cast<HWND>(m_videoHandle ? m_videoHandle :

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(ClearPhone VERSION 0.14.0 LANGUAGES CXX)
+project(ClearPhone VERSION 0.14.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -46,6 +46,12 @@ add_library(clearphone_core STATIC
     src/VideoDecoder.cpp
     src/VideoDecoder.h
     third_party/qrcodegen/qrcodegen.cpp
+)
+
+qt_add_resources(clearphone_core "direct_refresh"
+    PREFIX "/clearphone"
+    BASE "res"
+    FILES res/prepare-refresh.sh
 )
 
 target_include_directories(clearphone_core

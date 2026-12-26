@@ -412,6 +412,7 @@ private slots:
     void videoFrameQml();
     void directSettingsQml();
     void directDisplayProbe();
+    void directRefreshPolicy();
     void directWindowLayout();
     void nativeProtocol();
     void nativeResumeFallback_data();
@@ -1407,6 +1408,21 @@ void ClearPhoneTests::directSettingsQml()
     QCOMPARE(fpsIndex, 2);
     QCOMPARE(audioIndex, 1);
     QCOMPARE(dualScreenIndex, 1);
+}
+
+void ClearPhoneTests::directRefreshPolicy()
+{
+    DirectController direct(nullptr);
+    QFile script(":/clearphone/prepare-refresh.sh");
+    QVERIFY(script.open(QIODevice::ReadOnly | QIODevice::Text));
+    QVERIFY(!script.readAll().contains('\r'));
+    for (int fps : {30, 60, 120}) {
+        for (bool dual : {false, true}) {
+            direct.m_activePlan = {{"fps", fps}, {"dualScreen", dual}};
+            QCOMPARE(direct.shouldPrepareRefresh(false), fps == 120 && !dual);
+            QVERIFY(!direct.shouldPrepareRefresh(true));
+        }
+    }
 }
 
 void ClearPhoneTests::directDisplayProbe()

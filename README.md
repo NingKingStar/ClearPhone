@@ -1,8 +1,8 @@
 # ClearPhone 轻投屏
 
-[下载 Windows x64 便携包](https://github.com/NingKingStar/ClearPhone/releases/download/v0.14.0/ClearPhone-Windows-x64-0.14.0.zip) · [English](README.en.md) · [全部版本](https://github.com/NingKingStar/ClearPhone/releases) · [下载 Android 0.12.1 预览 APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Android-0.12.1-preview.apk)
+[下载 Windows x64 便携包](https://github.com/NingKingStar/ClearPhone/releases/download/v0.14.1/ClearPhone-Windows-x64-0.14.1.zip) · [English](README.en.md) · [全部版本](https://github.com/NingKingStar/ClearPhone/releases) · [下载 Android 0.12.1 预览 APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Android-0.12.1-preview.apk)
 
-在 Windows 上查看并操作自己的 Android 手机。ClearPhone 0.14.0 使用 **Qt 6.8 Quick 与 C++20** 重写桌面端，不再依赖 Node.js、Edge、Chrome 或 .NET/C#。直控成功后任务栏只保留投屏窗口，结束直控后自动返回原设置页。本次发布 Windows 便携包和 Android 0.12.4 源码。由于本地 APK 的签名与已发布的 0.12.1 不同，本次不分发新 APK。已安装的安卓端可继续使用。Android 0.12.4 采用「浅铂金 · Liquid Platinum」双端改版界面，继续兼容原有局域网配对与投屏协议，并在没有硬件 H.264 编码器时改用同画质的软件编码。
+在 Windows 上查看并操作自己的 Android 手机。ClearPhone 0.14.1 使用 **Qt 6.8 Quick 与 C++20** 重写桌面端，不再依赖 Node.js、Edge、Chrome 或 .NET/C#。直控成功后任务栏只保留投屏窗口，结束直控后自动返回原设置页。本次发布 Windows 便携包和 Android 0.12.4 源码。由于本地 APK 的签名与已发布的 0.12.1 不同，本次不分发新 APK。已安装的安卓端可继续使用。Android 0.12.4 采用「浅铂金 · Liquid Platinum」双端改版界面，继续兼容原有局域网配对与投屏协议，并在没有硬件 H.264 编码器时改用同画质的软件编码。
 
 桌面端保留了两条主要使用路径：
 
@@ -13,6 +13,8 @@
 
 在「手机直控」中开启「降低显卡占用」，下次通过 USB 或无线调试连接时将由 CPU 解码视频，显卡仍负责显示。设置保存在这台电脑上，对自动连接和重连同样生效。画质和帧率上限保持不变。若高分辨率或高帧率下出现卡顿，可关闭开关并重新连接，恢复默认的自动解码。
 
+**单端息屏 120 帧**。部分 OPlus 系统会在息屏后沿用亮屏时的刷新周期。若当前刷新率偏低、峰值设置至少为 120 Hz、未开启省电且未设置最低刷新率，直控会在息屏前短暂请求 120 Hz，约 250 毫秒后撤销请求，再关闭面板。已有最低刷新率设置会保留。实际帧率还受手机应用、编码和连接质量影响。
+
 ## 快速开始
 
 1. 完整解压 Windows x64 便携包，再运行 `ClearPhone.exe`。必须保留同目录的 Qt 与 FFmpeg DLL、`platforms`、`qml` 等 Qt 运行目录，以及 `scrcpy` 文件夹。GitHub 自动生成的源码压缩包不含运行环境。
@@ -21,7 +23,7 @@
 
 ## 手机直控
 
-### 0.14.0 内核选择
+### 0.14.1 内核选择
 
 USB 和无线调试默认继续运行随包的 scrcpy 5.1。另附独立的 C++20 测试播放器 `ClearPhoneNative.exe`。两者共用 Qt 界面、设备管理、键盘与中文输入通道、声音路由策略和原有画质及帧率设置。局域网投屏不受影响。每次直控只启动一个视频播放器。
 
@@ -130,7 +132,7 @@ powershell -ExecutionPolicy Bypass -File .\desktop\package-windows.ps1
 脚本会构建 Release 程序，调用 `windeployqt` 收集 Qt 运行库和 QML 插件，复制四个 FFmpeg DLL、scrcpy、文档和许可，先对暂存目录执行启动检查，再生成：
 
 ```text
-dist\ClearPhone-Windows-x64-0.14.0.zip
+dist\ClearPhone-Windows-x64-0.14.1.zip
 dist\SHA256SUMS.txt
 ```
 

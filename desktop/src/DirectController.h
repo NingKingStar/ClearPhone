@@ -152,6 +152,7 @@ private:
     DirectKeyboard *m_keyboard = nullptr;
     bool canType() const;
     bool singleScreenSession() const;
+    bool shouldPrepareRefresh(bool on) const;
     int phoneDisplayState(const QString &serial) const;
     static int displayStateFromDumps(const QString &text);
     static int wakefulnessFromDumps(const QString &text, QString *sleepReason = nullptr);
