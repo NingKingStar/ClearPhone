@@ -324,6 +324,44 @@ final class PcLink {
             });
         }
     }
+    static AudioTrack startAudio() {
+        int min = AudioTrack.getMinBufferSize(48000, AudioFormat.CHANNEL_OUT_STEREO,
+                                              AudioFormat.ENCODING_PCM_16BIT);
+        // Keep the existing jitter allowance. Only request a faster output path.
+        int bytes = Math.max(11520, min);
+        AudioTrack track = null;
+        try {
+            track = new AudioTrack.Builder()
+                        .setAudioAttributes(new AudioAttributes.Builder()
+                                                .setUsage(AudioAttributes.USAGE_MEDIA)
+                                                .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                                                .build())
+                        .setAudioFormat(new AudioFormat.Builder()
+                                            .setSampleRate(48000)
+                                            .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
+                                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                            .build())
+                        .setBufferSizeInBytes(bytes)
+                        .setTransferMode(AudioTrack.MODE_STREAM)
+                        .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+                        .build();
+            track.play();
+            return track;
+        } catch (UnsupportedOperationException | IllegalArgumentException | IllegalStateException e) {
+            if (track != null)
+                track.release();
+        }
+        // Some vendor routes reject the low-latency request.
+        track = new AudioTrack(AudioManager.STREAM_MUSIC, 48000, AudioFormat.CHANNEL_OUT_STEREO,
+                               AudioFormat.ENCODING_PCM_16BIT, bytes, AudioTrack.MODE_STREAM);
+        try {
+            track.play();
+            return track;
+        } catch (RuntimeException e) {
+            track.release();
+            throw e;
+        }
+    }
     void dispatch(byte[] data) throws Exception {
         switch (data[0]) {
         case 'J':
@@ -397,14 +435,8 @@ final class PcLink {
             long pts = ByteBuffer.wrap(data, 1, 8).getLong();
             if (pts + 120 < videoTime)
                 return;
-            if (audio == null) {
-                int min = AudioTrack.getMinBufferSize(48000, AudioFormat.CHANNEL_OUT_STEREO,
-                                                      AudioFormat.ENCODING_PCM_16BIT);
-                audio = new AudioTrack(AudioManager.STREAM_MUSIC, 48000, AudioFormat.CHANNEL_OUT_STEREO,
-                                       AudioFormat.ENCODING_PCM_16BIT, Math.max(11520, min),
-                                       AudioTrack.MODE_STREAM);
-                audio.play();
-            }
+            if (audio == null)
+                audio = startAudio();
             audio.write(data, 9, data.length - 9, AudioTrack.WRITE_NON_BLOCKING);
             break;
         case 'F':
