@@ -413,6 +413,7 @@ private slots:
     void directSettingsQml();
     void directDisplayProbe();
     void directFpsReadout();
+    void nativeDirectQuality();
     void directRefreshPolicy();
     void directWindowLayout();
     void nativeProtocol();
@@ -1452,6 +1453,45 @@ void ClearPhoneTests::directDisplayProbe()
     QCOMPARE(status.size(), 0);
 }
 
+void ClearPhoneTests::nativeDirectQuality()
+{
+    DirectController direct(nullptr);
+    QCOMPARE(direct.targetSize("native", "Physical size: 1440x3168"), 0);
+    QCOMPARE(direct.targetSize("1080p", "Physical size: 1440x3168"), 1920);
+    QCOMPARE(direct.nativeBitRate(120, "wireless"), 24000000);
+    QCOMPARE(direct.nativeBitRate(120, "usb"), 40000000);
+    QCOMPARE(direct.nativeBitRate(60, "wireless"), 16000000);
+    QCOMPARE(direct.nativeBitRate(60, "usb"), 24000000);
+    QCOMPARE(direct.nativeBitRate(30, "wireless"), 12000000);
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto previous = qgetenv("LOCALAPPDATA");
+    const auto restore = qScopeGuard([previous] {
+        if (previous.isNull())
+            qunsetenv("LOCALAPPDATA");
+        else
+            qputenv("LOCALAPPDATA", previous);
+    });
+    qputenv("LOCALAPPDATA", directory.path().toUtf8());
+    DeviceStore store(directory.filePath("ClearPhone/devices.json"));
+    const QString id(64, 'a');
+    QVERIFY(store.remember({{"id", id}, {"name", "Test"}, {"mode", "wireless"},
+                            {"res", "720p"}, {"fps", 30}, {"auto", true}}));
+    {
+        AppController app;
+        QCOMPARE(app.direct()->savedProfile(id).value("res").toString(), QStringLiteral("720p"));
+        app.setDirectQuality("native");
+        QCOMPARE(app.direct()->savedProfile(id).value("res").toString(), QStringLiteral("native"));
+        QCOMPARE(app.direct()->savedProfile(id).value("fps").toInt(), 30);
+        app.setDirectFps(120);
+        QCOMPARE(app.direct()->savedProfile(id).value("fps").toInt(), 120);
+    }
+    AppController reloaded;
+    const auto saved = reloaded.direct()->savedProfile({});
+    QCOMPARE(saved.value("res").toString(), QStringLiteral("native"));
+    QCOMPARE(saved.value("fps").toInt(), 120);
+}
+
 void ClearPhoneTests::directFpsReadout()
 {
     DirectController direct(nullptr);
@@ -1483,7 +1523,7 @@ void ClearPhoneTests::directFpsReadout()
     emit direct.statusChanged();
     emit direct.dockChanged();
     status.clear();
-    QTRY_VERIFY(caption().endsWith("117 FPS"));
+    QTRY_VERIFY(caption().endsWith(QStringLiteral("渲染 117 FPS")));
     direct.parseScrcpyLine("INFO: 117 fps");
     direct.parseScrcpyLine("[server] INFO: 120 fps");
     direct.parseScrcpyLine("INFO: 120 fps limit");

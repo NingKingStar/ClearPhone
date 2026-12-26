@@ -84,6 +84,9 @@ AppController::AppController(QObject *parent)
     const int directFps = settings.value(QStringLiteral("direct/fps"), 60).toInt();
     if (directFps == 30 || directFps == 60 || directFps == 120)
         m_directFps = directFps;
+    m_direct.setVideoPreferences(
+        settings.value("direct/quality").toString() == m_directQuality ? m_directQuality : QString(),
+        settings.value("direct/fps").toInt() == m_directFps ? m_directFps : 0);
     const QString directAudio =
         settings.value(QStringLiteral("direct/audio"), QStringLiteral("phone")).toString();
     m_direct.setAudioPreference(directAudio);
@@ -121,7 +124,7 @@ AppController::~AppController()
 QString AppController::version() const
 {
     return QCoreApplication::applicationVersion().isEmpty()
-        ? QStringLiteral("0.14.2")
+        ? QStringLiteral("0.14.3")
         : QCoreApplication::applicationVersion();
 }
 
@@ -244,6 +247,7 @@ void AppController::setDirectQuality(const QString &quality)
     m_directQuality = quality;
     QSettings settings(dataFile(QStringLiteral("settings.ini")), QSettings::IniFormat);
     settings.setValue(QStringLiteral("direct/quality"), quality);
+    m_direct.setVideoPreferences(quality, settings.contains("direct/fps") ? m_directFps : 0);
     emit directSettingsChanged();
 }
 
@@ -254,6 +258,7 @@ void AppController::setDirectFps(int fps)
     m_directFps = fps;
     QSettings settings(dataFile(QStringLiteral("settings.ini")), QSettings::IniFormat);
     settings.setValue(QStringLiteral("direct/fps"), fps);
+    m_direct.setVideoPreferences(settings.contains("direct/quality") ? m_directQuality : QString(), fps);
     emit directSettingsChanged();
 }
 

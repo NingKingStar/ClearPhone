@@ -171,7 +171,7 @@ def run(native, mode, frames, args, number):
     if args.audio:
         cmd[3] = '--require-audio'
     if args.fps:
-        cmd.append('--print-fps')
+        cmd.extend(['--print-fps', '--video-bit-rate=24000000'])
     trace = None
     host_process = None
     data = {}
@@ -269,13 +269,13 @@ def run(native, mode, frames, args, number):
                     '--output_file', path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 counters = Counters(player)
 
-            def play(count):
+            def play(count, rate=120):
                 start = clock()
                 for idx in range(count):
-                    time.sleep(max(0, start+idx/120-clock()))
+                    time.sleep(max(0, start+idx/rate-clock()))
                     n = idx % len(frames)
-                    video.sendall(packet(frames[n], idx, int(n == 0)))
-                time.sleep(max(0, start+count/120-clock()))
+                    video.sendall(packet(frames[n], idx * 120 // rate, int(n == 0)))
+                time.sleep(max(0, start+count/rate-clock()))
 
             if args.fps:
                 def samples():
@@ -283,13 +283,18 @@ def run(native, mode, frames, args, number):
                         rb'(?m)^INFO:\s+(\d+) fps(?: \(\+\d+ frames skipped\))?\s*$',
                         log.read_bytes())]
 
-                play(288)
-                moving = samples()
-                assert moving and max(moving) > 0, ('missing live FPS', moving)
+                # Keep the configured cap at 120 while varying the delivered rate.
+                for rate in (120, 30, 60):
+                    offset = len(samples())
+                    play(round(rate * 2.4), rate)
+                    moving = samples()[offset:]
+                    assert any(abs(fps-rate) <= max(2, rate//10) for fps in moving), (rate, moving)
+                    print('input', rate, 'render FPS', moving, flush=True)
+                offset = len(samples())
                 time.sleep(2.2)
-                idle = samples()[len(moving):]
+                idle = samples()[offset:]
                 assert idle and idle[-1] == 0, ('missing idle FPS', idle)
-                print('moving FPS', moving, 'then idle', idle, flush=True)
+                print('idle FPS', idle, flush=True)
             play(120 if args.bench else 12)
             for phase, count in [('dynamic',360), ('static',0), ('scaled',240),
                                  ('hidden',120), ('restored',240)]:

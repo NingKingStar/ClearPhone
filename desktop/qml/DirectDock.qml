@@ -11,7 +11,7 @@ Window {
     readonly property string fpsText: (direct.renderFps < 0 ? "—" : direct.renderFps) + " FPS"
     title: !direct.frameReady || direct.phoneActive || !direct.dockVisible ? controlTitle
            : width < 360 ? fpsText + " · " + controlTitle
-           : controlTitle + " · " + fpsText
+           : controlTitle + " · 渲染 " + fpsText
     transientParent: null
     minimumWidth: 160
     minimumHeight: 180

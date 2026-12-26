@@ -91,6 +91,7 @@ public:
     Q_INVOKABLE void sendNav(const QString &action);
     Q_INVOKABLE void copyText(const QString &text);
     void setDualScreen(bool dualScreen) { m_dualScreen = dualScreen; }
+    void setVideoPreferences(const QString &resolution, int fps);
     bool softwareDecoding() const { return m_softwareDecoding; }
     void setSoftwareDecoding(bool enabled) { m_softwareDecoding = enabled; }
     void close();
@@ -136,6 +137,7 @@ private:
     bool useNative(const QVariantMap &options) const;
     void retryStable();
     QString decoderArgument() const;
+    static int nativeBitRate(int fps, const QString &mode);
     void parseScrcpyLine(const QByteArray &line);
     void checkPlayback();
     void failAudio();
@@ -173,6 +175,8 @@ private:
                               bool includeHidden = false) const;
 
     DeviceStore *m_store = nullptr;
+    QString m_preferredResolution;
+    int m_preferredFps = 0;
     QByteArray m_identitySalt;
     QString m_root;
     QString m_adbPath;

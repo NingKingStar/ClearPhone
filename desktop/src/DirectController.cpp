@@ -191,6 +191,13 @@ DirectController::~DirectController()
     close();
 }
 
+void DirectController::setVideoPreferences(const QString &resolution, int fps)
+{
+    m_preferredResolution = resolution;
+    m_preferredFps = fps;
+    emit profilesChanged();
+}
+
 QVariantList DirectController::profiles() const
 {
     // Old records contain the route used at the last successful connection.
@@ -199,6 +206,11 @@ QVariantList DirectController::profiles() const
     for (auto &value : records) {
         QVariantMap record = value.toMap();
         record.insert(QStringLiteral("audio"), m_audioPreference);
+        // Keep legacy per-device values until the user selects a preference.
+        if (!m_preferredResolution.isEmpty())
+            record.insert(QStringLiteral("res"), m_preferredResolution);
+        if (m_preferredFps)
+            record.insert(QStringLiteral("fps"), m_preferredFps);
         value = record;
     }
     return records;
@@ -852,6 +864,17 @@ void DirectController::takeOverComputer()
     emitStatus();
 }
 
+int DirectController::nativeBitRate(int fps, const QString &mode)
+{
+    // Give native-resolution H.264 more room for text and high-motion detail.
+    // Use a smaller budget on Wi-Fi to avoid excessive queuing.
+    if (fps == 120)
+        return mode == "usb" ? 40000000 : 24000000;
+    if (fps == 60)
+        return mode == "usb" ? 24000000 : 16000000;
+    return 12000000;
+}
+
 int DirectController::targetSize(const QString &resolution, const QString &wmSize) const
 {
     static const QHash<QString, QSize> limits{
@@ -1238,7 +1261,9 @@ bool DirectController::startInternal(const QVariantMap &options, bool resuming)
         // active so its windows remain touchable.
         arguments << QStringLiteral("--stay-awake");
     }
-    if (maxSize > 0)
+    if (resolution == "native")
+        arguments << QStringLiteral("--video-bit-rate=") + QString::number(nativeBitRate(fps, mode));
+    else if (maxSize > 0)
         arguments << QStringLiteral("--max-size=") + QString::number(maxSize);
 
     // This ADB call runs a nested event loop. Complete it before scrcpy can
@@ -2059,7 +2084,10 @@ void DirectController::updateDockWindow()
         const QMargins margins = m_viewer->frameMargins();
         const QSize available = work.size() - QSize(margins.left() + margins.right(),
             margins.top() + margins.bottom() + m_dockHeight);
-        const QSize initial = m_videoSize.scaled((frame.size() / scale).boundedTo(available),
+        // Fit the source to the work area in physical pixels. The standalone
+        // player's initial window can already be downscaled or DPI-adjusted.
+        const auto source = m_activePlan.value("res") == "native" ? m_videoSize : frame.size();
+        const QSize initial = m_videoSize.scaled((source / scale).boundedTo(available),
                                                 Qt::KeepAspectRatio);
         m_viewer->resize(initial.width(), initial.height() + m_dockHeight);
         m_aspect.setFrame(m_viewer, m_videoSize, m_dockHeight);

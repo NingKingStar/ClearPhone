@@ -1,8 +1,8 @@
 # ClearPhone 轻投屏
 
-[下载 Windows x64 便携包](https://github.com/NingKingStar/ClearPhone/releases/download/v0.14.2/ClearPhone-Windows-x64-0.14.2.zip) · [English](README.en.md) · [全部版本](https://github.com/NingKingStar/ClearPhone/releases) · [下载 Android 0.12.1 预览 APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Android-0.12.1-preview.apk)
+[下载 Windows x64 便携包](https://github.com/NingKingStar/ClearPhone/releases/download/v0.14.3/ClearPhone-Windows-x64-0.14.3.zip) · [English](README.en.md) · [全部版本](https://github.com/NingKingStar/ClearPhone/releases) · [下载 Android 0.12.1 预览 APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Android-0.12.1-preview.apk)
 
-在 Windows 上查看并操作自己的 Android 手机。ClearPhone 0.14.2 使用 **Qt 6.8 Quick 与 C++20** 重写桌面端，不再依赖 Node.js、Edge、Chrome 或 .NET/C#。直控成功后任务栏只保留投屏窗口，结束直控后自动返回原设置页。本次发布 Windows 便携包和 Android 0.12.4 源码。由于本地 APK 的签名与已发布的 0.12.1 不同，本次不分发新 APK。已安装的安卓端可继续使用。Android 0.12.4 采用「浅铂金 · Liquid Platinum」双端改版界面，继续兼容原有局域网配对与投屏协议，并在没有硬件 H.264 编码器时改用同画质的软件编码。
+在 Windows 上查看并操作自己的 Android 手机。ClearPhone 0.14.3 使用 **Qt 6.8 Quick 与 C++20** 重写桌面端，不再依赖 Node.js、Edge、Chrome 或 .NET/C#。直控成功后任务栏只保留投屏窗口，结束直控后自动返回原设置页。本次发布 Windows 便携包和 Android 0.12.4 源码。由于本地 APK 的签名与已发布的 0.12.1 不同，本次不分发新 APK。已安装的安卓端可继续使用。Android 0.12.4 采用「浅铂金 · Liquid Platinum」双端改版界面，继续兼容原有局域网配对与投屏协议，并在没有硬件 H.264 编码器时改用同画质的软件编码。
 
 桌面端保留了两条主要使用路径：
 
@@ -17,6 +17,8 @@
 
 **实时帧率**。手机直控窗口的原生标题栏显示电脑播放器每秒绘制的新画面数，每秒更新一次。等待统计时显示「—」，静止时可能显示 0 FPS。这个读数与设置的帧率上限、手机刷新率、显示器最终上屏帧数可能不同。稳定和实验内核均支持。可用 `py desktop/tests/replay.py --fps` 验证动态和静止读数。
 
+**原生画质**。直控原生档保留手机当前的输出分辨率，初次显示时尽量利用电脑可用空间。视频仍经 H.264 有损压缩，窗口缩小时会合并像素。30、60、120 帧档的目标码率分别为无线 12、16、24 Mbps，USB 12、24、40 Mbps。其他分辨率沿用 8 Mbps。无线网络不稳定时可适当调低帧率或分辨率。手动连接已保存设备和自动连接时，明确设置过的直控画质和帧率优先于设备旧记录，未设置的项目沿用原记录。
+
 ## 快速开始
 
 1. 完整解压 Windows x64 便携包，再运行 `ClearPhone.exe`。必须保留同目录的 Qt 与 FFmpeg DLL、`platforms`、`qml` 等 Qt 运行目录，以及 `scrcpy` 文件夹。GitHub 自动生成的源码压缩包不含运行环境。
@@ -25,7 +27,7 @@
 
 ## 手机直控
 
-### 0.14.2 内核选择
+### 0.14.3 内核选择
 
 USB 和无线调试默认继续运行随包的 scrcpy 5.1。另附独立的 C++20 测试播放器 `ClearPhoneNative.exe`。两者共用 Qt 界面、设备管理、键盘与中文输入通道、声音路由策略和原有画质及帧率设置。局域网投屏不受影响。每次直控只启动一个视频播放器。
 
@@ -134,7 +136,7 @@ powershell -ExecutionPolicy Bypass -File .\desktop\package-windows.ps1
 脚本会构建 Release 程序，调用 `windeployqt` 收集 Qt 运行库和 QML 插件，复制四个 FFmpeg DLL、scrcpy、文档和许可，先对暂存目录执行启动检查，再生成：
 
 ```text
-dist\ClearPhone-Windows-x64-0.14.2.zip
+dist\ClearPhone-Windows-x64-0.14.3.zip
 dist\SHA256SUMS.txt
 ```
 

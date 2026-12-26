@@ -194,9 +194,11 @@ int main(int argc, char **argv)
     const auto remote = "/data/local/tmp/clearphone-video-" + id + ".jar";
     const int fps = option(args, "--max-fps=").toInt();
     const int size = option(args, "--max-size=").toInt();
+    const auto rateOption = option(args, "--video-bit-rate=");
+    const int bitRate = rateOption.isEmpty() ? 8000000 : rateOption.toInt();
     const bool audio = args.contains("--require-audio");
     if (!port || args.value(1) != "-s" || serial.isEmpty() || adb.isEmpty() || jar.isEmpty()
-        || fps <= 0 || fps > 120 || size < 0 || size > 16384)
+        || fps <= 0 || fps > 120 || size < 0 || size > 16384 || bitRate <= 0)
         return 3;
 
     QTcpSocket sound;
@@ -217,6 +219,7 @@ int main(int argc, char **argv)
                        "audio_source=output", "audio_codec=opus", audio ? "audio=true" : "audio=false",
                        "control=true", "clipboard_autosync=false", "downsize_on_error=false",
                        "power_on=false", "max_fps=" + QString::number(fps),
+                       "video_bit_rate=" + QString::number(bitRate),
                        "max_size=" + QString::number(size),
                        args.contains("--stay-awake") ? "stay_awake=true" : "stay_awake=false"});
     Window window;
