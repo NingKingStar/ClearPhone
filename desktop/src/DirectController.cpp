@@ -1078,8 +1078,14 @@ void DirectController::retryStable()
             return;
         const QScopedValueRollback<bool> busy(m_busy, true);
         if (!startInternal(plan, resuming)) {
-            m_canRetry = resuming;
-            setNotice(QStringLiteral("原生内核失败，稳定内核未能连接。"));
+            // Native startup cleared paused. Keep the original standby
+            // identity and options, not the one-shot stable retry flags.
+            if (resuming && !m_standbyPlan.isEmpty()) {
+                beginStandby(m_standbyPlan, QStringLiteral("fallback"));
+            } else {
+                m_canRetry = false;
+                setNotice(QStringLiteral("原生内核失败，稳定内核未能连接。"));
+            }
             emit viewEnded();
         }
     });
@@ -1354,6 +1360,15 @@ bool DirectController::startInternal(const QVariantMap &options, bool resuming)
                 return;
             }
             setError(QStringLiteral("scrcpy 启动超时，没有收到可用画面。"));
+            if (m_activePlan.value("resuming").toBool() && m_activePlan.value("stableRetry").toBool()
+                && !m_standbyPlan.isEmpty()) {
+                m_activePlan.clear();
+                stopProcess(true);
+                if (!m_standbyPlan.isEmpty())
+                    beginStandby(m_standbyPlan, QStringLiteral("fallback"));
+                emit viewEnded();
+                return;
+            }
             stopProcess(false);
             setNotice(QStringLiteral("未收到画面，直控已停止。"));
             emitStatus();
@@ -1484,6 +1499,11 @@ void DirectController::processFinished(int exitCode)
     emit dockChanged();
     emit viewEnded();
     m_activePlan.clear();
+    if (!hadFrame && exitCode != 0 && plan.value("resuming").toBool()
+        && plan.value("stableRetry").toBool() && !m_standbyPlan.isEmpty()) {
+        beginStandby(m_standbyPlan, QStringLiteral("fallback"));
+        return;
+    }
     if (hadFrame && (exitCode == 2 || exitCode == 1 && transportLost)) {
         QVariantMap carried = plan;
         carried.remove(QStringLiteral("resuming"));
@@ -1505,10 +1525,16 @@ void DirectController::beginStandby(const QVariantMap &plan, const QString &reas
     m_running = true;
     m_frameReady = false;
     m_canRetry = true;
+    const QString failure = m_error;
     setError({});
-    setNotice(reason == QStringLiteral("locked")
-                  ? QStringLiteral("手机锁屏，画面与触控暂停。解锁后点击“恢复连接”。")
-                  : QStringLiteral("手机暂不可达，已保留当前会话。设备恢复后点击“恢复连接”。"));
+    if (reason == QStringLiteral("fallback")) {
+        setNotice((failure.isEmpty() ? QStringLiteral("稳定内核未能连接。") : failure)
+                  + QStringLiteral("已保留原会话，请点击“恢复直控”重试。"));
+    } else {
+        setNotice(reason == QStringLiteral("locked")
+                      ? QStringLiteral("手机锁屏，画面与触控暂停。解锁后点击“恢复连接”。")
+                      : QStringLiteral("手机暂不可达，已保留当前会话。设备恢复后点击“恢复连接”。"));
+    }
     emitStatus();
 }
 

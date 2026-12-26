@@ -414,6 +414,8 @@ private slots:
     void directDisplayProbe();
     void directWindowLayout();
     void nativeProtocol();
+    void nativeResumeFallback_data();
+    void nativeResumeFallback();
     void savedDirectAudio();
     void directAudioFailure();
     void directAudioPlayback();
@@ -1496,6 +1498,112 @@ void ClearPhoneTests::nativeProtocol()
     direct.stop();
     QCoreApplication::processEvents();
     QCOMPARE(ended.size(), 1);
+}
+
+void ClearPhoneTests::nativeResumeFallback_data()
+{
+    QTest::addColumn<QString>("mode");
+    QTest::addColumn<QByteArray>("fallbackState");
+    for (const QString &mode : {QStringLiteral("usb"), QStringLiteral("wireless")}) {
+        QTest::newRow(qPrintable(mode + "-retry")) << mode << QByteArray("offline");
+        QTest::newRow(qPrintable(mode + "-early-exit")) << mode << QByteArray("exit");
+        QTest::newRow(qPrintable(mode + "-success")) << mode << QByteArray("online");
+    }
+    QTest::newRow("wireless-timeout") << QStringLiteral("wireless") << QByteArray("timeout");
+}
+
+void ClearPhoneTests::nativeResumeFallback()
+{
+#ifdef Q_OS_WIN
+    QFETCH(QString, mode);
+    QFETCH(QByteArray, fallbackState);
+    const bool mustRetry = fallbackState != "online";
+    const auto previous = qgetenv("CP_TEST_RESUME");
+    const auto core = qgetenv("CLEARPHONE_DIRECT_CORE");
+    const auto restore = qScopeGuard([previous, core] {
+        if (previous.isNull())
+            qunsetenv("CP_TEST_RESUME");
+        else
+            qputenv("CP_TEST_RESUME", previous);
+        if (core.isNull())
+            qunsetenv("CLEARPHONE_DIRECT_CORE");
+        else
+            qputenv("CLEARPHONE_DIRECT_CORE", core);
+    });
+    qputenv("CP_TEST_RESUME", "online");
+    qputenv("CLEARPHONE_DIRECT_CORE", "native");
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    QVERIFY(QDir(directory.path()).mkdir("scrcpy"));
+    const auto stub = QDir(QCoreApplication::applicationDirPath()).filePath("SyntheticAdb.exe");
+    DeviceStore store(directory.filePath("devices.json"));
+    QWindow host;
+    DirectController direct(&store);
+    direct.setViewer(&host);
+    direct.setDualScreen(true);
+    direct.setSoftwareDecoding(true);
+    direct.m_root = directory.path();
+    direct.m_available = true;
+    direct.m_adbPath = direct.m_scrcpyPath = stub;
+    direct.m_serverPath = directory.filePath("unused-server");
+    direct.m_adbServer = new QProcess(&direct);
+    direct.m_adbServer->start(stub, {"--wait"});
+    QVERIFY(direct.m_adbServer->waitForStarted());
+    direct.m_adbPort = 1; // No socket is opened. SyntheticAdb rejects all pushes.
+
+    const QString profile = store.identify(mode, "DEMO123", {}, {});
+    const QVariantMap original{{"mode", mode}, {"serial", "OLD"}, {"profileId", profile},
+                               {"res", "native"}, {"fps", 120}, {"audio", "phone"},
+                               {"dualScreen", true}, {"remember", true}, {"auto", false}};
+    direct.beginStandby(original, "offline");
+    QSignalSpy ended(&direct, &DirectController::viewEnded);
+    QSignalSpy ready(&direct, &DirectController::firstFrame);
+    QVERIFY(direct.retry());
+    QVERIFY(direct.m_activePlan.value("native").toBool());
+    QVERIFY(direct.m_activePlan.value("resuming").toBool());
+    QVERIFY(direct.running() && !direct.paused() && !direct.canRetry());
+
+    // Native startup fails with exit code 3. Change what the next ADB
+    // enumeration sees before the queued stable retry runs.
+    if (mustRetry) {
+        bool notified = false;
+        QObject observer;
+        connect(&direct, &DirectController::statusChanged, &observer, [&] {
+            if (direct.running() && direct.paused() && direct.canRetry() && !direct.frameReady())
+                notified = true;
+        });
+        qputenv("CP_TEST_RESUME", fallbackState);
+        QTRY_COMPARE_WITH_TIMEOUT(ended.size(), 1, fallbackState == "timeout" ? 16000 : 5000);
+        QVERIFY(!direct.m_scrcpy);
+        QVERIFY(direct.running() && direct.paused() && direct.canRetry());
+        QVERIFY(!direct.frameReady() && notified);
+        QVERIFY(direct.error().isEmpty());
+        QVERIFY(direct.notice().contains(QStringLiteral("恢复直控")));
+        QCOMPARE(direct.m_standbyPlan, original);
+        QVERIFY(ready.isEmpty());
+        qputenv("CP_TEST_RESUME", "other");
+        QVERIFY(!direct.retry());
+        QVERIFY(direct.paused() && direct.canRetry());
+        QCOMPARE(direct.m_standbyPlan, original);
+        qputenv("CP_TEST_RESUME", "online");
+        QVERIFY(direct.retry());
+    }
+    QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 1, 5000);
+    QCOMPARE(ended.size(), int(mustRetry));
+    QVERIFY(direct.running() && direct.frameReady() && !direct.paused() && !direct.canRetry());
+    QVERIFY(direct.m_scrcpy && direct.m_scrcpy->program() == stub);
+    QVERIFY(direct.m_scrcpy->arguments().contains("--hwdec=disabled"));
+    QVERIFY(direct.m_activePlan.value("stableRetry").toBool());
+    QVERIFY(direct.m_activePlan.value("resuming").toBool());
+    QVERIFY(!direct.m_activePlan.value("native").toBool());
+    QCOMPARE(direct.m_activePlan.value("serial").toString(),
+             mode == "usb" ? QString("SYNTHETIC") : QString("192.0.2.1:4567"));
+    for (const auto &key : {"profileId", "mode", "res", "fps", "audio", "dualScreen", "remember", "auto"})
+        QCOMPARE(direct.m_activePlan.value(key), original.value(key));
+    QVERIFY(store.list().isEmpty());
+#else
+    QSKIP("Windows only");
+#endif
 }
 
 void ClearPhoneTests::directWindowLayout()

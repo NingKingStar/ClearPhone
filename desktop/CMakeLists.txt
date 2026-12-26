@@ -143,6 +143,9 @@ add_executable(ClearPhoneTests
     src/VideoItem.cpp
     tests/tst_clearphone.cpp
 )
+if(WIN32)
+    add_dependencies(ClearPhoneTests ClearPhoneNative SyntheticAdb)
+endif()
 target_link_libraries(ClearPhoneTests PRIVATE
     clearphone_core
     Qt6::Test

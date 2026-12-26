@@ -5,6 +5,44 @@
 // Replay only. No device discovery, shell execution or port forwarding.
 int main(int argc, char **argv)
 {
+    // Controller recovery tests use the real native helper, but never
+    // authorize a push or connect to an actual ADB transport.
+    char state[32]{};
+    if (GetEnvironmentVariableA("CP_TEST_RESUME", state, sizeof(state))) {
+        if (argc == 2 && !strcmp(argv[1], "--wait")) {
+            Sleep(30000);
+            return 0;
+        }
+        if (argc >= 2 && !strcmp(argv[1], "devices")) {
+            puts("List of devices attached");
+            if (strcmp(state, "offline")) {
+                puts("SYNTHETIC\tdevice model:demo transport_id:1");
+                puts("192.0.2.1:4567\tdevice model:demo transport_id:2");
+            }
+            return 0;
+        }
+        if (argc < 4 || strcmp(argv[1], "-s"))
+            return 1;
+        if (!strcmp(argv[3], "--mouse=sdk")) {
+            if (!strcmp(state, "exit"))
+                return 1;
+            if (strcmp(state, "timeout")) {
+                puts("INFO: Texture: 1080x2400");
+                fflush(stdout);
+            }
+            Sleep(30000);
+            return 0;
+        }
+        if (argc < 6 || strcmp(argv[3], "shell"))
+            return 1;
+        if (!strcmp(argv[4], "dumpsys"))
+            puts("KeyguardServiceDelegate\n  showing=false\n  inputRestricted=false");
+        else if (!strcmp(argv[5], "ro.build.version.sdk"))
+            puts("35");
+        else if (!strcmp(argv[5], "ro.serialno"))
+            puts(!strcmp(state, "other") ? "OTHER" : "DEMO123");
+        return 0;
+    }
     if (argc == 3 && !strcmp(argv[1], "--host")) {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         const auto window = CreateWindowExA(WS_EX_TOPMOST, "STATIC", argv[2],
