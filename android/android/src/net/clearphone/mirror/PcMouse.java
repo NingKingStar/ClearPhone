@@ -7,16 +7,16 @@ import android.widget.FrameLayout;
 
 // A child per control lets Android split fingers between the desktop, buttons and palm.
 final class PcMouse extends FrameLayout {
-    static final int LEFT = 0, RIGHT = 1, WHEEL = 2, PAD = 3, MODE = 4, GRIP = 5, FOLD = 6, OPEN = 7;
+    static final int LEFT = 0, RIGHT = 1, WHEEL = 2, PAD = 3, SWAP = 4, GRIP = 5, FOLD = 6, OPEN = 7;
     static final int KEYS = 8, SHORTCUTS = 9, INPUT = 10;
     private static final int[][] ZONES = {
         {0, 0, 59, 79}, {99, 0, 158, 79}, {59, 0, 99, 79}, {0, 79, 158, 151},
-        {0, 203, 56, 249}, {56, 203, 104, 249}, {104, 203, 158, 249}, {0, 0, 46, 46},
+        {0, 203, 48, 249}, {48, 203, 112, 249}, {112, 203, 158, 249}, {0, 0, 46, 46},
         {0, 151, 51, 203}, {51, 151, 107, 203}, {107, 151, 158, 203}
     };
     private static final String[] LABELS = {
         "左键，按住滑动可拖拽", "右键，按住滑动可拖拽", "滚轮，上下滑动或轻点中键", "触控区，滑动移动指针，轻点左击",
-        "切换触控和相对鼠标", "移动虚拟鼠标，轻点打开设置", "收起虚拟鼠标", "展开虚拟鼠标，拖动可换边",
+        "换边，轻点移到另一侧", "移动虚拟鼠标，轻点打开设置", "收起虚拟鼠标", "展开虚拟鼠标，拖动可换边",
         "按键，打开虚拟键盘", "快捷键，打开组合键面板", "输入，发送文字到电脑"
     };
     private final PcActivity ui;
@@ -24,6 +24,8 @@ final class PcMouse extends FrameLayout {
     private final Part[] parts = new Part[ZONES.length];
     private final PcMouseSkin skin = new PcMouseSkin();
     boolean expanded;
+    boolean accelerate;
+    private Part moving;
     int scalePercent, idlePercent;
     private float unit, xFraction, yFraction;
     private String orientation;
@@ -41,6 +43,7 @@ final class PcMouse extends FrameLayout {
         prefs = a.getPreferences(0);
         scalePercent = prefs.getInt("mouseScale", 100);
         idlePercent = prefs.getInt("mouseIdle", 82);
+        accelerate = prefs.getBoolean("mousePadBoost", true);
         setVisibility(GONE);
         setWillNotDraw(false);
         setClickable(true); // Consume gutters, including touches between rounded keys.
@@ -76,7 +79,6 @@ final class PcMouse extends FrameLayout {
         }
         for (int i = 0; i < parts.length; i++)
             parts[i].setVisibility((i == OPEN) != expanded ? VISIBLE : GONE);
-        parts[MODE].setContentDescription(ui.touch.mode == 0 ? "切换至相对鼠标" : "切换至直接触控");
         setVisibility(VISIBLE);
         place();
         brighten();
@@ -89,6 +91,10 @@ final class PcMouse extends FrameLayout {
         removeCallbacks(fade);
     }
     void clearTouches() {
+        if (moving != null) {
+            moving = null;
+            place();
+        }
         for (Part p : parts)
             p.clear();
         invalidate();
@@ -173,16 +179,18 @@ final class PcMouse extends FrameLayout {
             View h = ui.handle;
             if (h != null && h.getVisibility() == VISIBLE && h.getWidth() > 0) {
                 int gap = ui.d(6);
-                float beside = h.getX() - getLayoutParams().width - gap;
+                float before = h.getX() - getLayoutParams().width - gap;
+                float after = h.getX() + h.getWidth() + gap;
                 float above = h.getY() - getLayoutParams().height - gap;
                 float below = h.getY() + h.getHeight() + gap;
-                if (px > beside && py > above && py < below) {
-                    // Keep the snapped edge when a small vertical nudge clears the handle.
+                if (px > before && px < after && py > above && py < below) {
+                    float beside = before >= left && (after > right || px - before < after - px) ? before : after;
                     float nearest = above >= top && (below > bottom || py - above < below - py) ? above : below;
-                    if (nearest <= bottom && (beside < left || Math.abs(py - nearest) < px - beside))
+                    if (nearest <= bottom && (px == left || px == right || beside > right ||
+                                              Math.abs(py - nearest) < Math.abs(px - beside)))
                         py = nearest;
                     else
-                        px = Math.max(left, beside);
+                        px = limit(beside, left, right);
                 }
             }
         }
@@ -200,9 +208,9 @@ final class PcMouse extends FrameLayout {
     @Override
     protected void onDraw(Canvas c) {
         super.onDraw(c);
-        int flags = 0;
+        int flags = moving == null ? 0 : 1 << GRIP;
         for (Part p : parts)
-            if (p.active)
+            if (p.active && (moving == null || p.kind == OPEN))
                 flags |= 1 << p.kind;
         skin.draw(c, unit, expanded, flags, ui.touch.mode, parts[WHEEL].wheelOffset);
     }
@@ -211,8 +219,8 @@ final class PcMouse extends FrameLayout {
         final int kind;
         int finger = -1;
         boolean active, moved, holding, suppressed;
-        float startX, startY, previousX, previousY, anchorX, anchorY, wheelOffset;
-        long startTime;
+        float startX, startY, previousX, previousY, wheelOffset;
+        long startTime, sampleTime;
         private final Runnable holdWheel = () -> {
             if (active && !moved && usable()) {
                 holding = true;
@@ -247,9 +255,10 @@ final class PcMouse extends FrameLayout {
             case FOLD:
                 show(kind == OPEN);
                 break;
-            case MODE:
-                ui.touch.mode(1 - ui.touch.mode);
-                show(true);
+            case SWAP:
+                position(PcMouse.this.getX() < (left + right) * .5f ? right : left,
+                         PcMouse.this.getY(), true);
+                rememberPosition();
                 break;
             case GRIP:
                 ui.touch.release();
@@ -272,6 +281,8 @@ final class PcMouse extends FrameLayout {
             if (!usable())
                 return true;
             int a = e.getActionMasked();
+            if (a == MotionEvent.ACTION_DOWN && moving != null && kind != PAD)
+                return true;
             if (a == MotionEvent.ACTION_DOWN)
                 finger = e.getPointerId(0);
             int index = e.findPointerIndex(finger);
@@ -286,16 +297,14 @@ final class PcMouse extends FrameLayout {
                 active = true;
                 startX = previousX = x;
                 startY = previousY = y;
-                startTime = e.getEventTime();
-                anchorX = PcMouse.this.getX();
-                anchorY = PcMouse.this.getY();
+                startTime = sampleTime = e.getEventTime();
                 if (kind == LEFT || kind == RIGHT) {
                     holding = true;
                     press(true);
                     if (parts[PAD].active)
                         parts[PAD].suppressed = true;
                 } else if (kind == PAD)
-                    suppressed = ui.touch.mouseHeld();
+                    suppressed = moving != null || ui.touch.mouseHeld();
                 else if (kind == WHEEL)
                     postDelayed(holdWheel, 380);
                 PcMouse.this.invalidate();
@@ -307,12 +316,22 @@ final class PcMouse extends FrameLayout {
                              (a == MotionEvent.ACTION_UP && (e.getFlags() & MotionEvent.FLAG_CANCELED) != 0);
             if (!cancel && (a == MotionEvent.ACTION_MOVE || a == MotionEvent.ACTION_UP)) {
                 float dx = x - startX, dy = y - startY;
-                if (!moved && Math.hypot(dx, dy) >= ui.d(kind == PAD ? 2 : 4))
+                boolean local = kind != LEFT && kind != RIGHT && kind != WHEEL && kind != PAD;
+                if (!moved && Math.hypot(dx, dy) >= ui.d(kind == PAD ? 2 : local ? 6 : 4))
                     moved = true;
                 if (moved) {
-                    if (kind == GRIP || kind == OPEN)
-                        position(anchorX + dx, anchorY + dy, false);
-                    else if (kind == WHEEL && !holding) {
+                    if (local) {
+                        // Both bottom rows double as handles. A swipe never invokes the tapped command.
+                        if (moving == null && !suppressed && !parts[WHEEL].active) {
+                            moving = this;
+                            for (Part p : parts)
+                                if (p != this && p.active)
+                                    p.suppressed = true;
+                            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                        }
+                        if (moving == this)
+                            position(PcMouse.this.getX() + x - previousX, PcMouse.this.getY() + y - previousY, false);
+                    } else if (kind == WHEEL && !holding) {
                         removeCallbacks(holdWheel);
                         float step = ui.d(12);
                         wheelOffset += (previousY - y) / step;
@@ -321,8 +340,19 @@ final class PcMouse extends FrameLayout {
                             ui.touch.send("op", "scroll", "k", 120 * Math.max(-10, Math.min(10, ticks)));
                             wheelOffset -= ticks;
                         }
-                    } else if (kind == PAD || holding)
-                        ui.touch.relative(x - previousX, y - previousY);
+                    } else if (kind == PAD || holding) {
+                        float mx = x - previousX, my = y - previousY;
+                        float gain = 1;
+                        if (kind == PAD && accelerate && !ui.touch.mouseHeld()) {
+                            // Distance in dp per ms. Fine movement and button drags stay linear.
+                            float speed = (float)Math.hypot(mx, my) / getResources().getDisplayMetrics().density /
+                                          Math.max(4L, e.getEventTime() - sampleTime);
+                            float t = limit((speed - .28f) / .72f, 0, 1);
+                            gain += 1.5f * t * t * (3 - 2 * t);
+                        }
+                        ui.touch.relative(mx * gain, my * gain);
+                    }
+                    sampleTime = e.getEventTime();
                     previousX = x;
                     previousY = y;
                     PcMouse.this.invalidate();
@@ -332,7 +362,8 @@ final class PcMouse extends FrameLayout {
                 boolean click = !cancel && !moved && !holding && !suppressed;
                 if (holding)
                     press(false);
-                if (moved && (kind == OPEN || kind == GRIP)) {
+                if (moving == this) {
+                    moving = null;
                     if (cancel)
                         place();
                     else

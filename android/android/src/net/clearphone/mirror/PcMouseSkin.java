@@ -128,6 +128,38 @@ final class PcMouseSkin {
         tool(c, PcMouse.SHORTCUTS, shortcuts, 79, "快捷键");
         tool(c, PcMouse.INPUT, input, 130, "输入");
     }
+    private void bottomRow(Canvas c, int flags, boolean dragging) {
+        boolean swap = !dragging && on(flags, PcMouse.SWAP);
+        boolean fold = !dragging && on(flags, PcMouse.FOLD);
+        if (swap)
+            box(c, 10, 205, 37, 35, 16, GRAPHITE_TOP);
+        int ink = swap ? SURFACE : MUTED;
+        c.save();
+        c.translate(28.5f, 214);
+        brush(ink, 1.6f);
+        for (int i = 0; i < 2; i++) {
+            c.drawLine(-8, -3, 8, -3, p);
+            c.drawLine(8, -3, 4.5f, -6.5f, p);
+            c.drawLine(8, -3, 4.5f, .5f, p);
+            c.rotate(180);
+        }
+        c.restore();
+        label(c, "换边", 28.5f, 230, 11.5f, ink);
+
+        box(c, 50, 206, 60, 35, 15, HAIR);
+        box(c, 50, 205, 60, 35, 15, dragging ? GRAPHITE_TOP : SHELL);
+        brush(dragging ? 0xfff4ce89 : FAINT, 0);
+        for (int col = 0; col < 5; col++)
+            for (int row = 0; row < 2; row++)
+                c.drawCircle(70 + col * 5, 212 + row * 4.5f, 1.35f, p);
+        label(c, "拖动", 80, 230, 11.5f, dragging ? SURFACE : GRAPHITE_TOP);
+
+        if (fold)
+            box(c, 112, 205, 36, 35, 16, GRAPHITE_TOP);
+        ink = fold ? SURFACE : MUTED;
+        chevron(c, 130, 212, 6, 1, ink);
+        label(c, "收起", 130, 230, 11.5f, ink);
+    }
     void draw(Canvas c, float unit, boolean expanded, int flags, int mode, float offset) {
         c.save();
         c.scale(unit, unit);
@@ -193,8 +225,11 @@ final class PcMouseSkin {
         p.setShader(track);
         c.drawRoundRect(5, 80, 153, 150, 15, 15, p);
         p.setShader(null);
-        if (pad)
-            box(c, 5, 80, 148, 70, 15, 0x1812151c);
+        if (pad) {
+            box(c, 5, 80, 148, 70, 15, COPPER_SOFT);
+            brush(COPPER_BORDER, 1.25f);
+            c.drawRoundRect(5.75f, 80.75f, 152.25f, 149.25f, 14.25f, 14.25f, p);
+        }
         for (int i = 0; i < 2; i++)
             for (int col = 0; col < 3; col++)
                 for (int row = 0; row < 4; row++) {
@@ -205,25 +240,17 @@ final class PcMouseSkin {
         c.save();
         c.translate(79, 105);
         for (int i = 0; i < 4; ++i) {
-            chevron(c, 0, -6, 4, -1, ink);
+            chevron(c, 0, pad ? -8 : -6, 4, -1, ink);
             c.rotate(90);
         }
-        brush(ink, 0);
-        c.drawCircle(0, 0, 2.3f, p);
+        brush(pad ? COPPER : ink, 0);
+        c.drawCircle(0, 0, pad ? 3.3f : 2.3f, p);
         c.restore();
         label(c, "移动指针", 79, 131, 12, ink);
-        toolRow(c, flags);
-        c.translate(0, 52);
-        boolean switchMode = on(flags, PcMouse.MODE);
-        box(c, 12, 159, 46, 27, 14, switchMode ? GRAPHITE_TOP : SURFACE);
-        label(c, mode == 1 ? "鼠标" : "触控", 35, 172.5f, 12, switchMode ? SURFACE : GRAPHITE);
-        brush(on(flags, PcMouse.GRIP) ? INK : FAINT, 0);
-        for (int i = 0; i < 4; ++i)
-            for (int j = 0; j < 2; ++j)
-                c.drawCircle(72 + 6 * i, 169 + 6 * j, 1.65f, p);
-        if (on(flags, PcMouse.FOLD))
-            box(c, 111, 157, 30, 30, 15, SURFACE);
-        chevron(c, 126, 170, 7, 1, INK);
+        // Once the panel starts moving, the grip takes over the press feedback.
+        boolean dragging = on(flags, PcMouse.GRIP);
+        toolRow(c, dragging ? 0 : flags);
+        bottomRow(c, flags, dragging);
         c.restore();
     }
     private static final float[] CORNERS = {35, 35, 35, 35, 11, 11, 11, 11};

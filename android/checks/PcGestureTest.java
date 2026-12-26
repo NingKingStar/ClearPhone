@@ -161,6 +161,69 @@ public final class PcGestureTest extends Instrumentation {
         check(j.getBoolean("relative") && j.getInt("y") == 0, "relative movement");
         return j.getInt("x");
     }
+    private int padSwipe(int distance) throws Exception {
+        PointF start = part(PcMouse.PAD), end = new PointF(start.x + ui.d(distance), start.y);
+        PointF before = center(ui.mouse);
+        stageEvent(ACTION_DOWN, start);
+        stageEvent(ACTION_MOVE, end); // Each swipe takes the same 24 ms.
+        stageEvent(ACTION_UP, end);
+        int dx = takeDelta();
+        check(center(ui.mouse).equals(before), "pointer movement must not move the panel");
+        expect();
+        return dx;
+    }
+    private void moveMousePanel(int id, boolean cancel) throws Exception {
+        boolean expanded = ui.mouse.expanded;
+        PointF start = part(id), before = center(ui.mouse);
+        int w = ui.stage.getWidth();
+        PointF end = new PointF(w * (before.x < w / 2f ? .95f : .05f), start.y);
+        stageEvent(ACTION_DOWN, start);
+        stageEvent(ACTION_MOVE, end);
+        check(Math.abs(center(ui.mouse).x - before.x) > ui.d(4), "panel did not follow drag " + id);
+        stageEvent(cancel ? ACTION_CANCEL : ACTION_UP, end);
+        layoutStage();
+        check(ui.mouse.expanded == expanded && !ui.deckOpen() && ui.mouse.isShown(),
+              "panel drag fired a command " + id);
+        PointF after = center(ui.mouse);
+        if (cancel)
+            check(Math.hypot(after.x - before.x, after.y - before.y) <= 1, "cancel restores mouse position");
+        else
+            check((after.x - before.x) * Math.signum(end.x - start.x) > ui.d(4), "panel drop " + id);
+        expect();
+    }
+    private void independentMotion() throws Exception {
+        PointF pad = part(PcMouse.PAD), grip = part(PcMouse.GRIP), start = center(ui.mouse);
+        float inward = start.x < ui.stage.getWidth() / 2f ? 1 : -1;
+        PointF shift = new PointF(grip.x + inward * ui.d(28), grip.y);
+        PointF point = new PointF(pad.x - inward * ui.d(5), pad.y);
+        stageEvent(ACTION_DOWN, pad);
+        stageEvent(SECOND_DOWN, pad, grip);
+        stageEvent(ACTION_MOVE, pad, shift);
+        check((center(ui.mouse).x - start.x) * inward > ui.d(20), "second finger moves panel");
+        expect();
+        stageEvent(ACTION_MOVE, point, shift);
+        check(takeDelta() == -inward * ui.d(5), "pointer follows only the pad finger");
+        stageEvent(SECOND_UP, point, shift);
+        stageEvent(ACTION_UP, point);
+        expect();
+    }
+    private void moveMenu() throws Exception {
+        PointF handle = center(ui.handle);
+        PointF opposite = new PointF(ui.stage.getWidth() - handle.x, handle.y);
+        stageEvent(ACTION_DOWN, handle);
+        stageEvent(ACTION_MOVE, opposite);
+        stageEvent(ACTION_UP, opposite);
+        layoutStage();
+        check(Math.abs(center(ui.handle).x - opposite.x) < ui.d(2), "menu handle changes edges");
+        check(!ui.menu.isShown(), "dragging the handle activated menu");
+        expectNoInput();
+        openMenu();
+        check((center(ui.menu).x - center(ui.handle).x) * (handle.x - opposite.x) > 0,
+              "menu must open toward the desktop");
+        ui.onBackPressed();
+        layoutStage();
+        expectNoInput();
+    }
     // Dispatch through the real view hierarchy so Android splits each finger
     // between the floating mouse, shortcut bar and desktop as it would on screen.
     private void exerciseMouse() throws Exception {
@@ -168,25 +231,28 @@ public final class PcGestureTest extends Instrumentation {
         touch.mouseSpeed = 100;
         ui.stage.setVisibility(View.VISIBLE);
         ui.menu.setVisibility(View.GONE);
+        ui.link.screens = new String[] {"Test display"};
+        ui.connected(ui.link);
         ui.quickBar.setVisibility(View.VISIBLE);
         ui.mouse.show(true);
         layoutStage();
         expectNoInput();
         PointF left = part(PcMouse.LEFT), right = part(PcMouse.RIGHT);
-        PointF end = new PointF(left.x + ui.d(18), left.y);
+        PointF end = new PointF(left.x + ui.d(36), left.y);
         stageEvent(ACTION_DOWN, left);
         expect("button0+");
         stageEvent(ACTION_MOVE, end);
-        check(takeDelta() > 0, "left drag moves right while held");
+        check(takeDelta() == ui.d(36), "left drag must not accelerate");
         stageEvent(ACTION_UP, end);
         expect("button0-");
 
         // A second finger resting on the same key must not take over its drag.
         stageEvent(ACTION_DOWN, left);
-        stageEvent(SECOND_DOWN, left, end);
-        stageEvent(ACTION_POINTER_UP, left, end);
+        PointF sameKey = new PointF(left.x + ui.d(8), left.y);
+        stageEvent(SECOND_DOWN, left, sameKey);
+        stageEvent(ACTION_POINTER_UP, left, sameKey);
         expect("button0+", "button0-");
-        MotionEvent last = fingersWithIds(ACTION_UP, elapsed + 24, 0, 1, end.x, end.y);
+        MotionEvent last = fingersWithIds(ACTION_UP, elapsed + 24, 0, 1, sameKey.x, sameKey.y);
         try {
             ui.stage.dispatchTouchEvent(last);
         } finally {
@@ -194,13 +260,21 @@ public final class PcGestureTest extends Instrumentation {
         }
         expectNoInput();
 
+        check(ui.mouse.accelerate, "pad acceleration defaults on");
+        check(padSwipe(5) == ui.d(5), "fine pointer motion must remain precise");
+        check(padSwipe(36) >= 2 * ui.d(36), "fast pad motion accelerates");
+        ui.mouse.accelerate = false;
+        check(padSwipe(36) == ui.d(36), "disabled acceleration restores linear motion");
+        ui.mouse.accelerate = true;
         PointF pad = part(PcMouse.PAD), moved = new PointF(pad.x + ui.d(20), pad.y);
         stageEvent(ACTION_DOWN, left);
         stageEvent(SECOND_DOWN, left, pad);
+        expect("button0+");
         stageEvent(ACTION_MOVE, left, moved);
+        check(takeDelta() == ui.d(20), "pad drag with a held button stays linear");
         stageEvent(SECOND_UP, left, moved);
         stageEvent(ACTION_UP, left);
-        expect("button0+", "move", "button0-");
+        expect("button0-");
         tapPart(PcMouse.PAD);
         expect("button0+", "button0-");
 
@@ -233,30 +307,45 @@ public final class PcGestureTest extends Instrumentation {
         tapPart(PcMouse.RIGHT);
         expect("button1+", "button1-");
 
-        PointF mode = part(PcMouse.MODE);
+        PointF handle = center(ui.handle);
         stageEvent(ACTION_DOWN, left);
         expect("button0+");
-        stageEvent(SECOND_DOWN, left, mode);
-        stageEvent(SECOND_UP, left, mode);
-        check(touch.mode == 1, "switch to relative mode");
+        stageEvent(SECOND_DOWN, left, handle);
+        stageEvent(SECOND_UP, left, handle);
+        layoutStage();
         expectReleased("button0-");
+        clickLabel(ui.menu, "相对鼠标");
+        check(touch.mode == 1 && ui.mouse.expanded, "switch to relative mode");
         stageEvent(ACTION_MOVE, end);
         stageEvent(ACTION_UP, end);
         expectNoInput();
-        tapPart(PcMouse.MODE);
+        openMenu();
+        clickLabel(ui.menu, "直接触控");
         check(touch.mode == 0, "switch to direct mode");
+        if (!ui.mouse.expanded) {
+            tapPart(PcMouse.OPEN);
+            layoutStage();
+        }
+        expectNoInput();
 
-        PointF grip = part(PcMouse.GRIP);
-        int w = ui.stage.getWidth(), h = ui.stage.getHeight();
-        PointF target = new PointF(w * (grip.x < w / 2f ? .85f : .15f), h * (grip.y < h / 2f ? .8f : .2f));
-        stageEvent(ACTION_DOWN, grip);
-        stageEvent(ACTION_MOVE, target);
-        stageEvent(ACTION_UP, target);
-        PointF after = part(PcMouse.GRIP);
-        check(Math.hypot(after.x - grip.x, after.y - grip.y) > ui.d(4), "grip moves panel");
+        tapPart(PcMouse.SWAP);
+        float side = center(ui.mouse).x - ui.stage.getWidth() / 2f;
+        tapPart(PcMouse.SWAP);
+        check(side * (center(ui.mouse).x - ui.stage.getWidth() / 2f) < 0 && touch.mode == 0,
+              "swap edges without changing input mode");
+        expect();
+        moveMousePanel(PcMouse.SHORTCUTS, true);
+        independentMotion();
+        moveMenu();
+        moveMenu();
+        for (int id : new int[] {PcMouse.GRIP, PcMouse.SHORTCUTS, PcMouse.KEYS, PcMouse.INPUT,
+                                 PcMouse.FOLD, PcMouse.SWAP})
+            moveMousePanel(id, false);
         tapPart(PcMouse.FOLD);
         layoutStage();
         check(!ui.mouse.expanded, "fold floating mouse");
+        expectNoInput();
+        moveMousePanel(PcMouse.OPEN, false);
         tapPart(PcMouse.OPEN);
         layoutStage();
         check(ui.mouse.expanded && ui.mouse.part(PcMouse.LEFT).isShown(), "expand floating mouse");
@@ -374,7 +463,6 @@ public final class PcGestureTest extends Instrumentation {
         }
     }
     private void exerciseKeyMenus() throws Exception {
-        ui.link.screens = new String[] {"Test display"};
         ui.connected(ui.link);
         ui.quickBar.setVisibility(View.VISIBLE);
         ui.mouse.show(true);

@@ -35,6 +35,8 @@ public final class PcActivity extends Activity {
     TextView status, stats;
     LinearLayout nearby, bar, editBar, quickBar;
     Button handle;
+    boolean menuLeft;
+    float menuOffset;
     Spinner height, fps, rate;
     CheckBox control, audio, mute, adaptive;
     boolean syncing, choosing, resumed;
@@ -172,30 +174,48 @@ public final class PcActivity extends Activity {
         handle.setPadding(0, 0, 0, 0);
         handle.setTextSize(18);
         handle.setElevation(d(9));
-        handle.setContentDescription("操作菜单，按住上下拖动");
+        menuLeft = getPreferences(0).getBoolean("pcMenuLeft", false);
+        menuOffset = getPreferences(0).getFloat("pcMenuOffset", 0);
+        handle.setContentDescription("操作菜单，拖动到屏幕任一侧");
         handle.setOnTouchListener(new View.OnTouchListener() {
-            float start, offset;
+            float start, startX, offset, anchor;
             boolean moved;
             public boolean onTouch(View v, MotionEvent e) {
                 switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     start = e.getRawY();
+                    startX = e.getRawX();
                     offset = v.getTranslationY();
+                    anchor = v.getX();
                     moved = false;
                     break;
                 case MotionEvent.ACTION_MOVE:
-                    float dy = e.getRawY() - start;
-                    moved |= Math.abs(dy) > d(6);
-                    if (moved)
-                        v.setTranslationY(PcTouch.clamp(offset + dy, handleLimit()));
-                    break;
                 case MotionEvent.ACTION_UP:
+                    float dy = e.getRawY() - start, dx = e.getRawX() - startX;
+                    moved |= Math.hypot(dx, dy) > d(6);
+                    if (moved) {
+                        v.setX(Math.max(d(8), Math.min(stage.getWidth() - v.getWidth() - d(8), anchor + dx)));
+                        v.setTranslationY(PcTouch.clamp(offset + dy, handleLimit()));
+                    }
+                    if (e.getActionMasked() != MotionEvent.ACTION_UP)
+                        break;
+                    if ((e.getFlags() & MotionEvent.FLAG_CANCELED) != 0) {
+                        placeMenu();
+                        break;
+                    }
                     if (!moved)
                         v.performClick();
-                    else
+                    else {
+                        menuLeft = v.getX() + v.getWidth() / 2f < stage.getWidth() / 2f;
+                        menuOffset = v.getTranslationY() / Math.max(1, handleLimit());
+                        getPreferences(0).edit().putBoolean("pcMenuLeft", menuLeft)
+                            .putFloat("pcMenuOffset", menuOffset).apply();
+                        placeMenu();
                         mouse.place();
+                    }
                     break;
                 case MotionEvent.ACTION_CANCEL:
+                    placeMenu();
                     mouse.place();
                     break;
                 }
@@ -203,7 +223,7 @@ public final class PcActivity extends Activity {
             }
         });
         FrameLayout.LayoutParams hp =
-            new FrameLayout.LayoutParams(d(46), d(46), Gravity.END | Gravity.CENTER_VERTICAL);
+            new FrameLayout.LayoutParams(d(46), d(46), Gravity.RIGHT | Gravity.CENTER_VERTICAL);
         hp.rightMargin = d(8);
         stage.addView(handle, hp);
         mouse = new PcMouse(this);
@@ -231,7 +251,7 @@ public final class PcActivity extends Activity {
                 bp.width = width;
                 menu.setLayoutParams(bp);
             }
-            handle.setTranslationY(PcTouch.clamp(handle.getTranslationY(), handleLimit()));
+            placeMenu();
             touch.layoutVideo();
             mouse.place();
         });
@@ -239,6 +259,20 @@ public final class PcActivity extends Activity {
     }
     float handleLimit() {
         return Math.max(0, (stage.getHeight() - handle.getHeight()) / 2f - d(12));
+    }
+    void placeMenu() {
+        if (handle.getWidth() == 0)
+            return;
+        handle.setX(menuLeft ? d(8) : stage.getWidth() - handle.getWidth() - d(8));
+        handle.setTranslationY(menuOffset * handleLimit());
+        FrameLayout.LayoutParams p = (FrameLayout.LayoutParams)menu.getLayoutParams();
+        int gravity = Gravity.CENTER_VERTICAL | (menuLeft ? Gravity.LEFT : Gravity.RIGHT);
+        if (p.gravity != gravity) {
+            p.gravity = gravity;
+            p.leftMargin = d(menuLeft ? 62 : 8);
+            p.rightMargin = d(menuLeft ? 8 : 62);
+            menu.setLayoutParams(p);
+        }
     }
     LinearLayout overlay(int gravity) {
         LinearLayout row = new LinearLayout(this);
@@ -626,11 +660,12 @@ public final class PcActivity extends Activity {
         LinearLayout fields = column();
         fields.setPadding(d(16), d(8), d(16), d(8));
         SeekBar mouseSpeed = sensitivity(fields, "鼠标灵敏度", touch.mouseSpeed, 25, 250);
+        CheckBox boost = box(fields, "移动指针 · 快划加速，慢划精调", mouse.accelerate);
         SeekBar size = sensitivity(fields, "虚拟鼠标大小", mouse.scalePercent, 85, 125);
         SeekBar opacity = sensitivity(fields, "闲置时不透明度", mouse.idlePercent, 35, 100);
         SeekBar look = sensitivity(fields, "游戏视角", touch.lookSpeed, 25, 250);
         CheckBox floating = box(fields, "浮动摇杆 · 左侧落指处作为中心", touch.floatingStick);
-        fields.addView(label("虚拟鼠标 · 按住左右键滑动就能拖拽。上下滑动滚轮，轻点是中键。拖动下方握把换位置，轻点握把打开设置。左下角切换触控和鼠标，右下角收起。", 14));
+        fields.addView(label("虚拟鼠标 · 拖动下方两排任意位置即可移位。点换边切到对侧，点握把调设置。按住左右键滑动可拖拽，不受快划加速影响。上下滑动滚轮，轻点是中键。", 14));
         fields.addView(label("电脑按键 · 多指同时按下可组合按键，快捷键页可连续点选。用 ⇅ 将面板移到屏幕另一端，× 收起。", 14));
         fields.addView(label("画面 · 轻点左击，长按松开右击。相对鼠标下先停住再滑动可拖拽，双指竖滑滚动。", 14));
         ScrollView scroll = new ScrollView(this);
@@ -638,12 +673,14 @@ public final class PcActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("操控设置").setView(scroll)
             .setPositiveButton("保存", (dialog, which) -> {
                 touch.mouseSpeed = mouseSpeed.getProgress();
+                mouse.accelerate = boost.isChecked();
                 mouse.scalePercent = size.getProgress();
                 mouse.idlePercent = opacity.getProgress();
                 mouse.place();
                 touch.lookSpeed = look.getProgress();
                 touch.floatingStick = floating.isChecked();
                 getPreferences(0).edit().putInt("mouseSpeed", touch.mouseSpeed)
+                    .putBoolean("mousePadBoost", mouse.accelerate)
                     .putInt("mouseScale", mouse.scalePercent).putInt("mouseIdle", mouse.idlePercent)
                     .putInt("lookSpeed", touch.lookSpeed).putBoolean("floatingStick", touch.floatingStick).apply();
             })
