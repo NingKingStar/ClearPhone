@@ -1,8 +1,8 @@
 # ClearPhone 轻投屏
 
-[下载 Windows x64 便携包](https://github.com/NingKingStar/ClearPhone/releases/download/v0.13.10/ClearPhone-Windows-x64-0.13.10.zip) · [English](README.en.md) · [全部版本](https://github.com/NingKingStar/ClearPhone/releases) · [下载 Android 0.12.1 预览 APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Android-0.12.1-preview.apk)
+[下载 Windows x64 便携包](https://github.com/NingKingStar/ClearPhone/releases/download/v0.14.0/ClearPhone-Windows-x64-0.14.0.zip) · [English](README.en.md) · [全部版本](https://github.com/NingKingStar/ClearPhone/releases) · [下载 Android 0.12.1 预览 APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Android-0.12.1-preview.apk)
 
-在 Windows 上查看并操作自己的 Android 手机。ClearPhone 0.13.10 使用 **Qt 6.8 Quick 与 C++20** 重写桌面端，不再依赖 Node.js、Edge、Chrome 或 .NET/C#。直控成功后任务栏只保留投屏窗口，结束直控后自动返回原设置页。本次发布 Windows 便携包和 Android 0.12.4 源码。由于本地 APK 的签名与已发布的 0.12.1 不同，本次不分发新 APK。已安装的安卓端可继续使用。Android 0.12.4 采用「浅铂金 · Liquid Platinum」双端改版界面，继续兼容原有局域网配对与投屏协议，并在没有硬件 H.264 编码器时改用同画质的软件编码。
+在 Windows 上查看并操作自己的 Android 手机。ClearPhone 0.14.0 使用 **Qt 6.8 Quick 与 C++20** 重写桌面端，不再依赖 Node.js、Edge、Chrome 或 .NET/C#。直控成功后任务栏只保留投屏窗口，结束直控后自动返回原设置页。本次发布 Windows 便携包和 Android 0.12.4 源码。由于本地 APK 的签名与已发布的 0.12.1 不同，本次不分发新 APK。已安装的安卓端可继续使用。Android 0.12.4 采用「浅铂金 · Liquid Platinum」双端改版界面，继续兼容原有局域网配对与投屏协议，并在没有硬件 H.264 编码器时改用同画质的软件编码。
 
 桌面端保留了两条主要使用路径：
 
@@ -20,6 +20,21 @@
 3. 首次只授权给自己信任的电脑。不要公开配对码、二维码、调试端口或本地数据目录。
 
 ## 手机直控
+
+### 0.14.0 内核选择
+
+USB 和无线调试默认继续运行随包的 scrcpy 5.1。另附独立的 C++20 测试播放器 `ClearPhoneNative.exe`。两者共用 Qt 界面、设备管理、键盘与中文输入通道、声音路由策略和原有画质及帧率设置。局域网投屏不受影响。每次直控只启动一个视频播放器。
+
+测试前先从托盘完全退出 ClearPhone。在解压目录的 PowerShell 中运行以下命令。关闭这次启动的程序后，正常双击即可恢复稳定内核。选择不会写入设备记录或用户设置。已启用的自动连接仍然生效。
+
+```powershell
+$env:CLEARPHONE_DIRECT_CORE = 'native'
+try { Start-Process -FilePath .\ClearPhone.exe } finally { Remove-Item Env:CLEARPHONE_DIRECT_CORE }
+```
+
+原生内核使用同一 scrcpy Server。自动解码优先 D3D11VA，不可用时可用 FFmpeg 软件解码。开启「降低显卡占用」会直接使用软件解码。播放器缺失、启动或视频路径失败时尝试稳定内核一次。电脑声音使用 Opus 和 Qt 输出，若转发失败会停止直控，请在 Windows 音量合成器中检查 ClearPhoneNative。请勿单独启动辅助程序。
+
+本机合成回放尚不足以证明端到端收益。原生内核只供隔离测试，尚未完成真机全功能验收。详见[测量方法、数据与限制](docs/direct-core.md)。
 
 在电脑选择「手机直控」，按需刷新设备，设置画质与帧率上限、声音播放，然后开始直控。
 
@@ -115,7 +130,7 @@ powershell -ExecutionPolicy Bypass -File .\desktop\package-windows.ps1
 脚本会构建 Release 程序，调用 `windeployqt` 收集 Qt 运行库和 QML 插件，复制四个 FFmpeg DLL、scrcpy、文档和许可，先对暂存目录执行启动检查，再生成：
 
 ```text
-dist\ClearPhone-Windows-x64-0.13.10.zip
+dist\ClearPhone-Windows-x64-0.14.0.zip
 dist\SHA256SUMS.txt
 ```
 

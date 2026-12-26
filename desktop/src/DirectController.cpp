@@ -1056,6 +1056,35 @@ QString DirectController::decoderArgument() const
     return m_softwareDecoding ? QStringLiteral("--hwdec=disabled") : QStringLiteral("--hwdec=auto");
 }
 
+bool DirectController::useNative(const QVariantMap &options) const
+{
+    // Process-scoped experiment. Never persist a backend in a device profile.
+    return m_viewer && !options.value("stableRetry").toBool()
+        && qEnvironmentVariable("CLEARPHONE_DIRECT_CORE") == "native";
+}
+
+void DirectController::retryStable()
+{
+    auto plan = m_activePlan;
+    const bool resuming = plan.value("resuming").toBool();
+    plan.insert("stableRetry", true);
+    plan.insert("expected", plan.value("profileId"));
+    m_activePlan.clear();
+    const QScopedValueRollback<bool> busy(m_busy, true);
+    stopProcess(resuming);
+    const int revision = m_revision;
+    QTimer::singleShot(0, this, [this, revision, plan, resuming] {
+        if (revision != m_revision || m_scrcpy || m_busy)
+            return;
+        const QScopedValueRollback<bool> busy(m_busy, true);
+        if (!startInternal(plan, resuming)) {
+            m_canRetry = resuming;
+            setNotice(QStringLiteral("原生内核失败，稳定内核未能连接。"));
+            emit viewEnded();
+        }
+    });
+}
+
 bool DirectController::startInternal(const QVariantMap &options, bool resuming)
 {
     if (!m_available) {
@@ -1206,7 +1235,10 @@ bool DirectController::startInternal(const QVariantMap &options, bool resuming)
     m_recentsWakeDeadline = QDeadlineTimer();
     m_stdoutBuffer.clear();
     m_stderrBuffer.clear();
-    process->setProgram(m_scrcpyPath);
+    const auto nativePath = QDir(QCoreApplication::applicationDirPath()).filePath("ClearPhoneNative.exe");
+    const bool requested = useNative(options);
+    bool native = requested && QFileInfo::exists(nativePath);
+    process->setProgram(native ? nativePath : m_scrcpyPath);
     process->setArguments(arguments);
     process->setWorkingDirectory(QDir(m_root).filePath(QStringLiteral("scrcpy")));
     auto environment = adbEnvironment();
@@ -1243,13 +1275,28 @@ bool DirectController::startInternal(const QVariantMap &options, bool resuming)
         }
     });
     connect(process, &QProcess::finished, this,
-            [this, process](int exitCode, QProcess::ExitStatus) {
+            [this, process](int exitCode, QProcess::ExitStatus status) {
         if (process != m_scrcpy)
             return;
+        if (m_activePlan.value("native").toBool()) {
+            if (exitCode == 4) {
+                failAudio();
+                return;
+            }
+            if (status == QProcess::CrashExit || exitCode == 3 || (!m_frameReady && exitCode != 0)) {
+                retryStable();
+                return;
+            }
+        }
         processFinished(exitCode);
         process->deleteLater();
     });
     process->start();
+    if (native && !process->waitForStarted(2000) && process->state() == QProcess::NotRunning) {
+        native = false;
+        process->setProgram(m_scrcpyPath);
+        process->start();
+    }
     if (!process->waitForStarted(2000)) {
         m_scrcpy = nullptr;
         process->deleteLater();
@@ -1269,6 +1316,8 @@ bool DirectController::startInternal(const QVariantMap &options, bool resuming)
         m_keyboard->start(m_adbPath, adbEnvironment(), m_adbPort, serial, m_serverPath);
     }
     m_activePlan = {
+        {QStringLiteral("native"), native},
+        {QStringLiteral("stableRetry"), options.value("stableRetry").toBool() || (requested && !native)},
         {QStringLiteral("serial"), serial},
         {QStringLiteral("profileId"), profile},
         {QStringLiteral("name"), selected.value(QStringLiteral("model")).toString().isEmpty()
@@ -1298,6 +1347,10 @@ bool DirectController::startInternal(const QVariantMap &options, bool resuming)
             && (!m_frameReady || (m_viewer && !m_videoHandle))) {
             if (!m_frameReady && m_activePlan.value("audio").toString() == "pc" && !m_videoSize.isEmpty()) {
                 failAudio();
+                return;
+            }
+            if (m_activePlan.value("native").toBool()) {
+                retryStable();
                 return;
             }
             setError(QStringLiteral("scrcpy 启动超时，没有收到可用画面。"));
@@ -1378,7 +1431,12 @@ void DirectController::checkPlayback()
             emit profilesChanged();
         }
         m_autoBlocked = true;
-        setNotice(QStringLiteral("scrcpy 已打开。点按、拖动、长按由手机直接识别。"));
+        if (m_activePlan.value("native").toBool())
+            setNotice(QStringLiteral("已连接原生测试内核。"));
+        else if (m_activePlan.value("stableRetry").toBool())
+            setNotice(QStringLiteral("原生内核不可用，已回退到稳定内核。"));
+        else
+            setNotice(QStringLiteral("scrcpy 已打开。点按、拖动、长按由手机直接识别。"));
         emit firstFrame();
     }
     updateDockWindow();
@@ -1817,6 +1875,10 @@ void DirectController::setViewer(QWindow *viewer)
         if (m_videoHandle) {
             layoutViewer();
             updateDockWindow();
+#ifdef Q_OS_WIN
+            if (m_videoHandle && m_activePlan.value("native").toBool())
+                PostMessageW(reinterpret_cast<HWND>(m_videoHandle), WM_APP + 71, 0, 0);
+#endif
         }
     });
     connect(viewer, &QWindow::widthChanged, this, &DirectController::layoutViewer);
@@ -2054,6 +2116,7 @@ void DirectController::copyText(const QString &text)
 
 void DirectController::close()
 {
+    ++m_revision;
     m_setupWindow.clear(); // Application shutdown must not reopen setup.
     ++m_displayRevision;
     m_watchTimer.stop();

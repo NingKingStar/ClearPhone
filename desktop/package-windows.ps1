@@ -2,7 +2,7 @@ param(
     [string]$QtDir = 'C:\Qt\6.8.3\msvc2022_64',
     [string]$BuildDir = (Join-Path $PSScriptRoot 'build'),
     [string]$OutputDir = (Join-Path (Split-Path $PSScriptRoot -Parent) 'dist'),
-    [string]$Version = '0.13.10',
+    [string]$Version = '0.14.0',
     [string]$AndroidApk = '',
     [string]$CMake = '',
     [switch]$SkipBuild,
@@ -97,6 +97,7 @@ if (Test-Path -LiteralPath $resolvedStage) {
 New-Item -ItemType Directory -Path $resolvedStage -Force | Out-Null
 
 Copy-Item -LiteralPath $exePath -Destination (Join-Path $resolvedStage 'ClearPhone.exe')
+Copy-Item -LiteralPath (Join-Path $BuildDir 'Release\ClearPhoneNative.exe') -Destination $resolvedStage
 
 $runtimeOption = '--compiler-runtime'
 if ($env:VCToolsRedistDir) {
@@ -130,6 +131,11 @@ foreach ($file in 'README.md', 'README.en.md', 'LICENSE') {
 }
 
 $licenseDir = Join-Path $resolvedStage 'licenses'
+$docsDir = Join-Path $resolvedStage 'docs'
+New-Item -ItemType Directory -Path $docsDir -Force | Out-Null
+foreach ($file in 'direct-core.md', 'direct-core.en.md', 'direct-core.csv', 'direct-core-package.csv') {
+    Copy-Item -LiteralPath (Join-Path $repoRoot "docs\$file") -Destination $docsDir
+}
 New-Item -ItemType Directory -Path $licenseDir -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'third_party\ffmpeg\LICENSE.txt') `
     -Destination (Join-Path $licenseDir 'FFmpeg-LICENSE.txt')
@@ -160,6 +166,16 @@ try {
     $startInfo.FileName = Join-Path $resolvedStage 'ClearPhone.exe'
     $startInfo.WorkingDirectory = $resolvedStage
     $startInfo.UseShellExecute = $false
+    # Never load remembered devices, pairing keys or automatic connections
+    # from the account building the package.
+    $smokeHome = Join-Path $BuildDir ('smoke-' + [Guid]::NewGuid().ToString('N'))
+    $smokeAndroid = Join-Path $smokeHome '.android'
+    New-Item -ItemType Directory -Path $smokeAndroid -Force | Out-Null
+    foreach ($key in 'LOCALAPPDATA', 'APPDATA', 'USERPROFILE') {
+        $startInfo.EnvironmentVariables[$key] = $smokeHome
+    }
+    $startInfo.EnvironmentVariables['ANDROID_USER_HOME'] = $smokeAndroid
+    $startInfo.EnvironmentVariables.Remove('CLEARPHONE_DIRECT_CORE')
     $startInfo.CreateNoWindow = $true
     $startInfo.RedirectStandardOutput = $true
     $startInfo.RedirectStandardError = $true

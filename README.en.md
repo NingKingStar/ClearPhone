@@ -1,8 +1,8 @@
 # ClearPhone
 
-[Download for Windows x64](https://github.com/NingKingStar/ClearPhone/releases/download/v0.13.10/ClearPhone-Windows-x64-0.13.10.zip) · [中文](README.md) · [All releases](https://github.com/NingKingStar/ClearPhone/releases) · [Download Android 0.12.1 preview APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Android-0.12.1-preview.apk)
+[Download for Windows x64](https://github.com/NingKingStar/ClearPhone/releases/download/v0.14.0/ClearPhone-Windows-x64-0.14.0.zip) · [中文](README.md) · [All releases](https://github.com/NingKingStar/ClearPhone/releases) · [Download Android 0.12.1 preview APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Android-0.12.1-preview.apk)
 
-View and control your own Android phone on Windows. ClearPhone 0.13.10 uses **Qt 6.8 Quick and C++20** and no longer depends on Node.js, Edge, Chrome, or .NET/C#. During direct control, only the viewer appears on the taskbar. Ending the session restores the original setup page. This release includes the Windows portable build and Android 0.12.4 source. The local APK signature differs from the published 0.12.1 signature, so no new APK is distributed. Existing Android installations can continue to be used. Android 0.12.4 introduces the shared Liquid Platinum redesign, remains compatible with the existing LAN pairing and mirroring protocol, and falls back to software encoding at the same quality when a hardware H.264 encoder is unavailable.
+View and control your own Android phone on Windows. ClearPhone 0.14.0 uses **Qt 6.8 Quick and C++20** and no longer depends on Node.js, Edge, Chrome, or .NET/C#. During direct control, only the viewer appears on the taskbar. Ending the session restores the original setup page. This release includes the Windows portable build and Android 0.12.4 source. The local APK signature differs from the published 0.12.1 signature, so no new APK is distributed. Existing Android installations can continue to be used. Android 0.12.4 introduces the shared Liquid Platinum redesign, remains compatible with the existing LAN pairing and mirroring protocol, and falls back to software encoding at the same quality when a hardware H.264 encoder is unavailable.
 
 The desktop app keeps two main workflows:
 
@@ -20,6 +20,21 @@ Enable “降低显卡占用” (Reduce GPU usage) in Direct control to decode v
 3. Authorize only computers you trust. Do not expose pairing codes, QR codes, debugging ports, or the local data directory.
 
 ## Direct control
+
+### Choosing a player in 0.14.0
+
+USB and wireless debugging still use the bundled scrcpy 5.1 by default. The package also contains a separate experimental C++20 player, `ClearPhoneNative.exe`. Both share the Qt UI, device management, keyboard and Chinese IME channel, audio routing policy and existing quality and frame rate settings. LAN mirroring is unchanged. Each direct session starts one video player.
+
+Exit ClearPhone from the tray first. Run the following in PowerShell from the extracted folder. Exit that instance and launch normally to return to the stable player. The choice is never saved to settings or device records. Existing automatic connections still apply.
+
+```powershell
+$env:CLEARPHONE_DIRECT_CORE = 'native'
+try { Start-Process -FilePath .\ClearPhone.exe } finally { Remove-Item Env:CLEARPHONE_DIRECT_CORE }
+```
+
+The native player uses the same scrcpy Server. Automatic mode prefers D3D11VA with FFmpeg software fallback. “Reduce GPU usage” selects software decoding directly. A missing player, startup failure or video failure triggers one attempt with the stable player. PC audio uses Opus and Qt playback. Forwarding failure stops direct control. Check ClearPhoneNative in the Windows volume mixer. Do not launch the helper on its own.
+
+Synthetic replay on this PC does not establish end-to-end gains. The native player remains an isolated test option pending full device validation. See [measurements, methodology and limitations](docs/direct-core.en.md).
 
 Select **手机直控** (direct control) on the PC, refresh the device list as needed, set the quality and maximum frame rate and audio destination, then start control.
 
@@ -115,7 +130,7 @@ powershell -ExecutionPolicy Bypass -File .\desktop\package-windows.ps1
 The script builds Release, runs `windeployqt` to collect Qt runtime libraries and QML plugins, copies the four FFmpeg DLLs, scrcpy, documentation, and licenses, performs a startup check on the staged files, and then produces:
 
 ```text
-dist\ClearPhone-Windows-x64-0.13.10.zip
+dist\ClearPhone-Windows-x64-0.14.0.zip
 dist\SHA256SUMS.txt
 ```
 

@@ -21,7 +21,7 @@ int main(int argc, char *argv[])
     QApplication application(argc, argv);
     QCoreApplication::setOrganizationName(QStringLiteral("ClearPhone"));
     QCoreApplication::setApplicationName(QStringLiteral("ClearPhone"));
-    QCoreApplication::setApplicationVersion(QStringLiteral("0.13.10"));
+    QCoreApplication::setApplicationVersion(QStringLiteral("0.14.0"));
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 
     qmlRegisterType<VideoItem>("ClearPhone.Native", 1, 0, "VideoItem");

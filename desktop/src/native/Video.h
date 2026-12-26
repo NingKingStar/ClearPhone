@@ -1,0 +1,29 @@
+#pragma once
+
+#include <QObject>
+#include <QSize>
+#include <memory>
+
+class QTcpSocket;
+
+namespace clearphone::native {
+
+class Video final : public QObject {
+    Q_OBJECT
+public:
+    Video(quintptr window, QTcpSocket *stream, bool software);
+    ~Video() override;
+    void start();
+    void refresh();
+signals:
+    void showWindow(QSize size);
+    void frameSize(QSize size, bool hardware);
+    void failed(int code);
+
+private:
+    struct State;
+    std::unique_ptr<State> state;
+    void pump();
+};
+
+} // namespace clearphone::native

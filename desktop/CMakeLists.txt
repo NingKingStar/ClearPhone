@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(ClearPhone VERSION 0.13.10 LANGUAGES CXX)
+project(ClearPhone VERSION 0.14.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -69,6 +69,14 @@ target_link_libraries(clearphone_core
 if(WIN32)
     target_link_libraries(clearphone_core PUBLIC bcrypt user32 dwmapi shell32 comctl32 ole32)
     target_compile_definitions(clearphone_core PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN)
+    qt_add_executable(ClearPhoneNative WIN32
+        src/native/main.cpp
+        src/native/Audio.cpp src/native/Audio.h
+        src/native/Video.cpp src/native/Video.h
+        src/native/Renderer.cpp src/native/Renderer.h
+        src/native/Wire.h
+    )
+    target_link_libraries(ClearPhoneNative PRIVATE clearphone_core d3d11 dxgi d3dcompiler)
 endif()
 
 qt_add_executable(ClearPhone WIN32
@@ -121,8 +129,14 @@ set_target_properties(ClearPhone PROPERTIES
     OUTPUT_NAME "ClearPhone"
     WIN32_EXECUTABLE TRUE
 )
+if(WIN32)
+    add_dependencies(ClearPhone ClearPhoneNative)
+endif()
 
 enable_testing()
+if(WIN32)
+    add_executable(SyntheticAdb tests/SyntheticAdb.cpp)
+endif()
 add_executable(ClearPhoneTests
     src/WindowHotkey.cpp
     src/WindowHotkey.h

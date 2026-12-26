@@ -8,6 +8,7 @@
 #include "Protocol.h"
 #include "VideoDecoder.h"
 #include "VideoItem.h"
+#include "native/Wire.h"
 
 #include <QAudioDevice>
 #include <QAudioSink>
@@ -412,6 +413,7 @@ private slots:
     void directSettingsQml();
     void directDisplayProbe();
     void directWindowLayout();
+    void nativeProtocol();
     void savedDirectAudio();
     void directAudioFailure();
     void directAudioPlayback();
@@ -1429,6 +1431,71 @@ void ClearPhoneTests::directDisplayProbe()
     QSignalSpy status(&direct, &DirectController::statusChanged);
     direct.parseScrcpyLine("INFO: 120 fps");
     QCOMPARE(status.size(), 0);
+}
+
+void ClearPhoneTests::nativeProtocol()
+{
+    using namespace clearphone::native;
+    const auto parse = [](const char *hex) { return Header::parse(QByteArray::fromHex(hex).data()); };
+    auto session = parse("800000010000043800000960");
+    QVERIFY(session.session && session.valid());
+    QCOMPARE(session.width, 1080U);
+    QCOMPARE(session.height, 2400U);
+    QCOMPARE(session.length, 0U);
+    QVERIFY(!parse("800000000000000000000960").valid());
+    QVERIFY(!parse("0000000000000000ffffffff").valid());
+    QVERIFY(!parse("000000000000000000000000").valid());
+    QVERIFY(parse("400000000000000000000022").config);
+    const auto key = parse("200000000000123400000321");
+    QVERIFY(key.key && !key.config && key.valid());
+    QCOMPARE(key.pts, 0x1234);
+    QCOMPARE(key.length, 0x321U);
+
+    const QSize portrait(1080, 2400);
+    const QSize area(800, 800);
+    QCOMPARE(viewport(area, portrait), QRect(220, 0, 360, 800));
+    QCOMPARE(viewport(area, portrait.transposed()), QRect(0, 220, 800, 360));
+    QVERIFY(pointerMessage(portrait, area, {100, 50}, 0).isEmpty());
+    QCOMPARE(pointerMessage(portrait, area, {400, 400}, 0).toHex(),
+             QByteArray("0200fffffffffffffffe0000021c000004b004380960ffff0000000000000000"));
+    QCOMPARE(pointerMessage(portrait, area, {400, 400}, 0, -120).toHex(),
+             QByteArray("030000021c000004b0043809600000f80000000000"));
+    QCOMPARE(pointerMessage(portrait, area, {900, 900}, 1).mid(10, 8).toHex(),
+             QByteArray("000004370000095f"));
+
+    const auto old = qgetenv("CLEARPHONE_DIRECT_CORE");
+    const auto restore = qScopeGuard([old] {
+        if (old.isNull())
+            qunsetenv("CLEARPHONE_DIRECT_CORE");
+        else
+            qputenv("CLEARPHONE_DIRECT_CORE", old);
+    });
+    QWindow host;
+    DirectController direct(nullptr);
+    direct.setViewer(&host);
+    qunsetenv("CLEARPHONE_DIRECT_CORE");
+    QVERIFY(!direct.useNative({}));
+    qputenv("CLEARPHONE_DIRECT_CORE", "other");
+    QVERIFY(!direct.useNative({}));
+    qputenv("CLEARPHONE_DIRECT_CORE", "native");
+    QVERIFY(direct.useNative({}));
+    QVERIFY(!direct.useNative({{"stableRetry", true}}));
+
+    // Force the stable retry to stop at component discovery, before any
+    // real device access. A failed retry must not re-enter native startup.
+    direct.m_available = false;
+    direct.m_running = true;
+    direct.m_activePlan = {{"native", true}, {"mode", "usb"}, {"serial", "SYNTHETIC"}};
+    QSignalSpy ended(&direct, &DirectController::viewEnded);
+    direct.retryStable();
+    QTRY_COMPARE(ended.size(), 1);
+    QVERIFY(!direct.running());
+    QVERIFY(!direct.m_scrcpy);
+    QVERIFY(direct.notice().contains(QStringLiteral("稳定内核")));
+    direct.retryStable();
+    direct.stop();
+    QCoreApplication::processEvents();
+    QCOMPARE(ended.size(), 1);
 }
 
 void ClearPhoneTests::directWindowLayout()

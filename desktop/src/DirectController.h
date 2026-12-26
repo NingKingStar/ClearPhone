@@ -130,6 +130,8 @@ private:
     bool selectedEndpoint(const QString &raw, QString *ip, quint16 *port,
                           QString *error) const;
     bool startInternal(const QVariantMap &options, bool resuming = false);
+    bool useNative(const QVariantMap &options) const;
+    void retryStable();
     QString decoderArgument() const;
     void parseScrcpyLine(const QByteArray &line);
     void checkPlayback();
