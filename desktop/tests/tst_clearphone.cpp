@@ -286,12 +286,22 @@ private:
 
 class HotkeyStub : public QObject {
     Q_OBJECT
+    Q_PROPERTY(bool alwaysAdmin READ alwaysAdmin NOTIFY selectionChanged)
+    Q_PROPERTY(bool elevated READ elevated CONSTANT)
     Q_PROPERTY(QString selectedOption READ selectedOption NOTIFY selectionChanged)
     Q_PROPERTY(QString keyName READ keyName CONSTANT)
     Q_PROPERTY(QString statusText READ statusText CONSTANT)
     Q_PROPERTY(QString warning READ warning CONSTANT)
 
 public:
+    bool elevated() const { return false; }
+    bool alwaysAdmin() const { return m_admin; }
+    Q_INVOKABLE bool setAlwaysAdmin(bool enabled)
+    {
+        m_admin = enabled;
+        emit selectionChanged();
+        return true;
+    }
     QString selectedOption() const { return m_option; }
     QString keyName() const { return QStringLiteral("Alt+W"); }
     QString statusText() const { return QStringLiteral("已就绪"); }
@@ -310,6 +320,7 @@ signals:
     void selectionChanged();
 
 private:
+    bool m_admin = false;
     QString m_option = QStringLiteral("AUTO");
 };
 
@@ -403,6 +414,7 @@ class ClearPhoneTests : public QObject {
 
 private slots:
     void pcControl();
+    void pcPointer();
     void pcMicrophonePcm();
     void pairingCodes();
     void packetStream();
@@ -469,6 +481,94 @@ void ClearPhoneTests::pcMicrophonePcm()
     QVERIFY(pc::microphonePcm(samples, format).isEmpty());
 }
 
+void ClearPhoneTests::pcPointer()
+{
+    const QRect desktop(-1920, -120, 1920, 1080), bounds(-1920, -120, 4480, 1560);
+    for (QPoint pixel : {bounds.topLeft(), bounds.bottomRight(), desktop.bottomRight(), QPoint(0, 0),
+                         QPoint(-137, 689), QPoint(2549, 777)}) {
+        const auto p = pc::absoluteMousePoint(pixel, bounds);
+        QVERIFY(p.has_value());
+        QCOMPARE(bounds.x() + p->x() * bounds.width() / 65536, pixel.x());
+        QCOMPARE(bounds.y() + p->y() * bounds.height() / 65536, pixel.y());
+    }
+    QVERIFY(!pc::absoluteMousePoint({-1921, 0}, bounds));
+    QVERIFY(!pc::absoluteMousePoint({0, 0}, {}));
+    QCOMPARE(pc::absoluteMousePoint({0, 0}, {0, 0, 1, 1}).value(), QPoint(32768, 32768));
+
+    struct Probe final : pc::MouseOutput {
+        QPoint cursor;
+        bool acceptPosition = true, acceptButton = true;
+        QList<int> calls;
+        bool position(QPoint pixel) override {
+            if (acceptPosition)
+                cursor = pixel;
+            return acceptPosition;
+        }
+        bool at(QPoint pixel) override { return pixel == cursor; }
+        bool move(int dx, int dy) override {
+            cursor += QPoint(dx, dy);
+            return true;
+        }
+        bool button(int index, bool down) override {
+            calls.append((down ? 1 : -1) * (index + 1));
+            return acceptButton;
+        }
+        bool wheel(int) override { return true; }
+    } probe;
+    pc::Input input(probe);
+    auto apply = [&](QJsonObject obj) { return input.apply(obj, desktop); };
+    const QJsonObject position{{"op", "move"}, {"x", 1}, {"y", 0}, {"forButton", 0}};
+    const QJsonObject press{{"op", "button"}, {"k", 0}, {"down", true}};
+    const QJsonObject lift{{"op", "button"}, {"k", 0}, {"down", false}};
+    const QJsonObject delta{{"op", "move"}, {"relative", true}, {"x", 7}, {"y", -3}};
+    const QJsonObject release{{"op", "release"}};
+    QVERIFY(apply(position));
+    QCOMPARE(probe.cursor, desktop.topRight());
+    ++probe.cursor.rx(); // Cursor was clipped or moved before the press.
+    QVERIFY(!apply(press));
+    QVERIFY(apply(lift));
+    QVERIFY(probe.calls.isEmpty());
+    QVERIFY(!apply({{"op", "move"}, {"forButton", 0}, {"y", 0}}));
+    QVERIFY(!apply(press));
+    QVERIFY(apply(lift));
+    probe.acceptPosition = false;
+    QVERIFY(!apply(position));
+    QVERIFY(!apply(press));
+    QVERIFY(apply(lift));
+    QVERIFY(probe.calls.isEmpty());
+    // A separate relative drag must still work after an absolute rejection.
+    QVERIFY(apply(press));
+    const QPoint previous = probe.cursor;
+    QVERIFY(apply(delta));
+    QCOMPARE(probe.cursor, previous + QPoint(7, -3));
+    QVERIFY(apply(lift));
+    QCOMPARE(probe.calls, QList<int>({1, -1}));
+    probe.calls.clear();
+    probe.acceptPosition = true;
+    QVERIFY(apply(position));
+    QVERIFY(apply(press));
+    probe.acceptPosition = false;
+    QVERIFY(!apply({{"op", "move"}, {"x", 0}, {"y", 1}}));
+    QVERIFY(apply(lift));
+    QVERIFY(apply(release));
+    QCOMPARE(probe.calls, QList<int>({1, -1}));
+    probe.calls.clear();
+    probe.acceptButton = false;
+    QVERIFY(!apply(press));
+    QVERIFY(apply(lift));
+    QVERIFY(apply(release));
+    QCOMPARE(probe.calls, QList<int>({1}));
+    probe.calls.clear();
+    probe.acceptButton = true;
+    QVERIFY(apply(press));
+    probe.acceptButton = false;
+    QVERIFY(!apply(lift));
+    probe.acceptButton = true;
+    QVERIFY(apply(release));
+    QVERIFY(apply(release));
+    QCOMPARE(probe.calls, QList<int>({1, -1, -1}));
+}
+
 void ClearPhoneTests::pcControl()
 {
 #ifdef Q_OS_WIN
@@ -485,6 +585,9 @@ void ClearPhoneTests::pcControl()
     QVERIFY(!pc::mayResume(false, true, true));
     QVERIFY(pc::mayResume(false, true, false));
     QVERIFY(pc::mayResume(true, true, true));
+    QVERIFY(!pc::mayResume(true, true, true, true));
+    QVERIFY(!pc::mayResume(true, true, false, true));
+    QVERIFY(!pc::mayResume(false, true, false, true));
     QVERIFY(pc::mayResume(true, true, false));
     QCOMPARE(pc::nextRate(16, 16, false, 90, 0), 16);
     QCOMPARE(pc::nextRate(16, 16, true, 4, 0), 12);
@@ -1623,6 +1726,19 @@ void ClearPhoneTests::directSettingsQml()
     });
     qputenv("LOCALAPPDATA", directory.path().toUtf8());
 
+#ifdef Q_OS_WIN
+    {
+        WindowHotkey first;
+        QVERIFY(!first.alwaysAdmin());
+        QVERIFY(first.setAlwaysAdmin(true));
+        WindowHotkey reopened;
+        QVERIFY(reopened.alwaysAdmin());
+        QCOMPARE(reopened.elevated(), first.elevated());
+        QVERIFY(reopened.setAlwaysAdmin(false));
+        WindowHotkey restored;
+        QVERIFY(!restored.alwaysAdmin());
+    }
+#endif
     QQuickView::Status qmlStatus = QQuickView::Error;
     QString qmlErrors;
     QString quality;
@@ -1648,6 +1764,15 @@ void ClearPhoneTests::directSettingsQml()
             qmlErrors = view.errors().first().toString();
         if (qmlStatus == QQuickView::Ready) {
             auto *setup = qobject_cast<QQuickItem *>(view.rootObject());
+            auto *admin = findQuickItemByObjectName(setup, "alwaysAdminToggle");
+            auto *status = findQuickItemByObjectName(setup, "adminStatus");
+            QVERIFY(admin && status && admin->isEnabled());
+            QVERIFY(!admin->property("checked").toBool());
+            QVERIFY(QMetaObject::invokeMethod(admin, "click"));
+            QVERIFY(hotkey.alwaysAdmin());
+            QVERIFY(status->property("text").toString().contains("普通权限"));
+            QVERIFY(QMetaObject::invokeMethod(admin, "click"));
+            QVERIFY(!hotkey.alwaysAdmin());
             auto *qualityControl = findQuickItemByObjectName(
                 setup, QStringLiteral("directQualityRuler"));
             auto *fpsControl = findQuickItemByObjectName(

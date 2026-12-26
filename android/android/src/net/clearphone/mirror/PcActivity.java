@@ -33,7 +33,7 @@ public final class PcActivity extends Activity {
     PcControls controls;
     PcKeyPanel deck;
     boolean restoreBar;
-    TextView status, stats;
+    TextView status, stats, privilegeHint;
     LinearLayout nearby, bar, editBar, quickBar;
     Button handle, gameSwitch;
     boolean menuLeft;
@@ -151,7 +151,15 @@ public final class PcActivity extends Activity {
         stats = label("", 11);
         stats.setTextColor(Color.WHITE);
         stats.setBackgroundColor(0x84000000);
-        stage.addView(stats, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+        LinearLayout notices = column();
+        notices.setGravity(Gravity.CENTER_HORIZONTAL);
+        privilegeHint = label("电脑当前窗口权限较高，可能无法操控", 12);
+        privilegeHint.setTextColor(0xffffdea1);
+        privilegeHint.setBackground(round(this, 0xe021252f, 12, 0));
+        privilegeHint.setVisibility(View.GONE);
+        notices.addView(privilegeHint);
+        notices.addView(stats);
+        stage.addView(notices, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
         bar = column();
         bar.setPadding(d(8), d(7), d(8), d(7));
         controls = new PcControls(this);
@@ -349,6 +357,10 @@ public final class PcActivity extends Activity {
         handle.setVisibility(View.VISIBLE);
         updateGameSwitch();
     }
+    void showPrivilegeHint() {
+        boolean show = link != null && link.control && link.higherPrivilege && !isInPictureInPictureMode();
+        privilegeHint.setVisibility(show ? View.VISIBLE : View.GONE);
+    }
     void message(String text) {
         status.setText(text);
         stats.setText(text);
@@ -508,7 +520,9 @@ public final class PcActivity extends Activity {
             return;
         controls.reset(pc);
         mouse.show(false);
-        if (!pc.control)
+        if (pc.administrator && pc.control)
+            toast("已获本次管理员操控权限，断开后需重新确认");
+        else if (!pc.control)
             toast("仅观看");
         else if (pc.pad)
             toast("虚拟手柄已连接");
@@ -606,6 +620,7 @@ public final class PcActivity extends Activity {
             link = null;
         }
         stage.setVisibility(View.INVISIBLE);
+        showPrivilegeHint();
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().getDecorView().setSystemUiVisibility(0);
         message(reason);
@@ -820,6 +835,7 @@ public final class PcActivity extends Activity {
         hideMenu();
         deck.hide();
         handle.setVisibility(small ? View.GONE : View.VISIBLE);
+        showPrivilegeHint();
         updateGameSwitch();
         touch.release();
         if (small)

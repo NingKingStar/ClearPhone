@@ -1643,6 +1643,64 @@ Item {
 
                             Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: "#1312151C" }
 
+                            RowLayout {
+                                id: adminRow
+                                readonly property bool supported: typeof hotkey.alwaysAdmin === "boolean"
+                                                                  && typeof hotkey.elevated === "boolean"
+                                                                  && typeof hotkey.setAlwaysAdmin === "function"
+                                visible: supported
+                                Layout.fillWidth: true
+                                spacing: 12
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    spacing: 4
+                                    Text {
+                                        id: adminTitle
+                                        Layout.fillWidth: true
+                                        text: "始终以管理员身份运行"
+                                        color: "#12151C"
+                                        font.pixelSize: 13
+                                        font.weight: Font.DemiBold
+                                        wrapMode: Text.WordWrap
+                                    }
+                                    Text {
+                                        objectName: "adminStatus"
+                                        Layout.fillWidth: true
+                                        text: adminRow.supported && hotkey.elevated
+                                              ? "当前以管理员身份运行" : "当前以普通权限运行"
+                                        color: adminRow.supported && hotkey.elevated ? "#997126" : "#687080"
+                                        font.pixelSize: 11
+                                        font.weight: Font.DemiBold
+                                        wrapMode: Text.WordWrap
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: "右键单击托盘图标，选择「退出」后重新启动生效。开启后，整个应用每次启动都会申请管理员权限，请按 Windows 提示确认。"
+                                        color: "#687080"
+                                        font.pixelSize: 11
+                                        wrapMode: Text.WordWrap
+                                    }
+                                }
+                                CpToggle {
+                                    objectName: "alwaysAdminToggle"
+                                    Accessible.name: adminTitle.text
+                                    enabled: adminRow.supported
+                                    checked: adminRow.supported && hotkey.alwaysAdmin
+                                    onToggled: {
+                                        if (adminRow.supported)
+                                            hotkey.setAlwaysAdmin(checked)
+                                    }
+                                }
+                            }
+
+                            Rectangle {
+                                visible: adminRow.supported
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 1
+                                color: "#1312151C"
+                            }
+
                             ColumnLayout {
                                 Layout.fillWidth: true
                                 spacing: 9

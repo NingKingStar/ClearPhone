@@ -6,6 +6,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QString>
+#include <optional>
 
 namespace clearphone { class DirectController; }
 
@@ -22,6 +23,8 @@ class WindowHotkey : public QObject, public QAbstractNativeEventFilter {
     Q_PROPERTY(QString warning READ warning NOTIFY statusChanged)
     Q_PROPERTY(bool available READ available NOTIFY statusChanged)
     Q_PROPERTY(bool trayAvailable READ trayAvailable NOTIFY statusChanged)
+    Q_PROPERTY(bool alwaysAdmin READ alwaysAdmin NOTIFY adminPreferenceChanged)
+    Q_PROPERTY(bool elevated READ elevated CONSTANT)
 
 public:
     explicit WindowHotkey(QObject *parent = nullptr);
@@ -35,6 +38,10 @@ public:
     QString warning() const { return m_warning; }
     bool available() const { return !m_keyName.isEmpty(); }
     bool trayAvailable() const { return m_tray != nullptr; }
+    static std::optional<bool> elevation();
+    bool elevated() const { return elevation().value_or(false); }
+    bool alwaysAdmin() const { return m_alwaysAdmin; }
+    Q_INVOKABLE bool setAlwaysAdmin(bool requested);
 
     Q_INVOKABLE bool setOption(const QString &option);
     Q_INVOKABLE void setViewerFrame(QSize frame, int rows) { m_aspect.setFrame(m_window, frame, rows); }
@@ -46,6 +53,7 @@ public:
     Q_INVOKABLE void quitApplication();
 
 signals:
+    void adminPreferenceChanged();
     void optionChanged();
     void statusChanged();
     void viewerToggleRequested();
@@ -69,6 +77,7 @@ private:
     QString m_statusText = QStringLiteral("正在检测隐藏快捷键");
     QString m_warning;
     bool m_filterInstalled = false;
+    bool m_alwaysAdmin = false;
     bool m_registeredAlt = false;
     bool m_registeredShift = false;
 };

@@ -233,6 +233,12 @@ public final class PcGestureTest extends Instrumentation {
     private void exerciseGameTap() throws Exception {
         ui.stage.setVisibility(View.VISIBLE);
         ui.connected(ui.link);
+        ui.link.higherPrivilege = true;
+        ui.showPrivilegeHint();
+        check(ui.privilegeHint.isShown(), "higher privilege hint");
+        ui.link.higherPrivilege = false;
+        ui.showPrivilegeHint();
+        check(!ui.privilegeHint.isShown(), "clear hint on return");
         ui.mode(2);
         layoutStage();
         layoutStage();
@@ -273,13 +279,18 @@ public final class PcGestureTest extends Instrumentation {
             byte[] b = queue.remove();
             JSONObject m = new JSONObject(new String(b, 5, b.length - 5, StandardCharsets.UTF_8));
             float u = .5f + (x - .5f) * touch.getWidth() / ui.video.getWidth();
-            check(m.getString("op").equals("move") && !m.optBoolean("relative") &&
+            check(m.getString("op").equals("move") && !m.optBoolean("relative") && m.getInt("forButton") == 0 &&
                   Math.abs(m.getDouble("x") - u) < .001 && Math.abs(m.getDouble("y") - .5) < .001,
                   "menu tap targets absolute video position");
             expect("button0+", "button0-");
         }
         event(ACTION_DOWN, .5f, .5f);
+        timed(ACTION_UP, 520, .5f, .5f);
+        check(nextTarget() == 1, "long press targets a right click");
+        expect("move", "button1+", "button1-");
+        event(ACTION_DOWN, .5f, .5f);
         event(ACTION_MOVE, .6f, .5f);
+        check(nextTarget() == 0, "drag targets a left press");
         expect("move", "button0+", "move");
         ui.onBackPressed();
         event(ACTION_UP, .6f, .5f);
@@ -311,6 +322,10 @@ public final class PcGestureTest extends Instrumentation {
         ui.link.control = true;
         ui.mode(0);
         expectNoInput();
+    }
+    private int nextTarget() throws Exception {
+        byte[] b = queue.element();
+        return new JSONObject(new String(b, 5, b.length - 5, StandardCharsets.UTF_8)).getInt("forButton");
     }
     private void exerciseMouse() throws Exception {
         touch.mode(0);
@@ -869,6 +884,12 @@ public final class PcGestureTest extends Instrumentation {
         event(1, .5f, .5f);
         expect();
         link.control = true;
+        int vw = ui.video.getWidth(), vh = ui.video.getHeight();
+        ui.video.layout(0, 0, 0, 0);
+        event(ACTION_DOWN, .5f, .5f);
+        event(ACTION_UP, .5f, .5f);
+        expect();
+        ui.video.layout(0, 0, vw, vh);
         touch.quick(17, true);
         timed(0, 560, .5f, .5f);
         timed(1, 625, .5f, .5f);
@@ -878,6 +899,7 @@ public final class PcGestureTest extends Instrumentation {
         touch.quick(-1, true);
         touch.quick(-1, false);
         event(1, .27f, .5f);
+        check(nextTarget() == 0, "finger before auxiliary button");
         expect("move", "button0+", "button0-");
         event(0, .4f, .5f);
         dispatch(1, 65, MotionEvent.FLAG_CANCELED, .4f, .5f);

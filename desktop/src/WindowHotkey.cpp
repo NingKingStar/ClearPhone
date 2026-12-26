@@ -4,7 +4,9 @@
 #include <QAction>
 #include <QApplication>
 #include <QDir>
+#include <QFileInfo>
 #include <QMenu>
+#include <QMessageBox>
 #include <QPainter>
 #include <QSettings>
 #include <QStandardPaths>
@@ -37,11 +39,48 @@ QString settingsFile()
     return QDir(directory).filePath(QStringLiteral("settings.ini"));
 }
 
+QString startupFile()
+{
+    return QFileInfo(settingsFile()).dir().filePath(QStringLiteral("startup.ini"));
+}
 } // namespace
+
+std::optional<bool> WindowHotkey::elevation()
+{
+#ifdef Q_OS_WIN
+    HANDLE token = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
+        return {};
+    TOKEN_ELEVATION info{};
+    DWORD size = 0;
+    const bool ok = GetTokenInformation(token, TokenElevation, &info, sizeof(info), &size);
+    CloseHandle(token);
+    if (!ok)
+        return {};
+    return info.TokenIsElevated != 0;
+#else
+    return false;
+#endif
+}
+
+bool WindowHotkey::setAlwaysAdmin(bool requested)
+{
+    QSettings startup(startupFile(), QSettings::IniFormat);
+    startup.setValue(QStringLiteral("requestAdmin"), requested);
+    startup.sync();
+    const bool saved = startup.status() == QSettings::NoError;
+    if (saved)
+        m_alwaysAdmin = requested;
+    emit adminPreferenceChanged();
+    if (!saved)
+        QMessageBox::warning(nullptr, QStringLiteral("ClearPhone"), QStringLiteral("无法保存启动权限，请检查用户数据目录。"));
+    return saved;
+}
 
 WindowHotkey::WindowHotkey(QObject *parent)
     : QObject(parent)
 {
+    m_alwaysAdmin = QSettings(startupFile(), QSettings::IniFormat).value(QStringLiteral("requestAdmin"), false).toBool();
     QSettings settings(settingsFile(), QSettings::IniFormat);
     const QString saved = settings.value(QStringLiteral("window/hotkey"), QStringLiteral("AUTO")).toString();
     if (saved == QStringLiteral("ALT") || saved == QStringLiteral("ALT_SHIFT")
@@ -177,6 +216,13 @@ void WindowHotkey::createTray()
     auto *show = menu->addAction(QStringLiteral("显示轻投屏"));
     auto *hide = menu->addAction(QStringLiteral("隐藏到托盘"));
     auto *minimize = menu->addAction(QStringLiteral("最小化"));
+    auto *admin = menu->addAction(QStringLiteral("始终以管理员身份运行（重启生效）"));
+    admin->setCheckable(true);
+    admin->setChecked(m_alwaysAdmin);
+    connect(admin, &QAction::triggered, this, &WindowHotkey::setAlwaysAdmin);
+    connect(this, &WindowHotkey::adminPreferenceChanged, admin, [this, admin] {
+        admin->setChecked(m_alwaysAdmin);
+    });
     menu->addSeparator();
     auto *stop = menu->addAction(QStringLiteral("结束直控并返回"));
     connect(menu, &QMenu::aboutToShow, this, [this, stop] {

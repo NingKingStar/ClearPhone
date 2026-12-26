@@ -7,8 +7,8 @@
 namespace pc {
 // A saved viewing grant can never authorize input. A request for a new
 // permission needs fresh approval even when both keys are recognized.
-inline bool mayResume(std::optional<bool> grant, bool knownHost, bool control) {
-    return knownHost && grant.has_value() && (!control || *grant);
+inline bool mayResume(std::optional<bool> grant, bool knownHost, bool control, bool administrator = false) {
+    return !administrator && knownHost && grant.has_value() && (!control || *grant);
 }
 
 inline QString verifyPhone(const QJsonObject &hello, const QByteArray &pin, const QByteArray &nonce) {

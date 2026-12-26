@@ -5,6 +5,7 @@
 #include "PcMedia.h"
 #include "Protocol.h"
 #include "QrImageProvider.h"
+#include "WindowHotkey.h"
 #include <QtWidgets>
 #include <QtNetwork>
 #include <QAudioSink>
@@ -34,12 +35,17 @@ constexpr int maxFile = 16 * 1024 * 1024;
 
 struct PcHost::State {
     PcHost *ui;
+    const std::optional<bool> elevation = WindowHotkey::elevation();
+    const bool administrator = elevation.value_or(false);
+    const bool allowTrust = elevation == false;
+    QLabel privilege;
     QComboBox net, micDevice, trusted;
     QPushButton toggle{"开启被控"}, view{"仅观看"}, control{"允许操控"}, reject{"拒绝"}, forget{"撤销"},
         file{"发文件"}, privacy{"隐私屏"};
     QCheckBox remember{"记住本次权限"}, clipboard{"同步文字剪贴板"}, pad{"虚拟手柄"};
     QPushButton extend{"扩展显示设置"};
     QLabel status{"默认关闭  ·  仅在可信局域网开启"}, qr, prompt;
+    QLabel inputWarning{"前台窗口权限较高，可能无法接收键鼠输入"};
     QSettings grants{dataDir() + "phones.ini", QSettings::IniFormat};
     QSslServer server;
     QUdpSocket udp;
@@ -48,6 +54,7 @@ struct PcHost::State {
     CryptoIdentity tls;
     QString code, challenge, identity, device;
     QElapsedTimer lease;
+    QElapsedTimer pointerNotice;
     QTimer timer;
     enum Stage { Idle, Hello, Approval, Active } stage = Idle;
     QJsonObject request;
@@ -74,7 +81,7 @@ struct PcHost::State {
     qint64 remaining = 0;
     bool emergency = false;
     explicit State(PcHost *parent) : ui(parent) {
-        ui->setWindowTitle("电脑直控   ·   ClearPhone");
+        ui->setWindowTitle(administrator ? "电脑直控   ·   管理员   ·   ClearPhone" : "电脑直控   ·   ClearPhone");
         ui->setMinimumWidth(442);
         ui->setWindowFlag(Qt::WindowStaysOnTopHint);
         ui->setStyleSheet(
@@ -96,8 +103,17 @@ struct PcHost::State {
         prompt.setTextFormat(Qt::PlainText);
         prompt.setWordWrap(true);
         qr.setAlignment(Qt::AlignCenter);
+        privilege.setStyleSheet("color:#805313;font-weight:bold");
+        privilege.setWordWrap(true);
+        privilege.setText(administrator ? "管理员模式 · 操控可影响高权限窗口。每次连接须在电脑确认。"
+                                       : "无法核实当前权限 · 每次连接须在电脑确认。");
+        layout->addWidget(&privilege);
+        privilege.setVisible(!allowTrust);
         row({&net, &toggle});
         layout->addWidget(&status);
+        inputWarning.setStyleSheet("color:#805313");
+        inputWarning.hide();
+        layout->addWidget(&inputWarning);
         layout->addWidget(&qr);
         layout->addWidget(&prompt);
         row({&remember, &view, &control, &reject});
@@ -107,6 +123,8 @@ struct PcHost::State {
         layout->addWidget(&save);
         save.hide();
         row({&trusted, &forget});
+        trusted.setVisible(allowTrust);
+        forget.setVisible(allowTrust);
         micDevice.addItem("麦克风回传关闭");
         for (auto d : QMediaDevices::audioOutputs())
             micDevice.addItem("回传至 " + d.description(), QVariant::fromValue(d));
@@ -191,6 +209,8 @@ struct PcHost::State {
     }
     void reload() {
         trusted.clear();
+        if (!allowTrust)
+            return;
         for (auto id : grants.childGroups())
             trusted.addItem(grants.value(id + "/name").toString() + " · " + id.left(8) +
                                 (grants.value(id + "/control").toBool() ? " 操控" : " 观看"),
@@ -201,7 +221,8 @@ struct PcHost::State {
         bool wait = stage == Approval, on = stage == Active, enabled = server.isListening();
         net.setEnabled(!enabled);
         qr.setVisible(enabled && !peer);
-        for (QWidget *w : QList<QWidget *>{&view, &reject, &remember, &prompt})
+        remember.setVisible(wait && allowTrust);
+        for (QWidget *w : QList<QWidget *>{&view, &reject, &prompt})
             w->setVisible(wait);
         control.setVisible(wait && request["control"].toBool());
         file.setEnabled(writable);
@@ -262,6 +283,8 @@ struct PcHost::State {
     }
     void end(QString reason) {
         stage = Idle;
+        pointerNotice.invalidate();
+        inputWarning.hide();
         writable = false;
         identity.clear();
         remember.setChecked(false);
@@ -300,6 +323,14 @@ struct PcHost::State {
             return;
         if (ui->isMinimized())
             ui->showNormal();
+        if (writable) {
+            const bool higher = pc::foregroundHasHigherIntegrity();
+            if (higher != !inputWarning.isHidden()) {
+                inputWarning.setVisible(higher);
+                ui->adjustSize();
+                json({{"op", "inputPrivilege"}, {"higher", higher}});
+            }
+        }
         if (request["adaptive"].toBool()) {
             auto bytes = peer->bytesToWrite() + peer->encryptedBytesToWrite();
             int max = request["rate"].toInt();
@@ -399,9 +430,9 @@ struct PcHost::State {
         stage = Approval;
         lease.restart();
         std::optional<bool> grant;
-        if (grants.contains(identity + "/control"))
+        if (allowTrust && grants.contains(identity + "/control"))
             grant = grants.value(identity + "/control").toBool();
-        if (pc::mayResume(grant, j["known"].toBool(), j["control"].toBool()))
+        if (pc::mayResume(grant, j["known"].toBool(), j["control"].toBool(), !allowTrust))
             return approve(j["control"].toBool());
         prompt.setText(device + "  ·  " + peer->peerAddress().toString() + "\n请核对手机确认码   " +
                        nearbyCheck(tls.pin.toLatin1(), challenge + identity) + "\n" +
@@ -420,7 +451,7 @@ struct PcHost::State {
         if (screens.isEmpty())
             return end("无可用显示器");
         writable = allow && request["control"].toBool();
-        if (remember.isChecked()) {
+        if (allowTrust && remember.isChecked()) {
             grants.setValue(identity + "/control", writable);
             grants.setValue(identity + "/name", device);
             grants.sync();
@@ -454,7 +485,8 @@ struct PcHost::State {
         json({{"op", "ok"},
               {"screens", names},
               {"control", writable},
-              {"trusted", grants.contains(identity + "/control")},
+              {"trusted", allowTrust && grants.contains(identity + "/control")},
+              {"administrator", administrator},
               {"mic", micSink != nullptr},
               {"clip", writable && clipboard.isChecked()},
               {"pad", writable && pad.isChecked() && input->gamepad()}});
@@ -561,8 +593,11 @@ struct PcHost::State {
                 download.clear();
                 expected = size;
             }
-        } else
-            input->apply(j, screens[target.screen].rect);
+        } else if (!input->apply(j, screens[target.screen].rect) &&
+                   (!pointerNotice.isValid() || pointerNotice.elapsed() >= 4000)) {
+            pointerNotice.start();
+            json({{"op", "pointerBlocked"}});
+        }
     }
     int expected = 0;
     void receive(QByteArray chunk) {

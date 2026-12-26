@@ -28,6 +28,8 @@ final class PcLink {
     private final Semaphore fileSlots = new Semaphore(2);
     private volatile boolean active;
     volatile boolean control, clip, mic, pad, remembered;
+    boolean higherPrivilege;
+    boolean administrator;
     String[] screens;
     String host, mac;
     private int width, height, rate;
@@ -264,7 +266,8 @@ final class PcLink {
                     screens = new String[Math.min(32, names.length())];
                     for (int i = 0; i < screens.length; i++)
                         screens[i] = names.getString(i);
-                    remembered = ok.optBoolean("trusted");
+                    administrator = ok.optBoolean("administrator");
+                    remembered = !administrator && ok.optBoolean("trusted");
                     if (remembered)
                         prefs.edit().putString(host, mac).apply();
                     tls.setSoTimeout(6000);
@@ -309,6 +312,22 @@ final class PcLink {
             case "cursor":
                 float x = (float)j.optDouble("x", -1), y = (float)j.optDouble("y", -1);
                 post(() -> ui.touch.cursor(x, y));
+                break;
+            case "inputPrivilege":
+                boolean higher = j.optBoolean("higher");
+                if (control)
+                    post(() -> {
+                        higherPrivilege = higher;
+                        ui.showPrivilegeHint();
+                    });
+                break;
+            case "pointerBlocked":
+                if (control)
+                    post(() -> {
+                        ui.ime.close();
+                        if (!higherPrivilege)
+                            ui.toast("电脑未能定位或操作鼠标，请检查当前窗口或切换到相对鼠标");
+                    });
                 break;
             case "fileBusy":
                 post(() -> ui.toast("电脑还有文件待保存，请稍后重发"));

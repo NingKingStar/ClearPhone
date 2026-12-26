@@ -131,8 +131,9 @@ final class PcTouch extends View {
         if (ui.link == null || !ui.link.control || editing || ui.isInPictureInPictureMode())
             return;
         // If the finger was placed first, target its location before the button goes down.
-        if (down && code < 0 && mode == 0 && tracking && !multi && !moved && !usingButton)
-            absolute(downX, downY);
+        if (down && code < 0 && mode == 0 && tracking && !multi && !moved && !usingButton &&
+            !absolute(downX, downY, -1 - code))
+            return;
         physical(source, code, down, false);
         if (tracking && code < 0)
             usingButton = true;
@@ -207,11 +208,25 @@ final class PcTouch extends View {
         invalidate();
     }
     void absolute(float x, float y) {
+        absolute(x, y, -1);
+    }
+    private boolean insideVideo(float x, float y) {
+        return ui.video.getWidth() > 0 && ui.video.getHeight() > 0 &&
+               Math.abs(x - getWidth() * .5f - panX) <= ui.video.getWidth() * zoom * .5f &&
+               Math.abs(y - getHeight() * .5f - panY) <= ui.video.getHeight() * zoom * .5f;
+    }
+    private boolean absolute(float x, float y, int forButton) {
         if (ui.video.getWidth() == 0 || ui.video.getHeight() == 0)
-            return;
+            return false;
         float u = (x - getWidth() * .5f - panX) / (ui.video.getWidth() * zoom) + .5f;
         float v = (y - getHeight() * .5f - panY) / (ui.video.getHeight() * zoom) + .5f;
-        send("op", "move", "x", Math.min(1, Math.max(0, u)), "y", Math.min(1, Math.max(0, v)));
+        u = Math.min(1, Math.max(0, u));
+        v = Math.min(1, Math.max(0, v));
+        if (forButton >= 0)
+            send("op", "move", "x", u, "y", v, "forButton", forButton);
+        else
+            send("op", "move", "x", u, "y", v);
+        return true;
     }
     void relative(float x, float y) {
         float scale = (mode == 2 ? lookSpeed : mouseSpeed) / 100f;
@@ -260,8 +275,7 @@ final class PcTouch extends View {
             downX = lastX = x;
             downY = lastY = y;
             // Do not clamp a letterbox tap to a destructive edge click.
-            if (mode == 0 && (Math.abs(x - getWidth() * .5f - panX) > ui.video.getWidth() * zoom * .5f ||
-                              Math.abs(y - getHeight() * .5f - panY) > ui.video.getHeight() * zoom * .5f))
+            if (mode == 0 && !insideVideo(x, y))
                 multi = true;
             return true;
         }
@@ -273,10 +287,9 @@ final class PcTouch extends View {
             moved = true;
             // Decide once, when leaving the tap area. A long swipe stays a move.
             if (!usingButton && (mode == 0 || held)) {
-                drag = true;
-                if (mode == 0)
-                    absolute(downX, downY);
-                physical(-100, -1, true, false);
+                drag = mode != 0 || absolute(downX, downY, 0);
+                if (drag)
+                    physical(-100, -1, true, false);
             }
         }
         if (moved && (x != lastX || y != lastY)) {
@@ -291,9 +304,9 @@ final class PcTouch extends View {
             if (drag)
                 physical(-100, -1, false, false);
             else if (!moved && !usingButton) {
-                if (mode == 0)
-                    absolute(downX, downY);
-                click(held ? 1 : 0);
+                int button = held ? 1 : 0;
+                if (mode != 0 || absolute(downX, downY, button))
+                    click(button);
             }
         }
         return true;
@@ -557,7 +570,7 @@ final class PcTouch extends View {
             relative(e.getX(), e.getY());
             return true;
         }
-        return mouseButton(e);
+        return mouseButton(e, true);
     }
     @Override
     public void onPointerCaptureChange(boolean captured) {
@@ -593,11 +606,11 @@ final class PcTouch extends View {
             !(action == MotionEvent.ACTION_BUTTON_RELEASE && physicalKeys.containsKey(-e.getActionButton())) &&
             ui.overControls(e))
             return false;
-        if (!mouseButton(e))
+        if (!mouseButton(e, false))
             absolute(e.getX(), e.getY());
         return true;
     }
-    private boolean mouseButton(MotionEvent e) {
+    private boolean mouseButton(MotionEvent e, boolean captured) {
         switch (e.getActionMasked()) {
         case MotionEvent.ACTION_CANCEL:
             release();
@@ -609,9 +622,14 @@ final class PcTouch extends View {
         case MotionEvent.ACTION_BUTTON_RELEASE:
             int b = e.getActionButton();
             if (b == MotionEvent.BUTTON_PRIMARY || b == MotionEvent.BUTTON_SECONDARY ||
-                b == MotionEvent.BUTTON_TERTIARY)
-                physical(-b, b == 1 ? -1 : b == 2 ? -2 : -3,
-                         e.getActionMasked() == MotionEvent.ACTION_BUTTON_PRESS, false);
+                b == MotionEvent.BUTTON_TERTIARY) {
+                int index = b == 1 ? 0 : b == 2 ? 1 : 2;
+                boolean down = e.getActionMasked() == MotionEvent.ACTION_BUTTON_PRESS;
+                if (down && !captured && !held(-1 - index) &&
+                    (!insideVideo(e.getX(), e.getY()) || !absolute(e.getX(), e.getY(), index)))
+                    return true;
+                physical(-b, -1 - index, down, false);
+            }
             break;
         default:
             return false;
