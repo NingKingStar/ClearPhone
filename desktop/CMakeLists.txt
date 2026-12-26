@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(ClearPhone VERSION 0.17.0 LANGUAGES CXX)
+project(ClearPhone VERSION 0.18.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -25,6 +25,8 @@ set(CLEARPHONE_FFMPEG_INCLUDE "${CLEARPHONE_FFMPEG_ROOT}/include")
 set(CLEARPHONE_FFMPEG_LIB "${CLEARPHONE_FFMPEG_ROOT}/lib")
 
 add_library(clearphone_core STATIC
+    src/PcMedia.cpp
+    src/PcInput.cpp
     src/AppController.cpp
     src/AppController.h
     src/CryptoIdentity.cpp
@@ -75,7 +77,7 @@ target_link_libraries(clearphone_core
 )
 
 if(WIN32)
-    target_link_libraries(clearphone_core PUBLIC bcrypt crypt32 user32 dwmapi shell32 comctl32 ole32)
+    target_link_libraries(clearphone_core PUBLIC wtsapi32 d3d11 dxgi winmm bcrypt crypt32 user32 dwmapi shell32 comctl32 ole32)
     target_compile_definitions(clearphone_core PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN)
     qt_add_executable(ClearPhoneNative WIN32
         src/native/main.cpp
@@ -89,6 +91,7 @@ endif()
 
 qt_add_executable(ClearPhone WIN32
     src/main.cpp
+    src/PcHost.cpp src/PcHost.h
     src/QrImageProvider.cpp
     src/QrImageProvider.h
     src/VideoItem.cpp
@@ -164,4 +167,3 @@ target_compile_definitions(ClearPhoneTests PRIVATE
     CLEARPHONE_QML_DIR="${CMAKE_CURRENT_SOURCE_DIR}/qml"
 )
 add_test(NAME ClearPhoneTests COMMAND ClearPhoneTests)
-

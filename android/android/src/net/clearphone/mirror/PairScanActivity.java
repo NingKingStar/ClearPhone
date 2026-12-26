@@ -194,6 +194,10 @@ public final class PairScanActivity extends Activity implements SurfaceHolder.Ca
         pasteField.setTextColor(INK);
         pasteField.setHintTextColor(FAINT);
         pasteField.setHint("以 CP03R| 开头的完整配对码");
+        if(getIntent().getBooleanExtra("pc",false)){
+            pasteHint.setText("请在电脑的「电脑直控」面板开启被控并扫描二维码。");
+            pasteField.setHint("CPPC1|");
+        }
         pasteField.setTypeface(Typeface.create("monospace",Typeface.NORMAL));
         pasteField.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
                 |InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS|InputType.TYPE_TEXT_FLAG_MULTI_LINE);
@@ -321,7 +325,7 @@ public final class PairScanActivity extends Activity implements SurfaceHolder.Ca
             return;
         }
         try{
-            ReversePair.parse(value);
+            validate(value,getIntent().getBooleanExtra("pc",false));
             accept(value);
         }catch(IllegalArgumentException e){
             showPasteError("配对码格式不匹配。请确认复制了完整内容，而不是截图或其中一部分。");
@@ -414,7 +418,7 @@ public final class PairScanActivity extends Activity implements SurfaceHolder.Ca
                 if(c!=camera||gen!=generation||!running||!scanMode||accepted)return;
                 int w=width,h=height;
                 decoder.post(()->{
-                    String result=decode(bytes,w,h);
+                    String result=decode(bytes,w,h,getIntent().getBooleanExtra("pc",false));
                     ui.post(()->{
                         if(c!=camera||gen!=generation||!running||!scanMode||accepted)return;
                         if(result!=null)accept(result);
@@ -429,12 +433,16 @@ public final class PairScanActivity extends Activity implements SurfaceHolder.Ca
     }
 
     // No network I/O or screenshots: return only a strictly validated ClearPhone PC code.
-    static String decode(byte[] yuv,int w,int h){
+    private static void validate(String value,boolean pc){
+        if(pc)ReversePair.pc(value);else ReversePair.parse(value);
+    }
+    static String decode(byte[] yuv,int w,int h){return decode(yuv,w,h,false);}
+    static String decode(byte[] yuv,int w,int h,boolean pc){
         if(yuv==null||w<=0||h<=0||(long)w*h>2500000L||(long)yuv.length<(long)w*h)return null;
         try{
             PlanarYUVLuminanceSource y=new PlanarYUVLuminanceSource(yuv,w,h,0,0,w,h,false);
             String text=new QRCodeReader().decode(new BinaryBitmap(new HybridBinarizer(y))).getText();
-            ReversePair.parse(text);
+            validate(text,pc);
             return text;
         }catch(Exception e){
             return null;

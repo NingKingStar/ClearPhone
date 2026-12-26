@@ -1,0 +1,424 @@
+package net.clearphone.mirror;
+
+import android.content.*;
+import android.media.*;
+import android.os.SystemClock;
+import android.view.Surface;
+import android.util.Base64;
+import org.json.*;
+import java.net.*;
+import java.io.*;
+import java.nio.*;
+import java.security.*;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import java.util.concurrent.*;
+import javax.net.ssl.SSLSocket;
+
+final class PcLink {
+    static final int MAX = 16 * 1024 * 1024;
+    final PcActivity ui;
+    final SharedPreferences prefs;
+    final JSONObject options;
+    final String offer;
+    private volatile Socket socket;
+    private volatile boolean closed;
+    private final BlockingQueue<byte[]> outgoing = new ArrayBlockingQueue<>(160);
+    private volatile boolean active;
+    volatile boolean control, clip, mic, pad, remembered;
+    String[] screens;
+    String host, mac;
+    private int width, height, rate;
+    private final java.util.concurrent.atomic.AtomicInteger frames =
+        new java.util.concurrent.atomic.AtomicInteger();
+    private long bytes, last, delay;
+    private String encoder;
+    private MediaCodec codec;
+    private AudioTrack audio;
+    private volatile long videoTime;
+    private byte[] file;
+    private int offset;
+    private String name;
+    private final Surface surface;
+    PcLink(PcActivity a, Surface s, String address, JSONObject settings) {
+        ui = a;
+        surface = s;
+        offer = address;
+        options = settings;
+        prefs = a.getSharedPreferences("pc-hosts", 0);
+    }
+    static JSONObject json(Object... fields) {
+        JSONObject j = new JSONObject();
+        try {
+            for (int i = 0; i < fields.length; i += 2)
+                j.put((String)fields[i], fields[i + 1]);
+        } catch (Exception e) {
+            throw new IllegalArgumentException(e);
+        }
+        return j;
+    }
+    static List<String> find(Context c) throws Exception {
+        LanDiscovery.Wifi w = LanDiscovery.wifi(c);
+        if (w == null)
+            throw new IOException("请连接 Wi-Fi");
+        Set<String> result = new LinkedHashSet<>();
+        try (DatagramSocket socket = new DatagramSocket(null)) {
+            w.network.bindSocket(socket);
+            socket.bind(new InetSocketAddress(w.ip, 0));
+            socket.setBroadcast(true);
+            socket.setSoTimeout(250);
+            byte[] q = "CPPC1?".getBytes(StandardCharsets.US_ASCII);
+            for (int i = 0; i < 4; i++) {
+                socket.send(new DatagramPacket(q, q.length, w.broadcast(), 47732));
+                long end = SystemClock.elapsedRealtime() + 320;
+                while (SystemClock.elapsedRealtime() < end) {
+                    DatagramPacket p = new DatagramPacket(new byte[256], 256);
+                    try {
+                        socket.receive(p);
+                    } catch (SocketTimeoutException e) {
+                        break;
+                    }
+                    String value = new String(p.getData(), 0, p.getLength(), StandardCharsets.US_ASCII);
+                    try {
+                        ReversePair target = ReversePair.pc(value);
+                        if (w.contains(target.address) && w.contains(p.getAddress()) && result.size() < 24)
+                            result.add(value);
+                    } catch (IllegalArgumentException ignored) {
+                    }
+                }
+            }
+        }
+        return new ArrayList<>(result);
+    }
+    static void wake(Context c, String address) throws Exception {
+        LanDiscovery.Wifi w = LanDiscovery.wifi(c);
+        if (w == null || !address.matches("(?i)[0-9a-f]{2}(:[0-9a-f]{2}){5}"))
+            throw new IOException();
+        byte[] data = new byte[102];
+        Arrays.fill(data, 0, 6, (byte)255);
+        String[] parts = address.split(":");
+        for (int i = 6; i < 102; i++)
+            data[i] = (byte)Integer.parseInt(parts[i % 6], 16);
+        try (DatagramSocket s = new DatagramSocket(null)) {
+            w.network.bindSocket(s);
+            s.bind(new InetSocketAddress(w.ip, 0));
+            s.setBroadcast(true);
+            s.send(new DatagramPacket(data, data.length, w.broadcast(), 9));
+        }
+    }
+    static String hash(byte[] bytes) throws Exception {
+        return LanDiscovery.hex(MessageDigest.getInstance("SHA-256").digest(bytes));
+    }
+    private void login(JSONObject challenge, DataOutputStream out, ReversePair endpoint) throws Exception {
+        String pin = LanDiscovery.hex(endpoint.pin), nonce = challenge.getString("nonce");
+        if (!nonce.matches("[0-9a-f]{32}"))
+            throw new IOException();
+        host = LanDiscovery.verifyComputer(challenge, pin, nonce);
+        if (host.isEmpty())
+            throw new GeneralSecurityException();
+        mac = challenge.optString("mac");
+        String alias = "ClearPhone.pc.control.v1";
+        KeyStore store = KeyStore.getInstance("AndroidKeyStore");
+        store.load(null);
+        if (!store.containsAlias(alias)) {
+            KeyPairGenerator gen = KeyPairGenerator.getInstance("EC", "AndroidKeyStore");
+            gen.initialize(
+                new android.security.keystore.KeyGenParameterSpec
+                    .Builder(alias, android.security.keystore.KeyProperties.PURPOSE_SIGN)
+                    .setAlgorithmParameterSpec(new java.security.spec.ECGenParameterSpec("secp256r1"))
+                    .setDigests(android.security.keystore.KeyProperties.DIGEST_SHA256)
+                    .build());
+            gen.generateKeyPair();
+        }
+        byte[] key = store.getCertificate(alias).getPublicKey().getEncoded();
+        Signature sig = Signature.getInstance("SHA256withECDSA");
+        sig.initSign((PrivateKey)store.getKey(alias, null));
+        sig.update(("CPPC1|" + pin + "|" + nonce).getBytes(StandardCharsets.US_ASCII));
+        JSONObject hello = new JSONObject(options.toString())
+                               .put("name", android.os.Build.MODEL)
+                               .put("key", Base64.encodeToString(key, 2))
+                               .put("sig", Base64.encodeToString(sig.sign(), 2))
+                               .put("known", prefs.contains(host));
+        String check = LanDiscovery.check(pin, nonce + hash(key));
+        post(() -> ui.message("请在电脑核对确认码  " + check));
+        out.write(frame('J', hello.toString().getBytes(StandardCharsets.UTF_8)));
+        out.flush();
+    }
+    private void post(Runnable action) {
+        ui.runOnUiThread(() -> {
+            if (ui.link == this && !closed)
+                action.run();
+        });
+    }
+    void close() {
+        closed = true;
+        Socket s = socket;
+        if (s != null)
+            new Thread(() -> {
+                try {
+                    s.close();
+                } catch (IOException ignored) {
+                }
+            }).start();
+    }
+    private static byte[] frame(char type, byte[] data) {
+        return ByteBuffer.allocate(data.length + 5).putInt(data.length + 1).put((byte)type).put(data).array();
+    }
+    void send(Object... fields) {
+        if (active && !closed &&
+            !outgoing.offer(frame('J', json(fields).toString().getBytes(StandardCharsets.UTF_8))))
+            close();
+    }
+    void binary(char type, byte[] data) throws Exception {
+        if (!control || closed || !outgoing.offer(frame(type, data), 1, TimeUnit.SECONDS))
+            throw new IOException();
+    }
+    private void write(DataOutputStream out) {
+        try {
+            long ping = 0;
+            while (!closed) {
+                long now = SystemClock.elapsedRealtime();
+                if (now - ping >= 800) {
+                    ping = now;
+                    out.write(frame(
+                        'J', json("op", "ping", "time", now).toString().getBytes(StandardCharsets.UTF_8)));
+                }
+                byte[] msg = outgoing.poll(100, TimeUnit.MILLISECONDS);
+                if (msg != null)
+                    out.write(msg);
+                out.flush();
+            }
+        } catch (Exception failure) {
+            close();
+        }
+    }
+    private byte[] read(DataInputStream in) throws Exception {
+        int n = in.readInt();
+        if (n < 2 || n > (active ? 8 * 1024 * 1024 : 16384))
+            throw new IOException("数据长度无效");
+        byte[] data = new byte[n];
+        in.readFully(data);
+        bytes += n;
+        return data;
+    }
+    private JSONObject object(byte[] data) throws Exception {
+        if (data[0] != 'J' && data[0] != 'C')
+            throw new IOException();
+        return new JSONObject(new String(data, 1, data.length - 1, StandardCharsets.UTF_8));
+    }
+    void run() {
+        String reason = "连接被拒绝或已断开";
+        try {
+            ReversePair target = ReversePair.pc(offer);
+            LanDiscovery.Wifi wifi = LanDiscovery.wifi(ui);
+            if (wifi == null || !wifi.contains(target.address))
+                throw new IOException("请接入同一 Wi-Fi 子网");
+            try (Socket raw = wifi.network.getSocketFactory().createSocket()) {
+                socket = raw;
+                if (closed)
+                    return;
+                raw.setTcpNoDelay(true);
+                raw.connect(new InetSocketAddress(target.address, target.port), 4500);
+                try (SSLSocket tls =
+                         (SSLSocket)target.context(new SecureRandom())
+                             .getSocketFactory()
+                             .createSocket(raw, target.address.getHostAddress(), target.port, true)) {
+                    tls.setSoTimeout(5000);
+                    tls.startHandshake();
+                    DataOutputStream out = new DataOutputStream(tls.getOutputStream());
+                    DataInputStream in =
+                        new DataInputStream(new BufferedInputStream(tls.getInputStream(), 65536));
+                    login(object(read(in)), out, target);
+                    tls.setSoTimeout(33000);
+                    JSONObject ok = object(read(in));
+                    if (!"ok".equals(ok.getString("op")))
+                        throw new IOException();
+                    control = options.optBoolean("control") && ok.optBoolean("control");
+                    mic = control && ok.optBoolean("mic");
+                    clip = control && ok.optBoolean("clip");
+                    pad = control && ok.optBoolean("pad");
+                    JSONArray names = ok.getJSONArray("screens");
+                    screens = new String[Math.min(32, names.length())];
+                    for (int i = 0; i < screens.length; i++)
+                        screens[i] = names.getString(i);
+                    remembered = ok.optBoolean("trusted");
+                    if (remembered)
+                        prefs.edit().putString(host, mac).apply();
+                    tls.setSoTimeout(6000);
+                    active = true;
+                    new Thread(() -> write(out), "pc-writer").start();
+                    post(() -> ui.connected(this));
+                    last = SystemClock.elapsedRealtime();
+                    while (!closed)
+                        dispatch(read(in));
+                }
+            }
+        } catch (Exception e) {
+            android.util.Log.w("PcLink", e.getClass().getSimpleName() + " " + e.getMessage());
+            if (e instanceof GeneralSecurityException)
+                reason = "电脑身份校验失败";
+            else if (e instanceof MediaCodec.CodecException)
+                reason = "硬解失败，请降低分辨率或帧率";
+            else if (e instanceof SocketTimeoutException)
+                reason = "等待电脑超时";
+            else if (e instanceof SocketException && String.valueOf(e.getMessage()).contains("EPERM"))
+                reason = "系统拒绝 Wi-Fi 连接，请检查 VPN 和本地网络权限";
+            else if (!active && LanDiscovery.wifi(ui) == null)
+                reason = "请连接同一 Wi-Fi";
+        } finally {
+            close();
+            stopDecoder();
+            if (audio != null)
+                audio.release();
+            surface.release();
+            String text = reason;
+            ui.runOnUiThread(() -> {
+                if (ui.link == this)
+                    ui.disconnected(text, active && remembered);
+            });
+        }
+    }
+    private void dispatch(byte[] data) throws Exception {
+        switch (data[0]) {
+        case 'J':
+            JSONObject j = object(data);
+            switch (j.getString("op")) {
+            case "cursor":
+                float x = (float)j.optDouble("x", -1), y = (float)j.optDouble("y", -1);
+                post(() -> ui.touch.cursor(x, y));
+                break;
+            case "received":
+                post(() -> ui.toast("电脑已收到文件，请在电脑另存"));
+                break;
+            case "pong":
+                delay = SystemClock.elapsedRealtime() - j.optLong("time");
+                break;
+            case "clip":
+                if (clip)
+                    post(() -> ui.receiveClip(j.optString("text")));
+                break;
+            case "file":
+                int size = j.getInt("size");
+                if (!control || file != null || size <= 0 || size > MAX)
+                    throw new IOException();
+                file = new byte[size];
+                name = j.getString("name");
+                offset = 0;
+                break;
+            }
+            break;
+        case 'C':
+            configure(object(data));
+            break;
+        case 'V':
+            if (codec == null || data.length < 10)
+                throw new IOException();
+            videoTime = ByteBuffer.wrap(data, 1, 8).getLong();
+            int slot = codec.dequeueInputBuffer(50000);
+            if (slot < 0)
+                throw new IOException("解码器拥塞");
+            codec.getInputBuffer(slot).put(data, 9, data.length - 9);
+            codec.queueInputBuffer(slot, 0, data.length - 9, videoTime * 1000, 0);
+            break;
+        case 'A':
+            if (!options.optBoolean("audio") || data.length < 13)
+                return;
+            long pts = ByteBuffer.wrap(data, 1, 8).getLong();
+            if (pts + 120 < videoTime)
+                return;
+            if (audio == null) {
+                int min = AudioTrack.getMinBufferSize(48000, AudioFormat.CHANNEL_OUT_STEREO,
+                                                      AudioFormat.ENCODING_PCM_16BIT);
+                audio = new AudioTrack(AudioManager.STREAM_MUSIC, 48000, AudioFormat.CHANNEL_OUT_STEREO,
+                                       AudioFormat.ENCODING_PCM_16BIT, Math.max(11520, min),
+                                       AudioTrack.MODE_STREAM);
+                audio.play();
+            }
+            audio.write(data, 9, data.length - 9, AudioTrack.WRITE_NON_BLOCKING);
+            break;
+        case 'F':
+            if (file == null || data.length - 1 > file.length - offset)
+                throw new IOException();
+            System.arraycopy(data, 1, file, offset, data.length - 1);
+            offset += data.length - 1;
+            if (offset == file.length) {
+                byte[] full = file;
+                String title = name;
+                file = null;
+                post(() -> ui.receiveFile(title, full));
+            }
+            break;
+        default:
+            throw new IOException();
+        }
+        long now = SystemClock.elapsedRealtime();
+        if (now - last >= 1000) {
+            String line = String.format(Locale.US, "%d×%d  %d FPS  %.1f/%d Mbps  RTT %d ms  %s", width,
+                                        height, frames.getAndSet(0) * 1000 / (now - last),
+                                        bytes * .008 / (now - last), rate, delay, encoder);
+            post(() -> ui.stats.setText(line));
+            bytes = 0;
+            last = now;
+        }
+    }
+    private volatile boolean draining;
+    private Thread output;
+    private void stopDecoder() {
+        draining = false;
+        if (output != null)
+            try {
+                output.join();
+            } catch (InterruptedException ignored) {
+            }
+        if (codec != null) {
+            codec.release();
+            codec = null;
+        }
+    }
+    private void configure(JSONObject j) throws Exception {
+        stopDecoder();
+        width = j.getInt("w");
+        height = j.getInt("h");
+        rate = j.optInt("rate");
+        encoder = j.optString("encoder");
+        if (width < 2 || height < 2 || width > 3840 || height > 3840 || width * height > 3840 * 2160)
+            throw new IOException();
+        MediaFormat format = MediaFormat.createVideoFormat("video/avc", width, height);
+        format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, Math.max(1048576, width * height));
+        for (MediaCodecInfo info : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
+            if (info.isEncoder() || !info.isHardwareAccelerated())
+                continue;
+            if (!Arrays.asList(info.getSupportedTypes()).contains("video/avc"))
+                continue;
+            MediaCodecInfo.CodecCapabilities caps = info.getCapabilitiesForType("video/avc");
+            if (!caps.isFormatSupported(format))
+                continue;
+            if (android.os.Build.VERSION.SDK_INT >= 30 && caps.isFeatureSupported("low-latency"))
+                format.setInteger("low-latency", 1);
+            codec = MediaCodec.createByCodecName(info.getName());
+            break;
+        }
+        if (codec == null)
+            throw new IOException("没有兼容硬解");
+        codec.configure(format, surface, null, 0);
+        codec.start();
+        android.util.Log.i("PcLink", encoder + " -> " + codec.getName() + " " + width + "x" + height);
+        post(() -> ui.size(width, height, j.optInt("fps", 60)));
+        draining = true;
+        output = new Thread(() -> {
+            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            try {
+                while (draining) {
+                    int index = codec.dequeueOutputBuffer(info, 15000);
+                    if (index >= 0) {
+                        codec.releaseOutputBuffer(index, true);
+                        frames.incrementAndGet();
+                    }
+                }
+            } catch (RuntimeException e) {
+                close();
+            }
+        }, "pc-render");
+        output.start();
+    }
+}

@@ -920,10 +920,16 @@ Item {
                         anchors.fill: parent
                         anchors.leftMargin: 24
                         anchors.rightMargin: 20
-                        spacing: 24
+                        spacing: 12
 
                         TabButton { key: "direct"; label: "手机直控" }
                         TabButton { key: "lan"; label: "局域网投屏" }
+                        CpButton {
+                            text: "电脑直控"
+                            Layout.preferredWidth: 88
+                            Layout.preferredHeight: 32
+                            onClicked: pcHost.openPanel(app.selectedInterface)
+                        }
                         TabButton { key: "adv"; label: "显示与热键" }
                         Item { Layout.fillWidth: true }
                     }

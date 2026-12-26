@@ -1,8 +1,10 @@
-# 轻投屏 Android 0.13.0 源码
+# 轻投屏 Android 0.14.0 源码
 
 [English](README.en.md)
 
-这是轻投屏 0.13.0 的 Android 工程。界面、配对、屏幕共享、恢复逻辑和构建脚本都在本目录。此工程不包含原 0.10 APK 的签名私钥，因此公开构建不能覆盖安装原包。
+这是轻投屏 0.14.0 的 Android 工程。界面、配对、屏幕共享、恢复逻辑和构建脚本都在本目录。此工程不包含原 0.10 APK 的签名私钥，因此公开构建不能覆盖安装原包。
+
+电脑直控配套 Windows 0.18.0 和 Android 0.14.0（版本号 19）。详见[连接步骤与验证范围](../docs/pc-control.md)。下方 0.13.0 的验证记录属于上一版。
 
 ## 双方发起局域网投屏
 
@@ -51,7 +53,7 @@
 
 正常开发可打开本目录的 Gradle 工程并使用 Android Studio 的调试签名。
 
-- `build.gradle` 默认生成包名 `net.clearphone.mirror.preview`、版本 `0.13.0-preview`、`versionCode 18`。
+- `build.gradle` 默认生成包名 `net.clearphone.mirror.preview`、版本 `0.14.0-preview`、`versionCode 19`。
 - 可加入 `-PclearPhoneApplicationId=net.clearphone.mirror.next` 生成可并排安装的独立包。
 - 要在原设备上覆盖原 0.10 APK，发布者必须使用原签名私钥并保持原包名 `net.clearphone.mirror.preview`。公开源码和调试签名不能满足覆盖安装要求。
 
@@ -66,12 +68,12 @@
   -Keystore "$HOME\.android\debug.keystore" `
   -KeyAlias androiddebugkey -StorePass android `
   -PackageId net.clearphone.mirror.preview `
-  -Output .\out\ClearPhone-Android-0.13.0-local-debug.apk
+  -Output .\out\ClearPhone-Android-0.14.0-local-debug.apk
 ```
 
 脚本在临时清单中更新包名和直控接口地址，使用正式包名时去掉预览后缀。它执行 `aapt2` 编译与链接、ECJ 编译、D8、ZIP 对齐、APK v3 签名与签名校验，并在结束时删除构建临时目录。请使用自己有权使用的签名材料，不要把私钥提交到仓库。
 
-`build-android.sh` 提供 Linux 构建流程。它面向原工具布局，输出当前 0.13.0 工程，默认生成临时自签名。如需分发升级包，应向它提供发布签名材料。
+`build-android.sh` 提供 Linux 构建流程。它面向原工具布局，输出当前 0.14.0 工程，默认生成临时自签名。如需分发升级包，应向它提供发布签名材料。
 
 ## 目录
 
@@ -94,6 +96,6 @@ Android 12 模拟器另测了触控、音频采集与播放状态、拒绝、超
 
 此前的公开版本在 Android 模拟器检查了首页、扫码页切换、粘贴校验、系统共享确认、共享状态页、画质设置、锁屏暂停与自动恢复，以及经完整 TLS 和鉴权链路连接的局域网投屏。连续手势分段在系统设置页完成真实拖拽滚动，系统 Home 导航可返回桌面；无障碍服务开关后电脑端收到的触控可用状态会实时翻转；没有硬件编码器时会改用软件编码。配对解码与触控几何另由纯 JVM 用例检查。模拟器不能替代所有厂商和 Android 版本的相机、手电筒、投影撤销及触控兼容性测试。
 
-安装 `ClearPhone-Android-0.13.0.apk` 后打开「轻投屏」（`net.clearphone.mirror`，版本号 18）。正式版与 `net.clearphone.mirror.preview`、`net.clearphone.mirror.link121` 可并存。请保留旧版和数据，在正式版重新配对一次并单独授权。覆盖升级要求包名和签名匹配并递增版本号。签名不符时请保留旧安装和数据。调试签名仅限本地测试。
+上一版正式包 `ClearPhone-Android-0.13.0.apk` 为「轻投屏」（`net.clearphone.mirror`，版本号 18）。正式版与 `net.clearphone.mirror.preview`、`net.clearphone.mirror.link121` 可并存。请保留旧版和数据，在正式版重新配对一次并单独授权。覆盖升级要求包名和签名匹配并递增版本号。签名不符时请保留旧安装和数据。调试签名仅限本地测试。
 
 项目自有源码适用仓库根目录的 MIT 许可，第三方 ZXing 适用其随附许可。

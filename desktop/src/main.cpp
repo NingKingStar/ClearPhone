@@ -1,5 +1,6 @@
 #include "AppController.h"
 #include "QrImageProvider.h"
+#include "PcHost.h"
 #include "VideoItem.h"
 #include "WindowHotkey.h"
 
@@ -21,7 +22,7 @@ int main(int argc, char *argv[])
     QApplication application(argc, argv);
     QCoreApplication::setOrganizationName(QStringLiteral("ClearPhone"));
     QCoreApplication::setApplicationName(QStringLiteral("ClearPhone"));
-    QCoreApplication::setApplicationVersion(QStringLiteral("0.17.0"));
+    QCoreApplication::setApplicationVersion(QStringLiteral("0.18.0"));
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 
     qmlRegisterType<VideoItem>("ClearPhone.Native", 1, 0, "VideoItem");
@@ -49,7 +50,9 @@ int main(int argc, char *argv[])
     }
 #endif
     clearphone::AppController controller;
+    PcHost pcHost;
     QQmlApplicationEngine engine;
+    engine.rootContext()->setContextProperty("pcHost", &pcHost);
     engine.addImageProvider(QStringLiteral("qr"), new QrImageProvider);
     engine.rootContext()->setContextProperty(QStringLiteral("app"), &controller);
     engine.rootContext()->setContextProperty(QStringLiteral("direct"), controller.direct());

@@ -16,6 +16,10 @@ final class ReversePair {
     final byte[] pin;
     final String token;
     private ReversePair(InetAddress a,int p,byte[] f,String t){address=a;port=p;pin=f;token=t;}
+    static ReversePair pc(String raw){
+        if(raw==null||raw.length()>160||!raw.startsWith("CPPC1|"))throw new IllegalArgumentException();
+        return parse("CP03R|"+raw.substring(6)+"|0000000000000000000000000000000000000000");
+    }
     static ReversePair parse(String raw){
         if(raw==null||raw.length()>230)throw new IllegalArgumentException();
         String[] a=raw.trim().split("\\|",-1);

@@ -2,10 +2,11 @@
 
 [最近发布的 Windows x64 便携包](https://github.com/NingKingStar/ClearPhone/releases/latest) · [English](README.en.md) · [全部版本](https://github.com/NingKingStar/ClearPhone/releases) · [历史 Android 0.12.1 预览 APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Android-0.12.1-preview.apk)
 
-ClearPhone 0.17.0 使用 Qt 6.8 Quick 与 C++20。双向请求需要 Android 0.13.0。上方历史 APK 不含新功能。仅使用原签名和相同包名才能保留数据覆盖升级。不要公开分发调试签名 APK。
+ClearPhone 0.18.0 使用 Qt 6.8 Quick 与 C++20。双向请求需要 Android 0.13.0。上方历史 APK 不含新功能。仅使用原签名和相同包名才能保留数据覆盖升级。不要公开分发调试签名 APK。
 
-桌面端保留了两条主要使用路径：
+桌面端提供三种连接方式。
 
+- **电脑直控**需要 Android 0.14.0。Windows 被控默认关闭。详见[连接步骤、授权与验证范围](docs/pc-control.md)。
 - **手机直控**：通过同网无线或 USB 调试连接，使用随包附带的 scrcpy 与 adb。支持设备记忆、自动连接、画质和帧率、声音、默认单端或双端亮屏、手动恢复连接、画面控制、托盘与隐藏投屏快捷键。
 - **局域网投屏**：不要求开启 ADB。支持附近发现、二维码或配对码、粘贴手机 CP02 配对码、可信设备、触控、同步声音、锁屏恢复和 90 秒断线重连。
 
@@ -27,7 +28,7 @@ ClearPhone 0.17.0 使用 Qt 6.8 Quick 与 C++20。双向请求需要 Android 0.1
 
 ## 手机直控
 
-### 0.17.0 内核选择
+### 0.18.0 内核选择
 
 从桌面正常启动时，USB 和无线调试默认使用 ClearPhoneNative，与随包稳定播放器共用 scrcpy Server 5.1。缩小窗口时，D3D11 在目标像素范围内采样亮度并适度增强细节，触控坐标沿用同一等比显示区域。播放器只保留最新解码画面，错开短时间内连续到达的帧。隐藏或最小化后仍读取视频包，跳过依赖前帧的解码，恢复时按需请求新画面。声音和手机接管保持可用。局域网投屏不变。
 
@@ -85,7 +86,7 @@ try { Start-Process -FilePath .\ClearPhone.exe } finally { Remove-Item Env:CLEAR
 
 ### 双方发起局域网投屏
 
-使用 Windows 0.17.0 和 Android 0.13.0。电脑在主窗口或托盘运行，手机解锁并让轻投屏留在前台。两端须在可互通的私有 IPv4 子网内，手机连接 Wi-Fi。手机切入后台或锁屏后停止发现并撤销待处理请求，系统授权界面除外。已经开始的共享由前台服务维护。退出程序、访客网络隔离、VPN 或防火墙可能导致不可见。发现不跨公网，不需要预先打开等待页。
+使用 Windows 0.18.0 和 Android 0.13.0。电脑在主窗口或托盘运行，手机解锁并让轻投屏留在前台。两端须在可互通的私有 IPv4 子网内，手机连接 Wi-Fi。手机切入后台或锁屏后停止发现并撤销待处理请求，系统授权界面除外。已经开始的共享由前台服务维护。退出程序、访客网络隔离、VPN 或防火墙可能导致不可见。发现不跨公网，不需要预先打开等待页。
 
 1. 电脑发起时，点「局域网投屏」中在线手机旁的「请求投屏」。手机发起时，点首页附近的电脑。一次只处理一个请求。
 2. 首次连接请核对两端确认码，允许连接并保留「记住此手机」。电脑校验 Android Keystore 公钥签名，手机校验电脑对本次请求和 TLS 证书的签名。电脑身份密钥由 Windows 当前用户的 DPAPI 保护。设备名称和地址只用于显示。更换密钥或忘记设备后需要重新确认。
@@ -150,7 +151,7 @@ powershell -ExecutionPolicy Bypass -File .\desktop\package-windows.ps1
 脚本会构建 Release 程序，调用 `windeployqt` 收集 Qt 运行库和 QML 插件，复制四个 FFmpeg DLL、scrcpy、文档和许可，先对暂存目录执行启动检查，再生成：
 
 ```text
-dist\ClearPhone-Windows-x64-0.17.0.zip
+dist\ClearPhone-Windows-x64-0.18.0.zip
 dist\SHA256SUMS.txt
 ```
 
@@ -197,4 +198,4 @@ ClearPhone 自有源码采用 [MIT 许可](LICENSE)。第三方组件分别遵�
 - **qrcodegen**：Project Nayuki 的 MIT 许可二维码实现，见 `desktop/third_party/qrcodegen/LICENSE.txt`。
 - **scrcpy 5.1**：独立程序及运行文件，见 `scrcpy/LICENSE.txt`。
 
-安装 `ClearPhone-Android-0.13.0.apk` 后打开「轻投屏」（`net.clearphone.mirror`，版本号 18）。正式版与 `net.clearphone.mirror.preview`、`net.clearphone.mirror.link121` 可并存。请保留旧版和数据，在正式版重新配对一次并单独授权。覆盖升级要求包名和签名匹配并递增版本号。签名不符时请保留旧安装和数据。调试签名仅限本地测试。
+上一版正式包 `ClearPhone-Android-0.13.0.apk` 为「轻投屏」（`net.clearphone.mirror`，版本号 18）。正式版与 `net.clearphone.mirror.preview`、`net.clearphone.mirror.link121` 可并存。请保留旧版和数据，在正式版重新配对一次并单独授权。覆盖升级要求包名和签名匹配并递增版本号。签名不符时请保留旧安装和数据。调试签名仅限本地测试。

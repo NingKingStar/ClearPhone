@@ -1,0 +1,603 @@
+package net.clearphone.mirror;
+
+import android.app.*;
+import android.content.*;
+import android.content.res.Configuration;
+import android.graphics.*;
+import android.media.*;
+import android.net.Uri;
+import android.os.*;
+import android.view.*;
+import android.widget.*;
+import org.json.JSONObject;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import static net.clearphone.mirror.PlatinumUi.*;
+
+public final class PcActivity extends Activity {
+    volatile PcLink link;
+    final BroadcastReceiver screenOff = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent intent) {
+            stop("锁屏已断开");
+        }
+    };
+    FrameLayout root, stage;
+    TextureView video;
+    PcTouch touch;
+    TextView status, stats;
+    LinearLayout nearby, bar;
+    Button handle;
+    Spinner height, fps, rate;
+    CheckBox control, audio, mute, adaptive;
+    boolean syncing, choosing, resumed;
+    volatile boolean recording;
+    ClipboardManager clipboard;
+    byte[] pending;
+    int attempts;
+
+    int d(int px) {
+        return dp(this, px);
+    }
+    TextView label(String text, int size) {
+        TextView v = new TextView(this);
+        v.setText(text);
+        v.setTextSize(size);
+        v.setTextColor(INK);
+        v.setPadding(d(8), d(8), d(8), d(8));
+        return v;
+    }
+    Button button(String name, Runnable run) {
+        Button b = new Button(this);
+        b.setText(name);
+        b.setAllCaps(false);
+        b.setTextColor(INK);
+        b.setTextSize(14);
+        b.setBackground(buttonBackground(this, BUTTON_SECONDARY, true));
+        b.setPadding(d(13), 0, d(13), 0);
+        b.setOnClickListener(v -> run.run());
+        return b;
+    }
+    LinearLayout column() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        return l;
+    }
+    void add(LinearLayout l, View v) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+        p.topMargin = d(6);
+        l.addView(v, p);
+    }
+    Spinner choice(LinearLayout list, String title, Integer... values) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(label(title, 15), new LinearLayout.LayoutParams(0, -2, 1));
+        Spinner s = new Spinner(this);
+        s.setAdapter(new ArrayAdapter<Integer>(this, android.R.layout.simple_spinner_dropdown_item, values));
+        row.addView(s, d(132), d(44));
+        add(list, row);
+        return s;
+    }
+    CheckBox box(LinearLayout l, String title, boolean checked) {
+        CheckBox b = new CheckBox(this);
+        b.setText(title);
+        b.setTextColor(INK);
+        b.setChecked(checked);
+        l.addView(b);
+        return b;
+    }
+    @Override
+    public void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        registerReceiver(screenOff, new IntentFilter(Intent.ACTION_SCREEN_OFF));
+        clipboard = getSystemService(ClipboardManager.class);
+        clipboard.addPrimaryClipChangedListener(clipListener);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        root = new FrameLayout(this);
+        root.setBackgroundColor(BG);
+        setContentView(root);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFitsSystemWindows(true);
+        root.addView(scroll);
+        LinearLayout home = column();
+        home.setPadding(d(20), d(38), d(20), d(46));
+        scroll.addView(home);
+        TextView title = label("电脑直控", 27);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        home.addView(title);
+        home.addView(label("仅限同一局域网。请在电脑上开启被控，首次连接核对确认码。", 14));
+        LinearLayout row = new LinearLayout(this);
+        row.addView(button("刷新附近电脑", this::scan), new LinearLayout.LayoutParams(0, -2, 1));
+        row.addView(button("扫码配对",
+                           ()
+                               -> startActivityForResult(
+                                   new Intent(this, PairScanActivity.class).putExtra("pc", true), 1)),
+                    new LinearLayout.LayoutParams(0, -2, 1));
+        add(home, row);
+        status = label("正在查找…", 14);
+        home.addView(status);
+        nearby = column();
+        home.addView(nearby);
+        LinearLayout sheet = column();
+        sheet.setBackground(round(this, SURFACE, 22, HAIR));
+        sheet.setPadding(d(10), d(10), d(10), d(10));
+        add(home, sheet);
+        control = box(sheet, "请求操控权限（关闭时仅观看）", false);
+        height = choice(sheet, "分辨率上限 · 短边", 1080, 720, 1440, 2160);
+        fps = choice(sheet, "帧率上限", 60, 30, 90, 120, 144);
+        rate = choice(sheet, "固定码率 · Mbps", 16, 8, 12, 24, 32, 48, 64, 80);
+        adaptive = box(sheet, "主动开启自适应码率", false);
+        audio = box(sheet, "播放电脑声音", true);
+        mute = box(sheet, "同时将电脑静音（需操控权限）", false);
+        add(home, button("可信电脑  ·  局域网唤醒与忘记", this::hosts));
+        add(home, button("游戏映射  ·  编辑、导入与导出", this::mapping));
+        stage = new FrameLayout(this);
+        stage.setBackgroundColor(Color.BLACK);
+        root.addView(stage);
+        video = new TextureView(this);
+        stage.addView(video, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+        touch = new PcTouch(this);
+        stage.addView(touch);
+        stats = label("", 11);
+        stats.setTextColor(Color.WHITE);
+        stats.setBackgroundColor(0x84000000);
+        stage.addView(stats, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+        bar = column();
+        bar.setBackground(round(this, SHELL, 16, HAIR));
+        bar.setPadding(d(4), d(4), d(4), d(4));
+        ScrollView menu = new ScrollView(this);
+        menu.addView(bar);
+        menu.setVisibility(View.GONE);
+        FrameLayout.LayoutParams bp =
+            new FrameLayout.LayoutParams(d(168), -2, Gravity.END | Gravity.CENTER_VERTICAL);
+        bp.setMargins(0, d(18), d(62), d(18));
+        stage.addView(menu, bp);
+        handle = button("☰", () -> menu.setVisibility(menu.isShown() ? View.GONE : View.VISIBLE));
+        FrameLayout.LayoutParams hp =
+            new FrameLayout.LayoutParams(d(50), d(46), Gravity.END | Gravity.CENTER_VERTICAL);
+        hp.rightMargin = d(8);
+        stage.addView(handle, hp);
+        stage.setVisibility(View.INVISIBLE);
+        stage.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> touch.layoutVideo());
+        scan();
+    }
+    void message(String text) {
+        status.setText(text);
+        stats.setText(text);
+    }
+    void toast(String text) {
+        Toast.makeText(this, text, Toast.LENGTH_SHORT).show();
+    }
+    int scans;
+    void scan() {
+        attempts = 0;
+        final int id = ++scans;
+        nearby.removeAllViews();
+        message("正在查找附近电脑…");
+        new Thread(() -> {
+            try {
+                List<String> offers = PcLink.find(this);
+                runOnUiThread(() -> {
+                    if (scans != id || link != null)
+                        return;
+                    message(offers.isEmpty() ? "未发现电脑，可尝试扫码" : "选择电脑");
+                    for (String value : offers) {
+                        String ip = ReversePair.pc(value).address.getHostAddress();
+                        Button b = button("连接   ·   " + ip, () -> join(value));
+                        b.setTextColor(Color.WHITE);
+                        b.setBackground(obsidian(this, 15));
+                        add(nearby, b);
+                    }
+                });
+            } catch (Exception e) {
+                android.util.Log.w("PcLink", "Discovery: " + e);
+                runOnUiThread(() -> {
+                    if (scans == id)
+                        message(LanDiscovery.wifi(this) == null ? "请连接同一 Wi-Fi 后刷新"
+                                                                : "发现受限，请检查 VPN 及本地网络访问权限");
+                });
+            }
+        }).start();
+    }
+    void hosts() {
+        SharedPreferences p = getSharedPreferences("pc-hosts", 0);
+        String[] ids = p.getAll().keySet().toArray(new String[0]);
+        if (ids.length == 0) {
+            toast("暂无可信电脑");
+            return;
+        }
+        String[] labels = new String[ids.length];
+        for (int i = 0; i < ids.length; i++)
+            labels[i] = ids[i].substring(0, 8) + "  ·  " + p.getString(ids[i], "");
+        new AlertDialog.Builder(this)
+            .setTitle("已记住的电脑")
+            .setItems(labels,
+                      (dialog, i)
+                          -> new AlertDialog.Builder(this)
+                                 .setTitle(labels[i])
+                                 .setPositiveButton(
+                                     "唤醒", (d, k) -> new Thread(() -> {
+                                                           try {
+                                                               PcLink.wake(this, p.getString(ids[i], ""));
+                                                               runOnUiThread(() -> toast("已发送唤醒包"));
+                                                           } catch (Exception e) {
+                                                               runOnUiThread(
+                                                                   () -> toast("请检查 Wi-Fi 和网卡地址"));
+                                                           }
+                                                       }).start())
+                                 .setNegativeButton("忘记", (d, k) -> p.edit().remove(ids[i]).apply())
+                                 .show())
+            .show();
+    }
+    void join(String code) {
+        if (link != null)
+            return;
+        video.setAlpha(0.01f);
+        touch.cursor(-1, -1);
+        ++scans;
+        stage.setVisibility(View.VISIBLE);
+        immersive();
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        message("正在验证电脑…");
+        bar.removeAllViews();
+        add(bar, button("取消连接", () -> stop("已取消")));
+        stats.setVisibility(View.VISIBLE);
+        ((View)bar.getParent()).setVisibility(View.GONE);
+        JSONObject options =
+            PcLink.json("height", height.getSelectedItem(), "fps", fps.getSelectedItem(), "rate",
+                        rate.getSelectedItem(), "audio", audio.isChecked(), "mute", mute.isChecked(),
+                        "adaptive", adaptive.isChecked(), "control", control.isChecked());
+        int id = scans;
+        video.post(new Runnable() {
+            public void run() {
+                if (id != scans || isFinishing())
+                    return;
+                if (!video.isAvailable()) {
+                    video.postDelayed(this, 60);
+                    return;
+                }
+                link = new PcLink(PcActivity.this, new Surface(video.getSurfaceTexture()), code, options);
+                new Thread(link::run, "pc-stream").start();
+            }
+        });
+    }
+    void immersive() {
+        getWindow().getDecorView().setSystemUiVisibility(5894);
+    }
+    void size(int w, int h, int refresh) {
+        attempts = 0;
+        video.setAlpha(1f);
+        touch.width = w;
+        touch.height = h;
+        touch.reset();
+        if (Build.VERSION.SDK_INT >= 30 && link != null && video.isAvailable()) {
+            Surface s = new Surface(video.getSurfaceTexture());
+            s.setFrameRate(refresh, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
+            s.release();
+        }
+    }
+    void action(String title, Runnable run) {
+        add(bar, button(title, () -> {
+                ((View)bar.getParent()).setVisibility(View.GONE);
+                touch.release();
+                if (link != null)
+                    run.run();
+            }));
+    }
+    void connected(PcLink pc) {
+        bar.removeAllViews();
+        action("断开", () -> stop("已主动断开"));
+        action("切换屏幕",
+               ()
+                   -> new AlertDialog.Builder(this)
+                          .setItems(pc.screens, (d, i) -> pc.send("op", "screen", "k", i))
+                          .show());
+        action("性能统计", () -> stats.setVisibility(stats.isShown() ? View.GONE : View.VISIBLE));
+        action("重置缩放", touch::reset);
+        action("小窗观看", () -> {
+            if (getPackageManager().hasSystemFeature("android.software.picture_in_picture"))
+                enterPictureInPictureMode(new PictureInPictureParams.Builder().build());
+            else
+                toast("设备不支持小窗");
+        });
+        if (!pc.control) {
+            toast("仅观看");
+            return;
+        }
+        if (pc.pad)
+            toast("虚拟手柄已连接");
+        action("直接触控", () -> touch.mode(0));
+        action("相对鼠标", () -> touch.mode(1));
+        action("游戏视角", () -> touch.mode(2));
+        action("中文输入", () -> {
+            EditText edit = new EditText(this);
+            new AlertDialog.Builder(this)
+                .setTitle("输入到电脑")
+                .setView(edit)
+                .setPositiveButton("发送", (d, i) -> pc.send("op", "text", "text", edit.getText().toString()))
+                .show();
+        });
+        action("组合键",
+               ()
+                   -> new AlertDialog.Builder(this)
+                          .setItems(
+                              new String[] {"Ctrl+C", "Ctrl+V", "Ctrl+Z", "Alt+Tab", "Win+D", "Esc", "Enter",
+                                            "退格"},
+                              (d, i)
+                                  -> touch.combo(new int[][] {
+                                      {17, 67}, {17, 86}, {17, 90}, {18, 9}, {91, 68}, {27}, {13}, {8}}[i]))
+                          .show());
+        action("鼠标右键", () -> touch.click(1));
+        action("滚轮 ↑", () -> pc.send("op", "scroll", "k", 120));
+        action("滚轮 ↓", () -> pc.send("op", "scroll", "k", -120));
+        action("发送文件", () -> choose(2, false, ""));
+        if (pc.clip)
+            action("剪贴板开关", () -> {
+                syncing = !syncing;
+                pc.send("op", "sync", "enabled", syncing);
+                toast(syncing ? "已开启同步" : "已关闭同步");
+                if (syncing)
+                    clipListener.onPrimaryClipChanged();
+            });
+        if (pc.mic)
+            action("麦克风开关", this::toggleMic);
+    }
+    void disconnected(String reason, boolean retry) {
+        String code = link.offer;
+        boolean reconnect = retry || attempts > 0;
+        int tried = attempts;
+        stop(reason);
+        attempts = tried;
+        if (resumed && reconnect && attempts < 3) {
+            int id = scans;
+            message("连接中断，尝试可信重连…");
+            nearby.removeAllViews();
+            add(nearby, button("取消重连", () -> {
+                    attempts = 0;
+                    scan();
+                }));
+            root.postDelayed(() -> {
+                if (scans == id && resumed && link == null)
+                    join(code);
+            }, 1000L << attempts++);
+        } else if (attempts > 0) {
+            attempts = 0;
+            nearby.removeAllViews();
+            message("重连失败，请刷新附近电脑");
+        }
+    }
+    void stop(String reason) {
+        ++scans;
+        attempts = 0;
+        recording = false;
+        syncing = false;
+        touch.release();
+        touch.mode(0);
+        if (link != null) {
+            link.close();
+            link = null;
+        }
+        stage.setVisibility(View.INVISIBLE);
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        getWindow().getDecorView().setSystemUiVisibility(0);
+        message(reason);
+    }
+    final ClipboardManager.OnPrimaryClipChangedListener clipListener = () -> {
+        if (link == null || !syncing || !hasWindowFocus())
+            return;
+        ClipData data = clipboard.getPrimaryClip();
+        if (data == null || data.getItemCount() == 0)
+            return;
+        CharSequence text = data.getItemAt(0).getText();
+        if (text != null && text.length() <= 4096)
+            link.send("op", "clip", "text", text.toString());
+    };
+    void receiveClip(String text) {
+        if (!syncing || !hasWindowFocus() || text.length() > 4096)
+            return;
+        ClipData d = clipboard.getPrimaryClip();
+        if (d == null || d.getItemCount() == 0 || !text.equals(d.getItemAt(0).getText()))
+            clipboard.setPrimaryClip(ClipData.newPlainText("ClearPhone", text));
+    }
+    void toggleMic() {
+        if (recording) {
+            recording = false;
+            toast("麦克风已关闭");
+            return;
+        }
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != 0) {
+            requestPermissions(new String[] {android.Manifest.permission.RECORD_AUDIO}, 7);
+            return;
+        }
+        PcLink pc = link;
+        recording = true;
+        new Thread(() -> {
+            AudioRecord record = null;
+            try {
+                int min = AudioRecord.getMinBufferSize(48000, 16, 2);
+                record
+                = new AudioRecord(MediaRecorder.AudioSource.MIC, 48000, 16, 2, Math.max(9600, min));
+                record.startRecording()
+                ;
+                byte[] bytes = new byte[1920];
+                while (recording && link == pc) {
+                    int n = record.read(bytes, 0, bytes.length);
+                    if (n <= 0)
+                        break;
+                    pc.binary('M', Arrays.copyOf(bytes, n));
+                }
+            } catch (Exception e) {
+                runOnUiThread(() -> toast("麦克风不可用"));
+            } finally {
+                if (record != null)
+                    record.release()
+                ;
+                recording = false;
+            }
+        }).start();
+        toast("麦克风回传已开启");
+    }
+    @Override
+    public void onRequestPermissionsResult(int r, String[] p, int[] g) {
+        super.onRequestPermissionsResult(r, p, g);
+        if (r == 7 && link != null && link.mic && g.length > 0 && g[0] == 0)
+            toggleMic();
+    }
+
+    void mapping() {
+        EditText editor = new EditText(this);
+        editor.setText(touch.mapping);
+        editor.setMinLines(5);
+        new AlertDialog.Builder(this)
+            .setTitle("每行填 键名 X% Y% · 支持 A-Z、0-9、SPACE")
+            .setView(editor)
+            .setPositiveButton("保存", (d, i) -> saveMap(editor.getText().toString()))
+            .setNegativeButton("导入", (d, i) -> choose(4, false, ""))
+            .setNeutralButton("导出已保存", (d, i) -> choose(5, true, "ClearPhone.txt"))
+            .show();
+    }
+    void saveMap(String data) {
+        if (!touch.load(data)) {
+            toast("无效配置，保留原映射");
+            return;
+        }
+        getPreferences(0).edit().putString("mapping", data).apply();
+        toast("映射已保存");
+    }
+    void choose(int id, boolean create, String title) {
+        choosing = true;
+        Intent intent = new Intent(create ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT);
+        intent.setType(id >= 4 ? "text/plain" : "application/octet-stream");
+        if (!create)
+            intent.setType("*/*");
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        if (create)
+            intent.putExtra(Intent.EXTRA_TITLE, title);
+        try {
+            startActivityForResult(intent, id);
+        } catch (ActivityNotFoundException e) {
+            choosing = false;
+            toast("没有文件选择器");
+        }
+    }
+    void receiveFile(String title, byte[] data) {
+        if (choosing || pending != null)
+            return;
+        pending = data;
+        choose(3, true, title.replaceAll("[^\\p{L}0-9._ -]", "_"));
+    }
+    @Override
+    protected void onActivityResult(int id, int result, Intent data) {
+        super.onActivityResult(id, result, data);
+        choosing = false;
+        if (result != RESULT_OK || data == null) {
+            pending = null;
+            return;
+        }
+        if (id == 1) {
+            join(data.getStringExtra(PairScanActivity.DATA));
+            return;
+        }
+        Uri uri = data.getData();
+        PcLink pc = link;
+        byte[] received = pending;
+        pending = null;
+        new Thread(() -> {
+            try {
+                if (id == 3 || id == 5) {
+                    try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+                        out.write(id == 3 ? received : touch.mapping.getBytes(StandardCharsets.UTF_8));
+                    }
+                } else {
+                    ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+                    try (InputStream in = getContentResolver().openInputStream(uri)) {
+                        byte[] block = new byte[32768];
+                        int count;
+                        while ((count = in.read(block)) != -1) {
+                            if (buffer.size() + count > (id == 4 ? 4096 : PcLink.MAX))
+                                throw new IOException();
+                            buffer.write(block, 0, count);
+                        }
+                    }
+                    if (id == 4) {
+                        String map = buffer.toString("UTF-8");
+                        runOnUiThread(() -> saveMap(map));
+                        return;
+                    }
+                    if (buffer.size() == 0 || pc == null || !pc.control)
+                        throw new IOException();
+                    pc.send("op", "file", "size", buffer.size());
+                    byte[] bytes = buffer.toByteArray();
+                    for (int i = 0; i < bytes.length; i += 32768)
+                        pc.binary('F', Arrays.copyOfRange(bytes, i, Math.min(bytes.length, i + 32768)));
+                }
+                runOnUiThread(() -> toast(id == 2 ? "文件已排队发送" : "已保存"));
+            } catch (Exception e) {
+                runOnUiThread(() -> toast("文件操作失败，传输上限 16 MiB"));
+            }
+        }).start();
+    }
+    @Override
+    public void onPictureInPictureModeChanged(boolean small, Configuration config) {
+        super.onPictureInPictureModeChanged(small, config);
+        handle.setVisibility(small ? View.GONE : View.VISIBLE);
+        touch.release();
+        if (small) {
+            recording = false;
+            stats.setVisibility(View.GONE);
+        }
+    }
+    @Override
+    public void onBackPressed() {
+        if (stage.isShown()) {
+            stop("已断开");
+            scan();
+        } else
+            super.onBackPressed();
+    }
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        if (link != null && link.control && touch.key(e))
+            return true;
+        return super.dispatchKeyEvent(e);
+    }
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent e) {
+        return link != null && link.control && touch.motion(e) || super.dispatchGenericMotionEvent(e);
+    }
+    @Override
+    public void onWindowFocusChanged(boolean focus) {
+        super.onWindowFocusChanged(focus);
+        if (!focus && touch != null)
+            touch.release();
+    }
+    @Override
+    protected void onResume() {
+        super.onResume();
+        resumed = true;
+        if (link != null)
+            immersive();
+    }
+    @Override
+    protected void onPause() {
+        resumed = false;
+        recording = false;
+        touch.release();
+        super.onPause();
+    }
+    @Override
+    protected void onStop() {
+        if ((!choosing && !isInPictureInPictureMode()) ||
+            getSystemService(KeyguardManager.class).isKeyguardLocked())
+            stop("已停止后台连接");
+        super.onStop();
+    }
+    @Override
+    protected void onDestroy() {
+        unregisterReceiver(screenOff);
+        stop("");
+        clipboard.removePrimaryClipChangedListener(clipListener);
+        super.onDestroy();
+    }
+}

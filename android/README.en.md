@@ -1,8 +1,10 @@
-# ClearPhone Android 0.13.0 source
+# ClearPhone Android 0.14.0 source
 
 [中文](README.md)
 
-This directory contains the Android project for ClearPhone 0.13.0, including the native UI, pairing, screen sharing, resume logic and build scripts. It does not contain the private key that signed the original 0.10 APK, so a public build cannot update that APK in place.
+This directory contains the Android project for ClearPhone 0.14.0, including the native UI, pairing, screen sharing, resume logic and build scripts. It does not contain the private key that signed the original 0.10 APK, so a public build cannot update that APK in place.
+
+For PC control use Windows 0.18.0 and Android 0.14.0 (version code 19). See [setup and test limits](../docs/pc-control.en.md). The 0.13.0 results below describe the previous release.
 
 ## Start LAN mirroring from either device
 
@@ -51,7 +53,7 @@ Certificate SHA-256 `3858aafe91afcd8d7fb2a2189c8a6a8332b62547aa51e4b8bab37fed4de
 
 Android Studio can open this Gradle project and sign a debug build with a new local key.
 
-- The default application ID in `build.gradle` is `net.clearphone.mirror.preview`, with version `0.13.0-preview` and `versionCode 18`.
+- The default application ID in `build.gradle` is `net.clearphone.mirror.preview`, with version `0.14.0-preview` and `versionCode 19`.
 - Pass `-PclearPhoneApplicationId=net.clearphone.mirror.next` to build a side-by-side application.
 - Updating an installed 0.10 APK in place requires its original application ID and the publisher’s original private signing key. Public source and a new debug key cannot satisfy that requirement.
 
@@ -66,12 +68,12 @@ Without Gradle, use Android SDK Build-Tools, ECJ and ZXing Core 3.5.4:
   -Keystore "$HOME\.android\debug.keystore" `
   -KeyAlias androiddebugkey -StorePass android `
   -PackageId net.clearphone.mirror.preview `
-  -Output .\out\ClearPhone-Android-0.13.0-local-debug.apk
+  -Output .\out\ClearPhone-Android-0.14.0-local-debug.apk
 ```
 
 The script sets the app ID and provider authority in a temporary manifest and removes the preview suffix for the production ID. It runs `aapt2` compilation and linking, ECJ compilation, D8, ZIP alignment, APK v3 signing and signature verification, then deletes its build directory. Use signing material you are authorized to use and never commit a private key.
 
-`build-android.sh` provides the Linux build workflow. It outputs the current 0.13.0 project and generates an ephemeral self-signed certificate unless publisher signing material is supplied.
+`build-android.sh` provides the Linux build workflow. It outputs the current 0.14.0 project and generates an ephemeral self-signed certificate unless publisher signing material is supplied.
 
 ## Layout
 
@@ -94,6 +96,6 @@ Additional tests on an Android 12 emulator covered touch, audio capture and play
 
 The earlier public build was checked in an Android emulator for the home screen, scanner/paste modes, paste validation, the system sharing prompt, session status, quality settings, lock pause and automatic resume, and LAN mirroring through the complete TLS and authentication path. Continuous gesture segments perform a real drag that scrolls the Settings list, and Android Home navigation returns to the launcher; toggling the accessibility service immediately flips the touch-ready state reported to the PC; software encoding is used when no hardware encoder is available. Pair-code decoding and stroke geometry were also exercised by JVM checks. An emulator cannot replace testing camera, torch, projection revocation and touch behavior across Android vendors and versions.
 
-Install `ClearPhone-Android-0.13.0.apk` as **轻投屏** (`net.clearphone.mirror`, version code 18). It coexists with `net.clearphone.mirror.preview` and `net.clearphone.mirror.link121`. Keep the old apps and their data. Pair once in the release app and grant permissions separately. In-place updates require a matching ID and signature and an increased version code. Keep the old installation and data when signatures differ. Debug builds are for local testing only.
+The previous **轻投屏** APK was `ClearPhone-Android-0.13.0.apk` (`net.clearphone.mirror`, version code 18). It coexists with `net.clearphone.mirror.preview` and `net.clearphone.mirror.link121`. Keep the old apps and their data. Pair once in the release app and grant permissions separately. In-place updates require a matching ID and signature and an increased version code. Keep the old installation and data when signatures differ. Debug builds are for local testing only.
 
 Project-owned source is covered by the repository’s MIT license. ZXing remains under its included license.

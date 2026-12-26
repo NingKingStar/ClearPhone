@@ -39,7 +39,7 @@ final class LanDiscovery {
                 .getBoolean("ask_before_connect", false);
     }
 
-    private static String hex(byte[] bytes) {
+    static String hex(byte[] bytes) {
         StringBuilder s = new StringBuilder();
         for (byte b : bytes) s.append(String.format(Locale.US, "%02x", b & 255));
         return s.toString();
@@ -55,7 +55,7 @@ final class LanDiscovery {
             return h.substring(0, 4) + " " + h.substring(4, 8) + " " + h.substring(8);
         } catch (Exception impossible) { throw new IllegalStateException(impossible); }
     }
-    private static final class Wifi {
+    static final class Wifi {
         final Network network; final Inet4Address ip; final int prefix;
         Wifi(Network n, Inet4Address a, int p) { network=n; ip=a; prefix=p; }
         boolean contains(InetAddress remote) {
@@ -69,7 +69,7 @@ final class LanDiscovery {
             return InetAddress.getByAddress(new byte[]{(byte)(value>>>24),(byte)(value>>>16),(byte)(value>>>8),(byte)value});
         }
     }
-    private static Wifi wifi(Context c) {
+    static Wifi wifi(Context c) {
         ConnectivityManager cm=c.getSystemService(ConnectivityManager.class);
         if(cm==null)return null;
         String own=MirrorService.currentLanAddress(c);

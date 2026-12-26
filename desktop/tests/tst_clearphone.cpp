@@ -7,6 +7,8 @@
 #include "DirectKeyboard.h"
 #include "MirrorSession.h"
 #include "Protocol.h"
+#include "PcMedia.h"
+#include "PcPolicy.h"
 #include "VideoDecoder.h"
 #include "VideoItem.h"
 #include "native/Wire.h"
@@ -399,6 +401,7 @@ class ClearPhoneTests : public QObject {
     Q_OBJECT
 
 private slots:
+    void pcControl();
     void pairingCodes();
     void packetStream();
     void deviceStore();
@@ -436,6 +439,36 @@ private slots:
     void directEmulatorPolicy();
     void directRecentsOnDevice();
 };
+
+void ClearPhoneTests::pcControl()
+{
+    QVERIFY(!pc::mayResume(std::nullopt, true, false));
+    QVERIFY(!pc::mayResume(true, false, true));
+    QVERIFY(!pc::mayResume(false, true, true));
+    QVERIFY(pc::mayResume(false, true, false));
+    QVERIFY(pc::mayResume(true, true, true));
+    QVERIFY(pc::mayResume(true, true, false));
+    QCOMPARE(pc::nextRate(16, 16, false, 90, 0), 16);
+    QCOMPARE(pc::nextRate(16, 16, true, 4, 0), 12);
+    QCOMPARE(pc::nextRate(8, 16, true, 4, 0), 8);
+    QCOMPARE(pc::nextRate(12, 16, true, 0, 30), 16);
+    pc::Profile settings;
+    QCOMPARE(settings.fit({2560, 1440}), QSize(1920, 1080));
+    QCOMPARE(settings.fit({1440, 2560}), QSize(1080, 1920));
+    QCOMPARE(settings.fit({1280, 720}), QSize(1280, 720));
+    settings.height = 2160;
+    QCOMPARE(settings.fit({5120, 1440}), QSize(3840, 1080));
+
+    QTemporaryDir temp;
+    const QByteArray pin(64, 'a'), nonce(32, '1');
+    auto legacy = signComputerOffer(temp.filePath("legacy"), pin, QString::fromLatin1(nonce));
+    QVERIFY(!legacy.signature.isEmpty());
+    QJsonObject old{{"key", QString::fromLatin1(legacy.publicKey.toBase64())},
+                    {"sig", QString::fromLatin1(legacy.signature.toBase64())}};
+    QVERIFY(pc::verifyPhone(old, pin, nonce).isEmpty());
+    old["sig"] = QString::fromLatin1(QByteArray::fromHex("3006028002010100").toBase64());
+    QVERIFY(pc::verifyPhone(old, pin, nonce).isEmpty());
+}
 
 void ClearPhoneTests::pairingCodes()
 {
@@ -2628,8 +2661,14 @@ void ClearPhoneTests::lanEmulatorFlow()
                       QStringLiteral("/sdcard/clearphone-ui.xml")});
             const QString xml =
                 adbShell({QStringLiteral("cat"), QStringLiteral("/sdcard/clearphone-ui.xml")});
-            const int labelIndex =
+            int labelIndex =
                 xml.indexOf(QStringLiteral("text=\"") + xmlLabel + QLatin1Char('"'));
+            if (labelIndex < 0) {
+                const QString localized = xmlLabel == "System" ? QStringLiteral("系统") : QStringLiteral("显示");
+                labelIndex = xml.indexOf(QStringLiteral("text=\"") + localized + QLatin1Char('"'));
+            }
+            if (xml.isEmpty())
+                break;
             if (labelIndex >= 0) {
                 const int nodeStart = xml.lastIndexOf(QStringLiteral("<node"), labelIndex);
                 const int nodeEnd = xml.indexOf(QLatin1Char('>'), labelIndex);
@@ -2809,7 +2848,18 @@ void ClearPhoneTests::lanEmulatorFlow()
     QVERIFY2(waitForCapability(true, 6000),
              "Android did not keep touch ready on the Settings page");
     const QRect beforeDrag = uiNodeBounds(QStringLiteral("Display &amp; touch"));
-    QVERIFY2(beforeDrag.isValid(), "Settings row not found before drag");
+    // Some Android 12 builds expose no accessibility root while a projection
+    // is active. In that case compare the same Settings row pixels after an
+    // upward translation, keeping the original >150 px movement requirement.
+    const auto screenshot = [&] {
+        QProcess p;
+        p.start(adb, {"-s", serial, "exec-out", "screencap", "-p"});
+        if (!p.waitForFinished(6000))
+            return QImage();
+        return QImage::fromData(p.readAllStandardOutput(), "PNG").convertToFormat(QImage::Format_RGB32);
+    };
+    const QImage before = beforeDrag.isValid() ? QImage() : screenshot();
+    QVERIFY2(beforeDrag.isValid() || !before.isNull(), "Settings not measurable before drag");
     const QRect beforeBottom = uiNodeBounds(QStringLiteral("System"));
     const auto touch = [&](QJsonObject event) {
         event.insert(QStringLiteral("type"), QStringLiteral("touch"));
@@ -2838,7 +2888,31 @@ void ClearPhoneTests::lanEmulatorFlow()
     const bool rowMoved = afterDrag.isValid() && afterDrag.top() < beforeDrag.top() - 150;
     const bool bottomEntered = afterBottom.isValid()
         && (!beforeBottom.isValid() || afterBottom.top() < beforeBottom.top() - 150);
-    QVERIFY2(rowMoved || bottomEntered,
+    bool imageMoved = false;
+    if (!before.isNull() && foregroundPackage() == "com.android.settings") {
+        const QImage after = screenshot();
+        if (after.size() == before.size()) {
+            for (int delta = 151; delta < before.height() * 2 / 3; ++delta) {
+                int dark = 0, matching = 0, stationary = 0;
+                for (int y = before.height()/8; y + delta < before.height()*9/10; y += 2) {
+                    for (int x = 0; x < before.width()/2; x += 2) {
+                        const int level = qGray(before.pixel(x, y + delta));
+                        if (level >= 140)
+                            continue;
+                        ++dark;
+                        matching += qAbs(qGray(after.pixel(x, y)) - level) < 25;
+                        stationary += qAbs(qGray(after.pixel(x, y + delta)) - level) < 25;
+                    }
+                }
+                if (dark > 150 && matching > dark * 0.85 && matching - stationary > dark * 0.3) {
+                    qInfo() << "Settings content scrolled by" << delta << "pixels";
+                    imageMoved = true;
+                    break;
+                }
+            }
+        }
+    }
+    QVERIFY2(rowMoved || bottomEntered || imageMoved,
              qPrintable(QStringLiteral("Settings list did not scroll: row %1 -> %2; "
                                        "bottom visible %3 -> %4")
                             .arg(beforeDrag.top())
@@ -3090,6 +3164,15 @@ void ClearPhoneTests::directEmulatorPolicy()
         return QRect(origin.x, origin.y, bounds.right - bounds.left,
                      bounds.bottom - bounds.top);
     };
+    // This test inspects the embedded scrcpy child window and its command line.
+    const auto previousCore = qgetenv("CLEARPHONE_DIRECT_CORE");
+    const auto restoreCore = qScopeGuard([&] {
+        if (previousCore.isNull())
+            qunsetenv("CLEARPHONE_DIRECT_CORE");
+        else
+            qputenv("CLEARPHONE_DIRECT_CORE", previousCore);
+    });
+    qputenv("CLEARPHONE_DIRECT_CORE", "stable");
     // Predict the mirrored video rectangle from the emulator display size and
     // the 720p option below, fitted into the scrcpy client area like
     // --render-fit=letterbox.
@@ -3108,6 +3191,13 @@ void ClearPhoneTests::directEmulatorPolicy()
             displayWidth = last.captured(1).toInt();
             displayHeight = last.captured(2).toInt();
         }
+    }
+    // wm size reports the natural orientation, including on landscape emulators.
+    const auto displays = adbShell({"dumpsys", "window", "displays"});
+    const auto current = QRegularExpression(QStringLiteral(R"(\bcur=(\d{2,5})x(\d{2,5})\b)")).match(displays);
+    if (current.hasMatch()) {
+        displayWidth = current.captured(1).toInt();
+        displayHeight = current.captured(2).toInt();
     }
     const int maxSize = std::min(
         1280, int(std::floor(720.0 * std::max(displayWidth, displayHeight)

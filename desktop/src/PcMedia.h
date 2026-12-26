@@ -1,0 +1,22 @@
+#pragma once
+#include <QRect>
+#include <QStringList>
+#include <functional>
+#include <thread>
+
+namespace pc {
+struct Display {
+    QString name;
+    QRect rect;
+    int adapter, output;
+};
+QList<Display> displays();
+struct Profile {
+    int height = 1080, fps = 60, mbps = 16;
+    QSize fit(QSize source) const;
+};
+using Send = std::function<bool(char, QByteArray)>;
+void video(std::stop_token stop, Display screen, Profile quality, Send send);
+void audio(std::stop_token stop, bool mute, Send send);
+bool unlocked();
+} // namespace pc
