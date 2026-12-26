@@ -10,6 +10,7 @@ final class PcTouch extends View {
     private final Path pointer = new Path();
     private long followUntil;
     int width = 16, height = 9, mode;
+    boolean gameTap;
     float zoom = 1, panX, panY, lastX, lastY, span;
     private boolean tracking, multi, moved, drag, scrolling, pinching, usingButton, canTapPair;
     private float startSpan, focusX, focusY, remainderX, remainderY;
@@ -45,8 +46,9 @@ final class PcTouch extends View {
         mouseSpeed = p.getInt("mouseSpeed", 100);
         lookSpeed = p.getInt("lookSpeed", 100);
         floatingStick = p.getBoolean("floatingStick", false);
-        load(p.getString("mapping", "SPACE 82 73\nE 91 54\nR 74 55"));
+        load(p.getString("mapping", DEFAULT_MAPPING));
     }
+    static final String DEFAULT_MAPPING = "SPACE 74 82\nE 57 76\nR 68 23\nLMB 91 71\nRMB 12 19";
     private static int binding(String name) {
         if (name.matches("[A-Z0-9]"))
             return name.charAt(0);
@@ -156,10 +158,22 @@ final class PcTouch extends View {
         invalidate();
     }
     void mode(int m) {
+        mode(m, false);
+    }
+    void toggleGameTap() {
+        // Use the normal absolute touch path, including letterboxing and drag cleanup.
+        if (mode == 2)
+            mode(0, true);
+        else if (gameTap)
+            mode(2);
+    }
+    private void mode(int m, boolean temporary) {
         release();
         mode = m;
-        if (m == 2 && ui.mouse != null)
+        gameTap = temporary;
+        if (m == 2 || gameTap)
             ui.mouse.hide();
+        ui.updateGameSwitch();
         // Relative two-finger scrolling starts at 1x even after direct pinch zoom.
         reset();
         invalidate();
@@ -523,9 +537,12 @@ final class PcTouch extends View {
             circle(c, baseX, baseY, ui.d(62), "", false);
             circle(c, thumbX, thumbY, ui.d(20), "", true);
         }
-        for (Map.Entry<String, PointF> e : mappingPoints.entrySet())
-            circle(c, e.getValue().x * getWidth(), e.getValue().y * getHeight(), ui.d(30), e.getKey(),
-                   editing ? e.getKey().equals(selected) : held(bindings.get(e.getKey())));
+        for (Map.Entry<String, PointF> e : mappingPoints.entrySet()) {
+            String key = e.getKey();
+            String label = editing ? key : key.equals("LMB") ? "左键" : key.equals("RMB") ? "右键" : key;
+            circle(c, e.getValue().x * getWidth(), e.getValue().y * getHeight(), ui.d(30), label,
+                   editing ? key.equals(selected) : held(bindings.get(key)));
+        }
     }
     void pad() {
         send("op", "pad", "buttons", buttons, "lx", lx, "ly", ly, "rx", rx, "ry", ry, "lt", lt, "rt", rt);

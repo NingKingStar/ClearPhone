@@ -230,6 +230,88 @@ public final class PcGestureTest extends Instrumentation {
     }
     // Dispatch through the real view hierarchy so Android splits each finger
     // between the floating mouse, shortcut bar and desktop as it would on screen.
+    private void exerciseGameTap() throws Exception {
+        ui.stage.setVisibility(View.VISIBLE);
+        ui.connected(ui.link);
+        ui.mode(2);
+        layoutStage();
+        layoutStage();
+        check(ui.gameSwitch.isShown() && !ui.mouse.isShown(), "game switch available");
+        checkPanelBounds(ui.gameSwitch);
+        check(touch.load(PcTouch.DEFAULT_MAPPING), "default game buttons");
+        expectNoInput();
+        event(ACTION_DOWN, .52f, .47f);
+        event(ACTION_UP, .52f, .47f);
+        expect(); // A stationary camera finger must not fire.
+        event(ACTION_DOWN, .91f, .71f);
+        event(SECOND_DOWN, .91f, .71f, .12f, .19f);
+        event(SECOND_UP, .91f, .71f, .12f, .19f);
+        event(ACTION_UP, .91f, .71f);
+        expect("button0+", "button1+", "button1-", "button0-");
+        check(touch.load("Q 73 50\nLMB 85 71"), "custom game buttons");
+        touch.floatingStick = true;
+        event(ACTION_DOWN, .17f, .6f);
+        event(ACTION_MOVE, .17f, .42f);
+        event(SECOND_DOWN, .17f, .42f, .85f, .71f);
+        event(517, .17f, .42f, .85f, .71f, .53f, .5f);
+        event(ACTION_MOVE, .17f, .42f, .85f, .71f, .63f, .5f);
+        expect("key87+", "button0+", "move");
+        ui.gameSwitch.performClick();
+        layoutStage();
+        layoutStage();
+        check(touch.mode == 0 && touch.gameTap && !ui.mouse.isShown() &&
+              touch.pressed.isEmpty() && touch.directions.isEmpty() && touch.look == -1 &&
+              touch.stick == -1 && !touch.mouseHeld(), "release all before menu taps");
+        checkPanelBounds(ui.gameSwitch);
+        event(ACTION_MOVE, .4f, .53f);
+        event(ACTION_UP, .4f, .53f);
+        expect("release");
+        for (float x : new float[] {.17f, .73f, .5f}) {
+            PointF tap = new PointF(touch.getWidth() * x, touch.getHeight() * .5f);
+            stageEvent(ACTION_DOWN, tap);
+            stageEvent(ACTION_UP, tap);
+            byte[] b = queue.remove();
+            JSONObject m = new JSONObject(new String(b, 5, b.length - 5, StandardCharsets.UTF_8));
+            float u = .5f + (x - .5f) * touch.getWidth() / ui.video.getWidth();
+            check(m.getString("op").equals("move") && !m.optBoolean("relative") &&
+                  Math.abs(m.getDouble("x") - u) < .001 && Math.abs(m.getDouble("y") - .5) < .001,
+                  "menu tap targets absolute video position");
+            expect("button0+", "button0-");
+        }
+        event(ACTION_DOWN, .5f, .5f);
+        event(ACTION_MOVE, .6f, .5f);
+        expect("move", "button0+", "move");
+        ui.onBackPressed();
+        event(ACTION_UP, .6f, .5f);
+        expect("release");
+        check(touch.mode == 2 && !touch.gameTap && ui.gameSwitch.isShown(), "back to camera");
+        event(ACTION_DOWN, .73f, .5f);
+        event(ACTION_UP, .73f, .5f);
+        expect("key81+", "key81-");
+        ui.gameSwitch.performClick();
+        layoutStage();
+        expectNoInput();
+        openMenu();
+        check(!ui.gameSwitch.isShown(), "no game switch under menu");
+        ui.onBackPressed();
+        ui.openKeys(false);
+        check(!ui.gameSwitch.isShown(), "no game switch over keys");
+        ui.closeKeys();
+        check(ui.gameSwitch.isShown() && !ui.mouse.isShown(), "return to game tap");
+        ui.expandMouse();
+        check(touch.mode == 1 && !touch.gameTap && !ui.gameSwitch.isShown(), "leave temporary tap");
+        ui.mode(2);
+        ui.editKeys();
+        check(!ui.gameSwitch.isShown(), "do not cover layout editor");
+        ui.finishLayout(false);
+        ui.link.control = false;
+        ui.updateGameSwitch();
+        ui.gameSwitch.performClick();
+        check(!ui.gameSwitch.isShown() && touch.mode == 2, "no game tap in view-only");
+        ui.link.control = true;
+        ui.mode(0);
+        expectNoInput();
+    }
     private void exerciseMouse() throws Exception {
         touch.mode(0);
         touch.mouseSpeed = 100;
@@ -964,6 +1046,7 @@ public final class PcGestureTest extends Instrumentation {
         touch.endEdit(false);
         check(Math.abs(touch.mappingPoints.get("LMB").x - .8f) < .01, "discard layout");
         expect("release", "release");
+        exerciseGameTap();
         exerciseMouse();
         exerciseKeyMenus();
         link.upload(new byte[32769]);

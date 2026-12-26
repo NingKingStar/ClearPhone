@@ -73,7 +73,7 @@ final class PcMouse extends FrameLayout {
         invalidate();
     }
     private boolean usable() {
-        return ui.link != null && ui.link.control && ui.touch.mode != 2 && !ui.touch.editing &&
+        return ui.link != null && ui.link.control && ui.touch.mode != 2 && !ui.touch.gameTap && !ui.touch.editing &&
                !ui.isInPictureInPictureMode() && ui.menu.getVisibility() != VISIBLE && !ui.deckOpen();
     }
     void show(boolean open) {

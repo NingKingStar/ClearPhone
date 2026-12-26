@@ -35,7 +35,7 @@ public final class PcActivity extends Activity {
     boolean restoreBar;
     TextView status, stats;
     LinearLayout nearby, bar, editBar, quickBar;
-    Button handle;
+    Button handle, gameSwitch;
     boolean menuLeft;
     float menuOffset;
     Spinner height, fps, rate;
@@ -197,6 +197,7 @@ public final class PcActivity extends Activity {
                     if (moved) {
                         v.setX(Math.max(d(8), Math.min(stage.getWidth() - v.getWidth() - d(8), anchor + dx)));
                         v.setTranslationY(PcTouch.clamp(offset + dy, handleLimit()));
+                        placeGameSwitch();
                     }
                     if (e.getActionMasked() != MotionEvent.ACTION_UP)
                         break;
@@ -227,6 +228,13 @@ public final class PcActivity extends Activity {
             new FrameLayout.LayoutParams(d(46), d(46), Gravity.RIGHT | Gravity.CENTER_VERTICAL);
         hp.rightMargin = d(8);
         stage.addView(handle, hp);
+        gameSwitch = button("点菜单", this::toggleGameTap);
+        gameSwitch.setTextSize(13);
+        gameSwitch.setPadding(0, 0, 0, 0);
+        gameSwitch.setElevation(d(6));
+        gameSwitch.setVisibility(View.GONE);
+        gameSwitch.setBackground(surfaceRipple(this, round(this, 0xeef6f7fa, 18, HAIR_STRONG), 18, false));
+        stage.addView(gameSwitch, new FrameLayout.LayoutParams(d(58), d(44), Gravity.TOP | Gravity.LEFT));
         mouse = new PcMouse(this);
         stage.addView(mouse, new FrameLayout.LayoutParams(d(46), d(46), Gravity.LEFT | Gravity.TOP));
         ime = new PcIme(this);
@@ -272,6 +280,7 @@ public final class PcActivity extends Activity {
             return;
         handle.setX(menuLeft ? d(8) : stage.getWidth() - handle.getWidth() - d(8));
         handle.setTranslationY(menuOffset * handleLimit());
+        placeGameSwitch();
         FrameLayout.LayoutParams p = (FrameLayout.LayoutParams)menu.getLayoutParams();
         int gravity = Gravity.CENTER_VERTICAL | (menuLeft ? Gravity.LEFT : Gravity.RIGHT);
         if (p.gravity != gravity) {
@@ -280,6 +289,31 @@ public final class PcActivity extends Activity {
             p.rightMargin = d(menuLeft ? 8 : 62);
             menu.setLayoutParams(p);
         }
+    }
+    private void placeGameSwitch() {
+        if (gameSwitch.getVisibility() != View.VISIBLE)
+            return;
+        float x = handle.getX() + (handle.getWidth() - d(58)) * .5f;
+        float y = handle.getY();
+        gameSwitch.setX(Math.max(d(4), Math.min(stage.getWidth() - d(62), x)));
+        gameSwitch.setY(y >= d(60) ? y - d(50) : y + handle.getHeight() + d(6));
+    }
+    void updateGameSwitch() {
+        boolean show = (touch.mode == 2 || touch.gameTap) && canType() && !deckOpen() &&
+                       handle.getVisibility() == View.VISIBLE && menu.getVisibility() != View.VISIBLE;
+        gameSwitch.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (show) {
+            gameSwitch.setText(touch.gameTap ? "回视角" : "点菜单");
+            gameSwitch.setContentDescription(touch.gameTap ? "回视角，恢复摇杆和游戏键" : "点菜单，直接点按游戏画面");
+            placeGameSwitch();
+        }
+    }
+    void toggleGameTap() {
+        if (!gameSwitch.isShown() || !canType() || !resumed || !hasWindowFocus() ||
+            deckOpen() || menu.isShown())
+            return;
+        ime.close();
+        touch.toggleGameTap();
     }
     LinearLayout overlay(int gravity) {
         LinearLayout row = new LinearLayout(this);
@@ -313,6 +347,7 @@ public final class PcActivity extends Activity {
         touch.endEdit(save);
         editBar.setVisibility(View.GONE);
         handle.setVisibility(View.VISIBLE);
+        updateGameSwitch();
     }
     void message(String text) {
         status.setText(text);
@@ -436,6 +471,7 @@ public final class PcActivity extends Activity {
     void hideMenu() {
         menu.setVisibility(View.GONE);
         shade.setVisibility(View.GONE);
+        updateGameSwitch();
     }
     boolean deckOpen() {
         return deck != null && deck.getVisibility() == View.VISIBLE;
@@ -454,11 +490,13 @@ public final class PcActivity extends Activity {
         quickBar.setVisibility(View.GONE);
         handle.setVisibility(View.GONE);
         deck.show(shortcuts);
+        updateGameSwitch();
     }
     void closeKeys() {
         touch.release();
         deck.hide();
         handle.setVisibility(View.VISIBLE);
+        updateGameSwitch();
         quickBar.setVisibility(restoreBar && canType() ? View.VISIBLE : View.GONE);
         mouse.show(mouse.expanded);
     }
@@ -484,7 +522,7 @@ public final class PcActivity extends Activity {
             mouse.show(mode == 1);
     }
     void expandMouse() {
-        if (touch.mode == 2)
+        if (touch.mode == 2 || touch.gameTap)
             touch.mode(1);
         mouse.show(true);
     }
@@ -662,6 +700,7 @@ public final class PcActivity extends Activity {
         fields.addView(label("虚拟鼠标 · 拖动下方两排任意位置即可移位。点换边切到对侧，点握把调设置。按住左右键滑动可拖拽，不受快划加速影响。上下滑动滚轮，轻点是中键。", 14));
         fields.addView(label("电脑按键 · 多指同时按下可组合按键，快捷键页可连续点选。用 ⇅ 将面板移到屏幕另一端，× 收起。", 14));
         fields.addView(label("画面 · 轻点左击，长按松开右击。相对鼠标下先停住再滑动可拖拽，双指竖滑滚动。", 14));
+        fields.addView(label("游戏 · 点菜单可直接点击和拖动游戏界面，点回视角恢复摇杆。空白区滑动转向，轻点不开火。", 14));
         ScrollView scroll = new ScrollView(this);
         scroll.addView(fields);
         new AlertDialog.Builder(this).setTitle("操控设置").setView(scroll)
@@ -781,6 +820,7 @@ public final class PcActivity extends Activity {
         hideMenu();
         deck.hide();
         handle.setVisibility(small ? View.GONE : View.VISIBLE);
+        updateGameSwitch();
         touch.release();
         if (small)
             mouse.hide();
@@ -803,6 +843,8 @@ public final class PcActivity extends Activity {
             closeKeys();
         else if (menu.isShown())
             controls.back();
+        else if (touch.gameTap)
+            toggleGameTap();
         else if (stage.isShown()) {
             stop("已断开");
             scan();
@@ -823,7 +865,8 @@ public final class PcActivity extends Activity {
                overlayRect.contains((int)e.getRawX(), (int)e.getRawY());
     }
     boolean overControls(MotionEvent e) {
-        return hit(handle, e) || hit(mouse, e) || hit(quickBar, e) || hit(deck, e) || hit(editBar, e);
+        return hit(handle, e) || hit(gameSwitch, e) || hit(mouse, e) || hit(quickBar, e) ||
+               hit(deck, e) || hit(editBar, e);
     }
     @Override
     public boolean dispatchGenericMotionEvent(MotionEvent e) {

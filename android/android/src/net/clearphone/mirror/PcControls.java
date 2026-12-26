@@ -36,6 +36,7 @@ final class PcControls {
         ui.mouse.hide();
         ui.shade.setVisibility(View.VISIBLE);
         ui.menu.setVisibility(View.VISIBLE);
+        ui.updateGameSwitch();
     }
     void dismiss() {
         ui.hideMenu();
