@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(ClearPhone VERSION 0.13.7 LANGUAGES CXX)
+project(ClearPhone VERSION 0.13.8 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -33,6 +33,8 @@ add_library(clearphone_core STATIC
     src/DeviceStore.h
     src/ViewerAspect.cpp
     src/ViewerAspect.h
+    src/DirectAudio.cpp
+    src/DirectAudio.h
     src/DirectController.cpp
     src/DirectController.h
     src/DirectKeyboard.cpp
@@ -65,7 +67,7 @@ target_link_libraries(clearphone_core
 )
 
 if(WIN32)
-    target_link_libraries(clearphone_core PUBLIC bcrypt user32 dwmapi shell32 comctl32)
+    target_link_libraries(clearphone_core PUBLIC bcrypt user32 dwmapi shell32 comctl32 ole32)
     target_compile_definitions(clearphone_core PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN)
 endif()
 

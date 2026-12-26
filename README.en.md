@@ -1,8 +1,8 @@
 # ClearPhone
 
-[Download for Windows x64](https://github.com/NingKingStar/ClearPhone/releases/download/v0.13.7/ClearPhone-Windows-x64-0.13.7.zip) · [中文](README.md) · [All releases](https://github.com/NingKingStar/ClearPhone/releases) · [Download Android 0.12.1 preview APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Android-0.12.1-preview.apk)
+[Download for Windows x64](https://github.com/NingKingStar/ClearPhone/releases/download/v0.13.8/ClearPhone-Windows-x64-0.13.8.zip) · [中文](README.md) · [All releases](https://github.com/NingKingStar/ClearPhone/releases) · [Download Android 0.12.1 preview APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Android-0.12.1-preview.apk)
 
-View and control your own Android phone on Windows. ClearPhone 0.13.7 uses **Qt 6.8 Quick and C++20** and no longer depends on Node.js, Edge, Chrome, or .NET/C#. During direct control, only the viewer appears on the taskbar. Ending the session restores the original setup page. This release includes the Windows portable build and Android 0.12.4 source. The local APK signature differs from the published 0.12.1 signature, so no new APK is distributed. Existing Android installations can continue to be used. Android 0.12.4 introduces the shared Liquid Platinum redesign, remains compatible with the existing LAN pairing and mirroring protocol, and falls back to software encoding at the same quality when a hardware H.264 encoder is unavailable.
+View and control your own Android phone on Windows. ClearPhone 0.13.8 uses **Qt 6.8 Quick and C++20** and no longer depends on Node.js, Edge, Chrome, or .NET/C#. During direct control, only the viewer appears on the taskbar. Ending the session restores the original setup page. This release includes the Windows portable build and Android 0.12.4 source. The local APK signature differs from the published 0.12.1 signature, so no new APK is distributed. Existing Android installations can continue to be used. Android 0.12.4 introduces the shared Liquid Platinum redesign, remains compatible with the existing LAN pairing and mirroring protocol, and falls back to software encoding at the same quality when a hardware H.264 encoder is unavailable.
 
 The desktop app keeps two main workflows:
 
@@ -32,11 +32,15 @@ Non-ASCII text such as Chinese and Ctrl+V use Android paste and replace the phon
 
 ### My devices
 
-On the first direct connection, enable **记住此设备** (Remember device) and **启动时自动连接** (Auto-connect at startup) as needed. Automatic startup connects only to the device last marked for automatic connection and verifies its authorized ADB identity plus the saved transport, quality, frame rate, and audio settings. Ending the session explicitly suppresses automatic reconnection for the rest of that launch. **忘记** (Forget) deletes only ClearPhone's local preferences; it does not revoke Android debugging authorization.
+On the first direct connection, enable **记住此设备** (Remember device) and **启动时自动连接** (Auto-connect at startup) as needed. At startup, ClearPhone connects only to the last device marked for automatic connection, verifies its authorized ADB identity and uses its saved transport, quality and frame rate. Ending the session explicitly suppresses automatic reconnection for the rest of that launch. **忘记** (Forget) deletes only ClearPhone's local preferences and leaves Android debugging authorization intact.
 
 ### Audio, lock recovery, and windows
 
-Direct-control audio plays on the phone by default and can be sent to the PC before starting. For LAN mirroring, allow media audio on the phone's session screen and grant Android's recording permission, then select PC playback in the desktop connection settings. This handles only media and game audio that the phone permits sharing and does not use the microphone. Older phone clients support phone playback only.
+Under **手机直控 → 首选声音输出** (Direct control → Preferred audio output), choose **手机** (Phone, the default) or **电脑** (PC). New connections, saved devices and automatic connections at startup all use this preference. To switch during an active session, end direct control, change the preference and reconnect. While paused, change the preference before clicking **恢复直控** (Resume).
+
+With PC selected, supported phones stop local playback and send audio to the computer. Switching back to Phone disables forwarding on the next connection. PC mode requires scrcpy audio forwarding and checks for an active Windows playback session belonging to that player. If forwarding fails or output cannot be confirmed, ClearPhone stops direct control and displays an error. If you hear nothing, check scrcpy in the Windows volume mixer and the selected output device, or retry with Phone selected.
+
+For LAN mirroring, allow media audio on the phone's session screen and grant Android's recording permission, then select PC playback in the desktop connection settings. This handles only media and game audio that the phone permits sharing and does not use the microphone. Older phone clients support phone playback only.
 
 Direct control uses one screen by default: while you control the phone from the PC, ClearPhone turns only the display panel off without sleeping the device or triggering the lock screen. Press the phone power button once to take control. The PC window stays in place and replaces the picture and navigation with a phone-in-use message. Click **切回电脑** to turn the phone display off again and resume PC control. A manually hidden window stays hidden until you restore it with the shortcut or tray. ClearPhone retries the non-locking display power command if the first attempt is delayed and never falls back to a sleep key that engages the keyguard. Both screens display at the same time only when **两端同亮 / 两端同时亮屏** (Both screens on) is explicitly enabled on the direct-control page or in Display and hotkeys and the next direct-control session starts.
 
@@ -92,11 +96,13 @@ cmake -S desktop -B desktop/build -G "Visual Studio 17 2022" -A x64 `
 cmake --build desktop/build --config Release --parallel 8
 
 $env:PATH = "C:\Qt\6.8.3\msvc2022_64\bin;$PWD\desktop\third_party\ffmpeg\bin;$env:PATH"
-$env:QT_QPA_PLATFORM = "offscreen"
+$env:QT_QPA_PLATFORM = "windows"
 & .\desktop\build\Release\ClearPhoneTests.exe
 ```
 
 QtTest covers pairing codes and binary packet parsing, device storage, display preferences, certificate and RSA/P-256 identity, TLS loopback, mirroring and input in both connection directions, nearby approval, H.264 decoding, raw touch events in the video surface, and the media flow. Device tests are skipped by default. Set `CLEARPHONE_EMULATOR_SERIAL` for emulator tests and `CLEARPHONE_LAN_CODE_FILE` for the LAN test. Without an OpenH264 encoder, the two tests that require encoding report an explicit skip.
+
+Headless environments can use `QT_QPA_PLATFORM=offscreen`. Window sizing tests still check Qt geometry. Native window drag assertions require the `windows` platform plugin.
 
 ### Build the portable package
 
@@ -104,18 +110,20 @@ QtTest covers pairing codes and binary packet parsing, device storage, display p
 powershell -ExecutionPolicy Bypass -File .\desktop\package-windows.ps1
 ```
 
-The script builds Release, runs `windeployqt` to collect Qt runtime libraries and QML plugins, copies the four FFmpeg DLLs, scrcpy, documentation, and licenses, performs an offscreen startup check on the staged files, and then produces:
+The script builds Release, runs `windeployqt` to collect Qt runtime libraries and QML plugins, copies the four FFmpeg DLLs, scrcpy, documentation, and licenses, performs a startup check on the staged files, and then produces:
 
 ```text
-dist\ClearPhone-Windows-x64-0.13.7.zip
+dist\ClearPhone-Windows-x64-0.13.8.zip
 dist\SHA256SUMS.txt
 ```
 
-The script also copies the current Android preview APK into `dist` and writes the SHA-256 values for both the Windows package and the APK into `dist\SHA256SUMS.txt`. Use `-AndroidApk` to select a different APK.
+By default, the script creates the Windows package and its SHA-256 checksum file. If `VCToolsRedistDir` contains the `x64\Microsoft.VC143.CRT` runtime, the script bundles those DLLs alongside the application. Otherwise, `windeployqt` handles the compiler runtime. Only an explicit `-AndroidApk` argument copies an APK and adds its checksum to `dist\SHA256SUMS.txt`.
 
 Use `-QtDir` to select another Qt installation or `-SkipBuild` to reuse an existing Release build. Before publishing, fully extract the package on a Windows machine without Qt or FFmpeg development paths and verify real-window, device, and network workflows.
 
 ### Verification scope
+
+Direct audio tests cover stale device preferences, automatic connections, switching back to Phone, forwarding errors and Windows playback session detection. To verify on hardware, play continuous media on a saved device and reconnect with Phone, PC and Phone selected in turn. Check that only the selected device is audible each time. A playback session cannot confirm speaker volume or whether the phone is actually silent.
 
 On Windows, run `desktop/tests/input-probe/build.ps1` and install `desktop/build/input-probe/probe.apk` on the test emulator. Set `CLEARPHONE_EMULATOR_SERIAL` and `CLEARPHONE_INPUT_PROBE=1`, then run `ClearPhoneTests.exe directEmulatorPolicy` to check English and Chinese input, editing keys, touch and wheel coordinates with the panel off, after resizing, after handover and with both displays on. With Windows Pinyin active, also set `CLEARPHONE_PINYIN_PROBE=1` to verify that typing nihao and pressing Space commits “你好”. Tests move the pointer, send keystrokes, replace the emulator clipboard and change display power. Keep the viewer unobstructed and avoid switching focus. The test field logs its contents on the emulator. Do not enter personal information.
 

@@ -2,12 +2,15 @@
 #include "AppController.h"
 #include "CryptoIdentity.h"
 #include "DeviceStore.h"
+#include "DirectAudio.h"
 #include "DirectController.h"
 #include "MirrorSession.h"
 #include "Protocol.h"
 #include "VideoDecoder.h"
 #include "VideoItem.h"
 
+#include <QAudioDevice>
+#include <QAudioSink>
 #include <QCryptographicHash>
 #include <QDir>
 #include <QElapsedTimer>
@@ -17,6 +20,7 @@
 #include <QInputMethodEvent>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMediaDevices>
 #include <QNetworkInterface>
 #include <QNetworkProxy>
 #include <QProcess>
@@ -29,6 +33,7 @@
 #include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QScreen>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QSslConfiguration>
 #include <QSslServer>
@@ -404,6 +409,10 @@ private slots:
     void viewerAspect();
     void videoFrameQml();
     void directSettingsQml();
+    void savedDirectAudio();
+    void directAudioFailure();
+    void directAudioPlayback();
+    void closeDuringAdbStartup();
     void lanEmulatorFlow();
     void directEmulatorPolicy();
     void directRecentsOnDevice();
@@ -1032,6 +1041,10 @@ void ClearPhoneTests::viewerAspect()
             aspect.toggleZoom();
             QTRY_COMPARE(window.size(), before);
 #ifdef Q_OS_WIN
+            // The offscreen plugin uses synthetic window IDs, not HWNDs.
+            // Keep all Qt geometry checks above on every platform.
+            if (QGuiApplication::platformName() == QStringLiteral("offscreen"))
+                continue;
             const HWND hwnd = reinterpret_cast<HWND>(window.winId());
             RECT rect{}, client{};
             QVERIFY(GetWindowRect(hwnd, &rect));
@@ -1374,6 +1387,139 @@ void ClearPhoneTests::directSettingsQml()
     QCOMPARE(fpsIndex, 2);
     QCOMPARE(audioIndex, 1);
     QCOMPARE(dualScreenIndex, 1);
+}
+
+void ClearPhoneTests::savedDirectAudio()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto previous = qgetenv("LOCALAPPDATA");
+    const auto restore = qScopeGuard([previous] {
+        if (previous.isNull())
+            qunsetenv("LOCALAPPDATA");
+        else
+            qputenv("LOCALAPPDATA", previous);
+    });
+    qputenv("LOCALAPPDATA", directory.path().toUtf8());
+    DeviceStore store(directory.filePath("ClearPhone/devices.json"));
+    const QString id(64, 'a');
+    QVERIFY(store.remember({{"id", id}, {"name", "Test"}, {"mode", "wireless"},
+                            {"fps", 120}, {"auto", true}, {"audio", "phone"}}));
+    {
+        AppController app;
+        app.setDirectAudio("pc");
+        const auto profile = app.profiles().first().toMap();
+        QCOMPARE(profile.value("audio").toString(), QStringLiteral("pc"));
+        QVERIFY(profile.value("detail").toString().contains(QStringLiteral("电脑")));
+        QCOMPARE(profile.value("fps").toInt(), 120);
+        QVERIFY(profile.value("auto").toBool());
+    }
+    // Reproduce a v0.13.7 settings.ini that disagrees with devices.json.
+    AppController reloaded;
+    QCOMPARE(reloaded.directAudio(), QStringLiteral("pc"));
+    auto *direct = reloaded.direct();
+    QCOMPARE(direct->savedProfile(id).value("audio").toString(), QStringLiteral("pc"));
+    QCOMPARE(direct->savedProfile({}).value("audio").toString(), QStringLiteral("pc"));
+    QCOMPARE(DirectAudio::arguments(direct->savedProfile(id).value("audio").toString()),
+             QStringList({"--audio-source=output", "--require-audio"}));
+    direct->beginStandby(direct->savedProfile(id), "offline");
+    reloaded.setDirectAudio("phone");
+    QCOMPARE(direct->m_standbyPlan.value("audio").toString(), QStringLiteral("phone"));
+    QCOMPARE(direct->savedProfile({}).value("audio").toString(), QStringLiteral("phone"));
+    QCOMPARE(DirectAudio::arguments(direct->savedProfile(id).value("audio").toString()),
+             QStringList({"--no-audio"}));
+    QVERIFY(reloaded.profiles().first().toMap().value("detail").toString().contains(QStringLiteral("手机")));
+}
+
+void ClearPhoneTests::directAudioFailure()
+{
+    DeviceStore store;
+    DirectController direct(&store);
+    QSignalSpy opened(&direct, &DirectController::firstFrame);
+    QSignalSpy failure(&direct, &DirectController::audioFailed);
+    const QString id(64, 'b');
+    const QVariantMap plan{{"profileId", id}, {"mode", "usb"}, {"remember", true}, {"audio", "pc"}};
+    direct.m_running = true;
+    direct.m_activePlan = plan;
+    direct.parseScrcpyLine("INFO: Texture: 1080x2400");
+    direct.parseScrcpyLine("[server] WARN: Failed to start audio capture, retrying...");
+    QVERIFY(!direct.frameReady());
+    QVERIFY(opened.isEmpty());
+    QVERIFY(failure.isEmpty());
+    QVERIFY(store.find(id).isEmpty());
+    direct.parseScrcpyLine("WARN: Demuxer 'audio': stream explicitly disabled by the device");
+    QCOMPARE(failure.size(), 1);
+    QVERIFY(!direct.running());
+    QVERIFY(direct.error().contains(QStringLiteral("电脑声音转发失败")));
+    QVERIFY(store.find(id).isEmpty());
+    direct.stop();
+    direct.m_activePlan = plan;
+    direct.m_running = true;
+    direct.parseScrcpyLine("INFO: Texture: 1080x2400");
+    direct.processFinished(1);
+    QCOMPARE(failure.size(), 2);
+    QVERIFY(!direct.running());
+    direct.stop();
+    QVERIFY(DirectAudio::isFailure("ERROR: Could not open audio device: No available audio device"));
+    QVERIFY(DirectAudio::isFailure("[server] ERROR: Audio capture error"));
+    QVERIFY(!DirectAudio::isFailure("INFO: Using audio encoder: 'c2.android.opus.encoder'"));
+    direct.m_activePlan = {{"audio", "phone"}};
+    direct.m_running = true;
+    direct.parseScrcpyLine("INFO: Texture: 1080x2400");
+    QCOMPARE(opened.size(), 1);
+    QVERIFY(direct.frameReady());
+}
+
+void ClearPhoneTests::directAudioPlayback()
+{
+#ifdef Q_OS_WIN
+    const auto device = QMediaDevices::defaultAudioOutput();
+    if (device.isNull())
+        QSKIP("No Windows audio output device");
+    QAudioSink sink(device, device.preferredFormat());
+    QIODevice *output = sink.start();
+    QVERIFY(output);
+    const QByteArray silence(sink.bufferSize(), '\0');
+    QVERIFY(output->write(silence) > 0);
+    const auto pid = QCoreApplication::applicationPid();
+    QTRY_VERIFY(DirectAudio::hasPlayback(pid));
+    QVERIFY(!DirectAudio::hasPlayback(0));
+    QVERIFY(!DirectAudio::hasPlayback(0xffffffff));
+    DirectController direct(nullptr);
+    direct.m_running = true;
+    direct.m_activePlan = {{"audio", "pc"}};
+    direct.m_scrcpyPid = pid;
+    direct.parseScrcpyLine("INFO: Texture: 1080x2400");
+    QVERIFY(direct.frameReady());
+    direct.parseScrcpyLine("ERROR: Audio stream error: device failed");
+    QVERIFY(!direct.running());
+    QVERIFY(!direct.frameReady());
+#else
+    QSKIP("Windows audio session test");
+#endif
+}
+
+void ClearPhoneTests::closeDuringAdbStartup()
+{
+#ifdef Q_OS_WIN
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    QVERIFY(QDir(directory.path()).mkdir("scrcpy"));
+    DirectController direct(nullptr);
+    // A local process that never opens the requested ADB server port.
+    direct.m_root = directory.path();
+    direct.m_available = true;
+    direct.m_adbPath = qEnvironmentVariable("SystemRoot") + "/System32/where.exe";
+    bool closed = false;
+    QTimer::singleShot(0, &direct, [&] {
+        closed = true;
+        direct.close();
+    });
+    QVERIFY(!direct.ensureAdb());
+    QVERIFY(closed);
+    QVERIFY(!direct.m_adbServer);
+    QCOMPARE(direct.m_adbPort, 0);
+#endif
 }
 
 void ClearPhoneTests::lanEmulatorFlow()

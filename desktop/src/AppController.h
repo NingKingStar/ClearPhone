@@ -42,7 +42,7 @@ public:
     void setDirectQuality(const QString &quality);
     int directFps() const { return m_directFps; }
     void setDirectFps(int fps);
-    QString directAudio() const { return m_directAudio; }
+    QString directAudio() const { return m_direct.audioPreference(); }
     void setDirectAudio(const QString &audio);
     QString version() const;
 
@@ -85,7 +85,6 @@ private:
     bool m_dualScreen = false;
     QString m_directQuality = QStringLiteral("1080p");
     int m_directFps = 60;
-    QString m_directAudio = QStringLiteral("phone");
     bool m_shuttingDown = false;
 };
 

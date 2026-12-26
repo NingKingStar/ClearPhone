@@ -184,17 +184,19 @@ Item {
     }
 
     function selectedSubtitle() {
-        if (setup.selectedProfile && setup.selectedProfile.detail)
+        if (!setup.addingDevice && setup.selectedProfile && setup.selectedProfile.detail)
             return setup.selectedProfile.detail
         if (setup.selectedDeviceIndex >= 0
                 && setup.selectedDeviceIndex < setup.deviceChoices.length)
             return setup.deviceChoices[setup.selectedDeviceIndex].label
-        return "1080p · 60 帧 · 声音：手机 · 首次连接需确认"
+        return app.directQuality + " · " + app.directFps + " 帧 · 首选"
+               + (app.directAudio === "pc" ? "电脑" : "手机") + " · 首次连接需确认"
     }
 
     function linkSummary() {
         if (setup.directActive)
-            return direct.paused ? "直控通道已暂停" : "同网直控已授权"
+            return direct.paused ? "直控通道已暂停"
+                                 : direct.frameReady ? "直控已连接" : "正在启动直控…"
         if (setup.waiting)
             return "等待附近手机发现"
         if (mirror.connected)
@@ -206,7 +208,7 @@ Item {
 
     function primaryLabel() {
         if (direct.running || direct.paused)
-            return direct.paused ? "恢复直控" : "回到直控窗口"
+            return direct.paused ? "恢复直控" : direct.frameReady ? "回到直控窗口" : "正在启动直控…"
         if (mirror.connected)
             return "回到手机画面"
         if (setup.waiting)
@@ -223,7 +225,7 @@ Item {
     }
 
     function primaryEnabled() {
-        return !setup.connecting
+        return !setup.connecting && (!direct.running || direct.paused || direct.frameReady)
     }
 
     function triggerPrimary() {
@@ -1053,12 +1055,14 @@ Item {
                                 ColumnLayout {
                                     Layout.fillWidth: true
                                     spacing: 8
-                                    Text { text: "声音输出"; color: "#12151C"; font.pixelSize: 13; font.weight: Font.DemiBold }
+                                    Text { text: "首选声音输出"; color: "#12151C"; font.pixelSize: 13; font.weight: Font.DemiBold }
                                     CpSegmented {
                                         id: directAudio
                                         objectName: "directAudioSegment"
                                         Layout.fillWidth: true
                                         model: ["手机", "电脑"]
+                                        enabled: !direct.running || direct.paused
+                                        opacity: enabled ? 1 : 0.6
                                         currentIndex: app.directAudio === "pc" ? 1 : 0
                                         onSelected: function(index) {
                                             app.directAudio = index === 1 ? "pc" : "phone"
@@ -1066,7 +1070,11 @@ Item {
                                     }
                                     Text {
                                         Layout.fillWidth: true
-                                        text: "直控音频路径；下次开始直控生效"
+                                        text: direct.running && !direct.paused
+                                              ? (direct.frameReady ? "结束直控后可更改声音输出"
+                                                 : app.directAudio === "pc" ? "正在检查电脑音频输出…" : "正在启动直控…")
+                                              : app.directAudio === "pc" ? "连接后仅电脑播放，手机停止播放"
+                                                                         : "连接后声音由手机播放"
                                         color: "#848B99"
                                         font.pixelSize: 10
                                         wrapMode: Text.WordWrap

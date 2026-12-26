@@ -2,8 +2,8 @@ param(
     [string]$QtDir = 'C:\Qt\6.8.3\msvc2022_64',
     [string]$BuildDir = (Join-Path $PSScriptRoot 'build'),
     [string]$OutputDir = (Join-Path (Split-Path $PSScriptRoot -Parent) 'dist'),
-    [string]$Version = '0.13.7',
-    [string]$AndroidApk = (Join-Path (Split-Path $PSScriptRoot -Parent) 'ClearPhone-Android-0.12.4-preview.apk'),
+    [string]$Version = '0.13.8',
+    [string]$AndroidApk = '',
     [string]$CMake = '',
     [switch]$SkipBuild,
     [switch]$KeepStage
@@ -18,11 +18,12 @@ $scrcpyDir = Join-Path $repoRoot 'scrcpy'
 $packageName = "ClearPhone-Windows-x64-$Version"
 $stageDir = Join-Path $OutputDir $packageName
 $zipPath = Join-Path $OutputDir "$packageName.zip"
-$androidApkPath = [System.IO.Path]::GetFullPath($AndroidApk)
-$androidApkName = Split-Path -Leaf $androidApkPath
-
-if (-not (Test-Path -LiteralPath $androidApkPath)) {
-    throw "Android APK not found: $androidApkPath"
+if ($AndroidApk) {
+    $androidApkPath = [System.IO.Path]::GetFullPath($AndroidApk)
+    $androidApkName = Split-Path -Leaf $androidApkPath
+    if (-not (Test-Path -LiteralPath $androidApkPath -PathType Leaf)) {
+        throw "Android APK not found: $androidApkPath"
+    }
 }
 
 if (-not $SkipBuild) {
@@ -71,8 +72,6 @@ if (-not $resolvedStage.StartsWith($outputPrefix, [System.StringComparison]::Ord
 if (-not (Test-Path -LiteralPath $resolvedOutput)) {
     New-Item -ItemType Directory -Path $resolvedOutput -Force | Out-Null
 }
-Copy-Item -LiteralPath $androidApkPath `
-    -Destination (Join-Path $resolvedOutput $androidApkName) -Force
 if (Test-Path -LiteralPath $resolvedStage) {
     Remove-Item -LiteralPath $resolvedStage -Recurse -Force
 }
@@ -80,10 +79,20 @@ New-Item -ItemType Directory -Path $resolvedStage -Force | Out-Null
 
 Copy-Item -LiteralPath $exePath -Destination (Join-Path $resolvedStage 'ClearPhone.exe')
 
+$runtimeOption = '--compiler-runtime'
+if ($env:VCToolsRedistDir) {
+    # Portable MSVC builds may have the redistributable DLLs but no VS installer.
+    $crt = Join-Path $env:VCToolsRedistDir 'x64\Microsoft.VC143.CRT'
+    if (Test-Path -LiteralPath (Join-Path $crt 'vcruntime140.dll')) {
+        Get-ChildItem -LiteralPath $crt -File -Filter '*.dll' |
+            Copy-Item -Destination $resolvedStage
+        $runtimeOption = '--no-compiler-runtime'
+    }
+}
 $previousPath = $env:PATH
 try {
     $env:PATH = "$(Join-Path $QtDir 'bin');$previousPath"
-    & $windeployqt --release --no-translations --compiler-runtime `
+    & $windeployqt --release --no-translations $runtimeOption `
         --qmldir (Join-Path $PSScriptRoot 'qml') (Join-Path $resolvedStage 'ClearPhone.exe')
     if ($LASTEXITCODE -ne 0) {
         throw "windeployqt failed with exit code $LASTEXITCODE."
@@ -180,15 +189,22 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 )
 
 $hash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
-$androidHash = (Get-FileHash -LiteralPath (Join-Path $resolvedOutput $androidApkName) `
-    -Algorithm SHA256).Hash.ToLowerInvariant()
+$checksums = @("$hash  $packageName.zip")
+if ($AndroidApk) {
+    $apkDestination = Join-Path $resolvedOutput $androidApkName
+    Copy-Item -LiteralPath $androidApkPath -Destination $apkDestination -Force
+    $androidHash = (Get-FileHash -LiteralPath $apkDestination -Algorithm SHA256).Hash.ToLowerInvariant()
+    $checksums += "$androidHash  $androidApkName"
+}
 Set-Content -LiteralPath (Join-Path $resolvedOutput 'SHA256SUMS.txt') `
-    -Value @("$hash  $packageName.zip", "$androidHash  $androidApkName") -Encoding ASCII
+    -Value $checksums -Encoding ASCII
 if (-not $KeepStage) {
     Remove-Item -LiteralPath $resolvedStage -Recurse -Force
 }
 
 Write-Output "Built $zipPath"
 Write-Output "SHA256 $hash"
-Write-Output "Copied $(Join-Path $resolvedOutput $androidApkName)"
-Write-Output "SHA256 $androidHash"
+if ($AndroidApk) {
+    Write-Output "Copied $apkDestination"
+    Write-Output "SHA256 $androidHash"
+}

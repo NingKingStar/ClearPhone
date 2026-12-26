@@ -86,13 +86,15 @@ AppController::AppController(QObject *parent)
         m_directFps = directFps;
     const QString directAudio =
         settings.value(QStringLiteral("direct/audio"), QStringLiteral("phone")).toString();
-    if (directAudio == QStringLiteral("phone") || directAudio == QStringLiteral("pc"))
-        m_directAudio = directAudio;
+    m_direct.setAudioPreference(directAudio);
     m_direct.setDualScreen(m_dualScreen);
     m_mirror.setQualitySetting(quality);
     m_mirror.setFpsLimit(fps);
 
     connect(&m_direct, &DirectController::profilesChanged, this, &AppController::profilesChanged);
+    connect(&m_direct, &DirectController::audioFailed, this, [this](const QString &text) {
+        setNotice(text, true);
+    });
     connect(&m_direct, &DirectController::message, this, [this](const QString &text) {
         setNotice(text);
     });
@@ -118,7 +120,7 @@ AppController::~AppController()
 QString AppController::version() const
 {
     return QCoreApplication::applicationVersion().isEmpty()
-        ? QStringLiteral("0.13.7")
+        ? QStringLiteral("0.13.8")
         : QCoreApplication::applicationVersion();
 }
 
@@ -144,8 +146,8 @@ QVariantList AppController::profiles() const
                              .arg(record.value(QStringLiteral("res"), QStringLiteral("1080p")).toString())
                              .arg(record.value(QStringLiteral("fps"), 60).toInt())
                              .arg(record.value(QStringLiteral("audio")).toString() == QStringLiteral("pc")
-                                      ? QStringLiteral("电脑播放")
-                                      : QStringLiteral("手机播放"));
+                                      ? QStringLiteral("首选电脑")
+                                      : QStringLiteral("首选手机"));
             }
             record.insert(QStringLiteral("label"), label);
             record.insert(QStringLiteral("modeLabel"), modeLabel(mode));
@@ -256,11 +258,8 @@ void AppController::setDirectFps(int fps)
 
 void AppController::setDirectAudio(const QString &audio)
 {
-    if ((audio != QStringLiteral("phone") && audio != QStringLiteral("pc"))
-        || m_directAudio == audio) {
+    if (!m_direct.setAudioPreference(audio))
         return;
-    }
-    m_directAudio = audio;
     QSettings settings(dataFile(QStringLiteral("settings.ini")), QSettings::IniFormat);
     settings.setValue(QStringLiteral("direct/audio"), audio);
     emit directSettingsChanged();
@@ -364,13 +363,15 @@ bool AppController::connectProfile(const QString &id)
     }
     const bool connecting = m_direct.connectSaved(id);
     if (!connecting)
-        setNotice(QStringLiteral("未找到匹配且已解锁的设备，请确认调试连接。"), true);
+        setNotice(m_direct.error().isEmpty() ? QStringLiteral("未找到匹配且已解锁的设备，请确认调试连接。")
+                                             : m_direct.error(), true);
     return connecting;
 }
 
 bool AppController::tryAutoConnect()
 {
-    if (m_direct.running() || m_direct.paused() || m_mirror.state() != QStringLiteral("disconnected"))
+    if (m_shuttingDown || m_direct.running() || m_direct.paused()
+        || m_mirror.state() != QStringLiteral("disconnected"))
         return false;
     for (const QVariant &value : profiles()) {
         const QVariantMap profile = value.toMap();

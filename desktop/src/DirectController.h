@@ -15,6 +15,8 @@
 
 #include <optional>
 
+class ClearPhoneTests;
+
 namespace clearphone {
 
 class DeviceStore;
@@ -62,6 +64,8 @@ public:
     QString error() const { return m_error; }
     QVariantList devices() const { return m_devices; }
     QVariantList profiles() const;
+    QString audioPreference() const { return m_audioPreference; }
+    bool setAudioPreference(const QString &audio);
     bool autoBlocked() const { return m_autoBlocked; }
 
     Q_INVOKABLE void refreshDevices();
@@ -97,8 +101,11 @@ signals:
     void firstFrame();
     void viewEnded();
     void message(const QString &text);
+    void audioFailed(const QString &text);
 
 private:
+    friend class ::ClearPhoneTests;
+    QVariantMap savedProfile(const QString &id) const;
     struct CommandResult {
         int code = 1;
         QString out;
@@ -124,6 +131,8 @@ private:
                           QString *error) const;
     bool startInternal(const QVariantMap &options, bool resuming = false);
     void parseScrcpyLine(const QByteArray &line);
+    void checkPlayback();
+    void failAudio();
     void processFinished(int exitCode);
     void suspendFor(const QString &reason);
     void beginStandby(const QVariantMap &plan, const QString &reason);
@@ -208,10 +217,9 @@ private:
     QVariantMap m_standbyPlan;
     QByteArray m_generation;
     QString m_quarterTurnTitle;
-    bool m_textureReported = false;
+    QString m_audioPreference = QStringLiteral("phone");
     bool m_checkingGuard = false;
     bool m_transportLost = false;
-    bool m_hadFrame = false;
     QString m_lastPairIp;
     quint16 m_lastPairPort = 0;
     QList<qint64> m_wirelessAttempts;

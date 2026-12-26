@@ -1,6 +1,7 @@
 #include "DirectController.h"
 
 #include "DeviceStore.h"
+#include "DirectAudio.h"
 #include "DirectKeyboard.h"
 #include "Protocol.h"
 
@@ -166,7 +167,12 @@ DirectController::DirectController(DeviceStore *store, QObject *parent)
     m_windowTimer.setInterval(100);
     connect(&m_windowTimer, &QTimer::timeout, this, &DirectController::updateDockWindow);
     m_watchTimer.setInterval(450);
-    connect(&m_watchTimer, &QTimer::timeout, this, &DirectController::checkPhoneDisplay);
+    connect(&m_watchTimer, &QTimer::timeout, this, [this] {
+        if (!m_frameReady)
+            checkPlayback();
+        else
+            checkPhoneDisplay();
+    });
 }
 
 DirectController::~DirectController()
@@ -176,7 +182,27 @@ DirectController::~DirectController()
 
 QVariantList DirectController::profiles() const
 {
-    return m_store ? m_store->list() : QVariantList{};
+    // Old records contain the route used at the last successful connection.
+    // Display and start with the same current preference, including auto-connect.
+    QVariantList records = m_store ? m_store->list() : QVariantList{};
+    for (auto &value : records) {
+        QVariantMap record = value.toMap();
+        record.insert(QStringLiteral("audio"), m_audioPreference);
+        value = record;
+    }
+    return records;
+}
+
+bool DirectController::setAudioPreference(const QString &audio)
+{
+    if ((audio != "pc" && audio != "phone") || m_audioPreference == audio
+        || m_busy || (m_running && !m_paused))
+        return false;
+    m_audioPreference = audio;
+    if (m_paused)
+        m_standbyPlan.insert(QStringLiteral("audio"), audio);
+    emit profilesChanged();
+    return true;
 }
 
 QString DirectController::locateRoot() const
@@ -303,6 +329,7 @@ bool DirectController::ensureAdb(QString *error)
         return false;
     }
     const qint64 deadline = QDateTime::currentMSecsSinceEpoch() + 4500;
+    QProcess *server = m_adbServer;
     bool alive = false;
     while (QDateTime::currentMSecsSinceEpoch() < deadline
            && m_adbServer->state() == QProcess::Running) {
@@ -313,6 +340,9 @@ bool DirectController::ensureAdb(QString *error)
             break;
         }
         QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents, 40);
+        // aboutToQuit may have closed the ADB server during processEvents().
+        if (m_adbServer != server)
+            return false;
     }
     if (!alive) {
         m_adbServer->kill();
@@ -321,7 +351,6 @@ bool DirectController::ensureAdb(QString *error)
             *error = QStringLiteral("无法启动本机无线调试服务。");
         return false;
     }
-    QProcess *server = m_adbServer;
     connect(server, &QProcess::finished, this, [this, server] {
         if (server == m_adbServer) {
             m_adbPort = 0;
@@ -1018,7 +1047,7 @@ bool DirectController::startInternal(const QVariantMap &options, bool resuming)
         setNotice(QStringLiteral("未找到官方 scrcpy 组件，请完整解压 Windows 便携包。"));
         return false;
     }
-    const QString audio = options.value(QStringLiteral("audio"), QStringLiteral("phone")).toString();
+    const QString audio = options.value(QStringLiteral("audio"), m_audioPreference).toString();
     const int fps = options.value(QStringLiteral("fps"), 60).toInt();
     const QString resolution = options.value(QStringLiteral("res"), QStringLiteral("1080p")).toString();
     const QString mode = options.value(QStringLiteral("mode")).toString();
@@ -1124,11 +1153,7 @@ bool DirectController::startInternal(const QVariantMap &options, bool resuming)
         QStringLiteral("--mouse=sdk"),
         m_viewer ? QStringLiteral("--keyboard=disabled") : QStringLiteral("--keyboard=sdk"),
     };
-    if (audio == QStringLiteral("pc")) {
-        arguments << QStringLiteral("--audio-source=output") << QStringLiteral("--require-audio");
-    } else {
-        arguments << QStringLiteral("--no-audio");
-    }
+    arguments << DirectAudio::arguments(audio);
     arguments << QStringLiteral("--no-mouse-hover")
               << QStringLiteral("--no-clipboard-autosync")
               << QStringLiteral("--no-power-on")
@@ -1147,14 +1172,16 @@ bool DirectController::startInternal(const QVariantMap &options, bool resuming)
     if (maxSize > 0)
         arguments << QStringLiteral("--max-size=") + QString::number(maxSize);
 
+    // This ADB call runs a nested event loop. Complete it before scrcpy can
+    // deliver an early audio failure or a frame for an uninitialized plan.
+    if (!m_dualScreen)
+        acquireDirectWakeLock(serial);
     QProcess *process = new QProcess(this);
     m_scrcpy = process;
     m_scrcpyPid = 0;
     m_frameReady = false;
-    m_textureReported = false;
     m_videoSize = {};
     m_transportLost = false;
-    m_hadFrame = false;
     m_actualFps = 0;
     m_phoneActive = false;
     m_displayGuardArmed = false;
@@ -1208,18 +1235,13 @@ bool DirectController::startInternal(const QVariantMap &options, bool resuming)
         processFinished(exitCode);
         process->deleteLater();
     });
-    connect(process, &QProcess::errorOccurred, this,
-            [this, process](QProcess::ProcessError error) {
-        if (process != m_scrcpy || error != QProcess::FailedToStart)
-            return;
-        setError(QStringLiteral("scrcpy 未能启动。"));
-        processFinished(-1);
-    });
     process->start();
     if (!process->waitForStarted(2000)) {
-        setError(QStringLiteral("scrcpy 未能启动。"));
-        process->deleteLater();
         m_scrcpy = nullptr;
+        process->deleteLater();
+        releaseDirectWakeLock();
+        setError(audio == "pc" ? QStringLiteral("scrcpy 未能启动，无法将声音转发到电脑。")
+                               : QStringLiteral("scrcpy 未能启动。"));
         return false;
     }
     ++m_displayRevision;
@@ -1232,8 +1254,6 @@ bool DirectController::startInternal(const QVariantMap &options, bool resuming)
         });
         m_keyboard->start(m_adbPath, adbEnvironment(), m_adbPort, serial, m_serverPath);
     }
-    if (!m_dualScreen)
-        acquireDirectWakeLock(serial);
     m_activePlan = {
         {QStringLiteral("serial"), serial},
         {QStringLiteral("profileId"), profile},
@@ -1256,11 +1276,16 @@ bool DirectController::startInternal(const QVariantMap &options, bool resuming)
     m_quarterTurnTitle.clear();
     m_windowTimer.start();
     m_watchTimer.start();
-    setNotice(QStringLiteral("正在加载直控画面…"));
+    setNotice(audio == "pc" ? QStringLiteral("正在加载画面并检查电脑音频输出…")
+                            : QStringLiteral("正在加载直控画面…"));
     emitStatus();
     QTimer::singleShot(12000, this, [this, generation] {
         if (generation == m_revision && m_scrcpy && !m_paused
-            && (!m_textureReported || (m_viewer && !m_videoHandle))) {
+            && (!m_frameReady || (m_viewer && !m_videoHandle))) {
+            if (!m_frameReady && m_activePlan.value("audio").toString() == "pc" && !m_videoSize.isEmpty()) {
+                failAudio();
+                return;
+            }
             setError(QStringLiteral("scrcpy 启动超时，没有收到可用画面。"));
             stopProcess(false);
             setNotice(QStringLiteral("未收到画面，直控已停止。"));
@@ -1280,6 +1305,10 @@ void DirectController::parseScrcpyLine(const QByteArray &rawLine)
         QRegularExpression::CaseInsensitiveOption);
     if (lost.match(line).hasMatch())
         m_transportLost = true;
+    if (m_activePlan.value("audio").toString() == "pc" && !m_transportLost && DirectAudio::isFailure(line)) {
+        failAudio();
+        return;
+    }
     const QString why = explainScrcpyError(line);
     if (!why.isEmpty())
         setError(why);
@@ -1309,10 +1338,17 @@ void DirectController::parseScrcpyLine(const QByteArray &rawLine)
     if (m_videoHandle && m_viewer)
         m_aspect.setFrame(m_viewer, m_videoSize, m_dockHeight);
     layoutViewer();
-    const bool opening = !m_textureReported;
-    m_textureReported = true;
-    m_frameReady = true;
-    if (opening) {
+    checkPlayback();
+}
+
+void DirectController::checkPlayback()
+{
+    if (m_videoSize.isEmpty() || !m_running || m_paused || m_stopping)
+        return;
+    if (!m_frameReady) {
+        if (m_activePlan.value("audio").toString() == "pc" && !DirectAudio::hasPlayback(m_scrcpyPid))
+            return;
+        m_frameReady = true;
         const QString profile = m_activePlan.value(QStringLiteral("profileId")).toString();
         if (!m_activePlan.value(QStringLiteral("resuming")).toBool() && !profile.isEmpty()
             && m_store) {
@@ -1341,14 +1377,30 @@ void DirectController::parseScrcpyLine(const QByteArray &rawLine)
     emitStatus();
 }
 
+void DirectController::failAudio()
+{
+    m_autoBlocked = true;
+    m_activePlan.clear();
+    stopProcess(false);
+    setError(QStringLiteral("电脑声音转发失败。设备可能不支持转发，请检查电脑输出设备或改选“手机”重试。"));
+    setNotice(QStringLiteral("直控已停止。"));
+    emit audioFailed(m_error);
+    emit viewEnded();
+}
+
 void DirectController::processFinished(int exitCode)
 {
     if (m_stopping)
         return;
-    const bool hadFrame = m_textureReported;
+    const bool hadFrame = m_frameReady;
     const bool transportLost = m_transportLost;
     const QVariantMap plan = m_activePlan;
     m_scrcpy = nullptr;
+    if (!hadFrame && !transportLost && plan.value("audio").toString() == "pc"
+        && m_error.isEmpty() && !m_videoSize.isEmpty()) {
+        failAudio();
+        return;
+    }
     m_scrcpyPid = 0;
     m_running = false;
     m_frameReady = false;
@@ -1372,6 +1424,8 @@ void DirectController::processFinished(int exitCode)
         beginStandby(carried, QStringLiteral("offline"));
         return;
     }
+    if (!hadFrame && !transportLost && plan.value("audio").toString() == "pc" && m_error.isEmpty())
+        setError(QStringLiteral("直控启动失败，未能确认电脑声音转发。请检查调试连接和电脑输出设备，或改选“手机”重试。"));
     if (exitCode != 0 && m_error.isEmpty())
         setError(QStringLiteral("scrcpy 没能建立画面或设备已断开。请检查调试授权后重试。"));
     setNotice(QStringLiteral("直控窗口已关闭。"));
@@ -1495,6 +1549,10 @@ void DirectController::stopProcess(bool keepWaiting)
     ++m_revision;
     ++m_displayRevision;
     m_stopping = true;
+    // Releasing the wake lock pumps events. Ignore remaining player output
+    // and exit notifications from this session before entering that loop.
+    QProcess *process = m_scrcpy;
+    m_scrcpy = nullptr;
     m_watchTimer.stop();
     if (m_displayProbe) {
         QProcess *probe = m_displayProbe;
@@ -1509,8 +1567,6 @@ void DirectController::stopProcess(bool keepWaiting)
     releaseDirectWakeLock();
     m_windowTimer.stop();
     releaseViewer();
-    QProcess *process = m_scrcpy;
-    m_scrcpy = nullptr;
     m_scrcpyPid = 0;
     m_frameReady = false;
     m_dockVisible = false;
@@ -1562,22 +1618,22 @@ bool DirectController::retry()
     return retryWaiting();
 }
 
+QVariantMap DirectController::savedProfile(const QString &id) const
+{
+    for (const QVariant &value : profiles()) {
+        const QVariantMap candidate = value.toMap();
+        if (id.isEmpty() ? candidate.value(QStringLiteral("auto")).toBool()
+                         : candidate.value(QStringLiteral("id")).toString() == id)
+            return candidate;
+    }
+    return {};
+}
+
 bool DirectController::connectSaved(const QString &id)
 {
     if (m_busy || m_running || m_paused || !m_store || (id.isEmpty() && m_autoBlocked))
         return false;
-    QVariantMap record;
-    if (!id.isEmpty()) {
-        record = m_store->find(id);
-    } else {
-        for (const QVariant &value : m_store->list()) {
-            const QVariantMap candidate = value.toMap();
-            if (candidate.value(QStringLiteral("auto")).toBool()) {
-                record = candidate;
-                break;
-            }
-        }
-    }
+    const QVariantMap record = savedProfile(id);
     if (record.isEmpty() || record.value(QStringLiteral("mode")).toString() == QStringLiteral("lan"))
         return false;
     const QString wantedId = id.isEmpty() ? record.value(QStringLiteral("id")).toString() : id;

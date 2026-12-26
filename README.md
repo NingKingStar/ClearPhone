@@ -1,8 +1,8 @@
 # ClearPhone 轻投屏
 
-[下载 Windows x64 便携包](https://github.com/NingKingStar/ClearPhone/releases/download/v0.13.7/ClearPhone-Windows-x64-0.13.7.zip) · [English](README.en.md) · [全部版本](https://github.com/NingKingStar/ClearPhone/releases) · [下载 Android 0.12.1 预览 APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Android-0.12.1-preview.apk)
+[下载 Windows x64 便携包](https://github.com/NingKingStar/ClearPhone/releases/download/v0.13.8/ClearPhone-Windows-x64-0.13.8.zip) · [English](README.en.md) · [全部版本](https://github.com/NingKingStar/ClearPhone/releases) · [下载 Android 0.12.1 预览 APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Android-0.12.1-preview.apk)
 
-在 Windows 上查看并操作自己的 Android 手机。ClearPhone 0.13.7 使用 **Qt 6.8 Quick 与 C++20** 重写桌面端，不再依赖 Node.js、Edge、Chrome 或 .NET/C#。直控成功后任务栏只保留投屏窗口，结束直控后自动返回原设置页。本次发布 Windows 便携包和 Android 0.12.4 源码。由于本地 APK 的签名与已发布的 0.12.1 不同，本次不分发新 APK。已安装的安卓端可继续使用。Android 0.12.4 采用「浅铂金 · Liquid Platinum」双端改版界面，继续兼容原有局域网配对与投屏协议，并在没有硬件 H.264 编码器时改用同画质的软件编码。
+在 Windows 上查看并操作自己的 Android 手机。ClearPhone 0.13.8 使用 **Qt 6.8 Quick 与 C++20** 重写桌面端，不再依赖 Node.js、Edge、Chrome 或 .NET/C#。直控成功后任务栏只保留投屏窗口，结束直控后自动返回原设置页。本次发布 Windows 便携包和 Android 0.12.4 源码。由于本地 APK 的签名与已发布的 0.12.1 不同，本次不分发新 APK。已安装的安卓端可继续使用。Android 0.12.4 采用「浅铂金 · Liquid Platinum」双端改版界面，继续兼容原有局域网配对与投屏协议，并在没有硬件 H.264 编码器时改用同画质的软件编码。
 
 桌面端保留了两条主要使用路径：
 
@@ -32,11 +32,15 @@
 
 ### 我的设备
 
-首次直控时可勾选「记住此设备」和「启动时自动连接」。自动连接只会选择最后标记自动连接的设备，并核对已授权的 ADB 身份以及保存的连接方式、画质、帧率和声音设置。主动「结束直控」后，本次启动不再自动重连。点击「忘记」只删除 ClearPhone 的本地偏好，不会撤销 Android 的调试授权。
+首次直控时可勾选「记住此设备」和「启动时自动连接」。自动连接只会选择最后标记自动连接的设备，核对已授权的 ADB 身份，并使用保存的连接方式、画质和帧率。主动「结束直控」后，本次启动不再自动重连。点击「忘记」只删除 ClearPhone 的本地偏好，不会撤销 Android 的调试授权。
 
 ### 声音、锁屏和窗口
 
-直控声音默认由手机播放，也可以在开始前改为电脑播放。局域网投屏需在手机共享页允许媒体声音并同意 Android 录音权限，再在电脑连接与设置中选择电脑播放；它只处理允许共享的媒体和游戏播放声音，不使用麦克风。旧版手机端只支持手机播放。
+在「手机直控 → 首选声音输出」选择「手机」（默认）或「电脑」。新连接、已保存设备和启动时自动连接都使用这个选择。正在直控时，先结束直控，更改选项后重新连接。会话暂停时可更改选项，再点「恢复直控」。
+
+选择「电脑」后，支持转发的手机会停止本地播放，由电脑播放。切回「手机」后，下一次连接不再转发声音。电脑模式要求 scrcpy 成功转发声音，程序会检查当前进程的 Windows 播放会话。转发失败或无法确认输出时，程序会停止直控并提示。若没有听到声音，请检查 Windows 音量合成器中的 scrcpy 和输出设备，或改选「手机」重试。
+
+局域网投屏需在手机共享页允许媒体声音并同意 Android 录音权限，再在电脑连接与设置中选择电脑播放。它只处理允许共享的媒体和游戏播放声音，不使用麦克风。旧版手机端只支持手机播放。
 
 直控默认只使用一端：在电脑上直控时仅关闭手机显示面板，不让设备休眠，也不触发锁屏。按一下手机电源键即可接管。电脑窗口保持原位，画面和导航栏由「正在使用手机」提示及「切回电脑」按钮替代。点击按钮后，手机再次熄屏，电脑恢复画面和控制。手动隐藏的窗口不会自动弹出，用快捷键或托盘恢复窗口后再点击按钮。程序只使用无锁定的显示电源命令，偶发一次未熄灭时会重试，绝不回退到会锁屏的休眠键。只有在「手机直控」页或「显示与热键」页显式开启「两端同亮 / 两端同时亮屏」，并且在下一次开始直控时，才会让手机和电脑两端同时显示。
 
@@ -92,11 +96,13 @@ cmake -S desktop -B desktop/build -G "Visual Studio 17 2022" -A x64 `
 cmake --build desktop/build --config Release --parallel 8
 
 $env:PATH = "C:\Qt\6.8.3\msvc2022_64\bin;$PWD\desktop\third_party\ffmpeg\bin;$env:PATH"
-$env:QT_QPA_PLATFORM = "offscreen"
+$env:QT_QPA_PLATFORM = "windows"
 & .\desktop\build\Release\ClearPhoneTests.exe
 ```
 
 QtTest 覆盖配对码和二进制包解析、设备存储、显示偏好、证书与 RSA/P-256 身份、TLS 回环、反向与手机发起的投屏和控制、附近审批、H.264 解码、投屏画面手势与媒体流程。设备测试默认跳过。设置 `CLEARPHONE_EMULATOR_SERIAL` 可运行模拟器测试，局域网测试还需 `CLEARPHONE_LAN_CODE_FILE`。缺少 OpenH264 编码器时，两个需要编码的流程测试会明确跳过。
+
+在无桌面环境中可设置 `QT_QPA_PLATFORM=offscreen`。窗口缩放测试仍会检查 Qt 布局，原生窗口拖动断言需要使用 `windows` 平台插件。
 
 ### 生成便携包
 
@@ -104,18 +110,20 @@ QtTest 覆盖配对码和二进制包解析、设备存储、显示偏好、证�
 powershell -ExecutionPolicy Bypass -File .\desktop\package-windows.ps1
 ```
 
-脚本会构建 Release 程序，调用 `windeployqt` 收集 Qt 运行库和 QML 插件，复制四个 FFmpeg DLL、scrcpy、文档和许可，先对暂存目录执行离屏启动检查，再生成：
+脚本会构建 Release 程序，调用 `windeployqt` 收集 Qt 运行库和 QML 插件，复制四个 FFmpeg DLL、scrcpy、文档和许可，先对暂存目录执行启动检查，再生成：
 
 ```text
-dist\ClearPhone-Windows-x64-0.13.7.zip
+dist\ClearPhone-Windows-x64-0.13.8.zip
 dist\SHA256SUMS.txt
 ```
 
-脚本会把当前 Android 预览 APK 一并复制到 `dist`，并将 Windows 包与 APK 的 SHA-256 同时写入 `dist\SHA256SUMS.txt`；可用 `-AndroidApk` 指定另一份 APK。
+默认只生成 Windows 包及其 SHA-256 校验文件。若 `VCToolsRedistDir` 下存在 `x64\Microsoft.VC143.CRT` 运行库，脚本会将其 DLL 随程序打包，否则由 `windeployqt` 收集编译器运行库。仅在明确指定 `-AndroidApk` 时，脚本才会复制该 APK 并将其校验值加入 `dist\SHA256SUMS.txt`。
 
 可用 `-QtDir` 指定 Qt 安装目录，`-SkipBuild` 复用已经构建的 Release 程序。正式发布前还应在没有 Qt/FFmpeg 开发环境路径的 Windows 机器上完整解压并验证真实窗口、设备和网络流程。
 
 ### 验证范围
+
+直控声音回归测试覆盖历史设备记录与当前选项不一致、自动连接、切回手机、转发失败及 Windows 播放会话检测。实机验收时，用已保存的设备播放一段连续媒体，按「手机 → 电脑 → 手机」依次重连，每次确认仅所选一端出声。播放会话检测无法判断扬声器是否静音，也无法确认手机实际是否出声。
 
 在 Windows 上运行 `desktop/tests/input-probe/build.ps1`，将生成的 `desktop/build/input-probe/probe.apk` 安装到测试模拟器。设置 `CLEARPHONE_EMULATOR_SERIAL` 和 `CLEARPHONE_INPUT_PROBE=1` 后运行 `ClearPhoneTests.exe directEmulatorPolicy`，检查熄屏、缩放、切换和双端亮屏时的中英文输入、编辑键、触控和滚轮坐标。启用 Windows 中文拼音后可加设 `CLEARPHONE_PINYIN_PROBE=1`，验证键入 nihao 再按空格能提交「你好」。测试会移动鼠标、发送按键、更新模拟器剪贴板并切换亮屏状态，请保持窗口无遮挡且不要切换焦点。测试输入框会将测试内容写入模拟器日志，请勿输入私人信息。
 
