@@ -267,6 +267,7 @@ void MirrorSession::closeVideo()
     ++m_decodeGeneration;
     m_videoBinary = false;
     m_waitingVideo = false;
+    m_skipPartialMedia = false;
     m_packetParser.clear();
     if (socket) {
         socket->disconnect(this);
@@ -1169,7 +1170,8 @@ void MirrorSession::applyPauseState(bool wasPaused)
     if (paused()) {
         ++m_decodeGeneration;
         closeAudio();
-        m_packetParser.clear();
+        // The TLS video stream remains framed across lock and resume.
+        // Clearing an incomplete packet would misalign the next length.
         m_dropForSync = true;
         m_decoderPending = 0;
         m_lastPacket = m_noFrameSince = now;
@@ -1183,6 +1185,7 @@ void MirrorSession::applyPauseState(bool wasPaused)
         emit hintChanged();
         return;
     }
+    m_skipPartialMedia = m_packetParser.bufferedBytes() > 0;
     m_lastPacket = m_noFrameSince = now;
     m_videoRetry = 0;
     setHint(QStringLiteral("正在接收画面"), QStringLiteral("已恢复连接，正在等待新关键帧。"));
@@ -1198,18 +1201,16 @@ void MirrorSession::onVideoReady(QTcpSocket *socket, const QByteArray &data)
     if (socket != m_video)
         return;
     m_lastPacket = QDateTime::currentMSecsSinceEpoch();
-    if (paused()) {
-        try {
-            m_packetParser.feed(data);
-        } catch (...) {
-            m_packetParser.clear();
-        }
-        return;
-    }
     try {
         const std::vector<Packet> packets = m_packetParser.feed(data);
-        for (const Packet &packet : packets)
-            processPacket(packet);
+        for (const Packet &packet : packets) {
+            // A fresh descriptor may beat the resume event on the separate
+            // control socket. Never play media that started during the pause.
+            const bool partial = m_skipPartialMedia;
+            m_skipPartialMedia = false;
+            if (packet.kind == 0 || (!partial && !paused()))
+                processPacket(packet);
+        }
     } catch (...) {
         closeVideo();
         requestVideoRetry();
@@ -1218,10 +1219,8 @@ void MirrorSession::onVideoReady(QTcpSocket *socket, const QByteArray &data)
 
 void MirrorSession::processPacket(const Packet &packet)
 {
-    if ((m_locked || m_grantRequired) && packet.kind != 0)
-        return;
     if (packet.kind == 4) {
-        if (m_audioRequested && m_audioAllowed) {
+        if (m_audioRequested && m_audioAllowed && m_epoch != 0 && packet.epoch == m_epoch) {
             if (!m_audioSink)
                 startAudioSink();
             if (m_audioDevice && m_resampler) {
@@ -1265,14 +1264,15 @@ void MirrorSession::processPacket(const Packet &packet)
         m_videoWidth = width;
         m_videoHeight = height;
         m_decoderPending = 0;
-        m_dropForSync = false;
+        m_dropForSync = paused();
         emit resetDecoder();
-        m_packetParser.clear();
         m_wireFrames = m_displayFrames = 0;
         m_fpsStamp = QDateTime::currentMSecsSinceEpoch();
         m_noFrameSince = m_fpsStamp;
         m_videoLive = false;
         emit videoChanged();
+        if (paused())
+            return;
         setHint(QStringLiteral("正在接收画面"), QStringLiteral("编码器已就绪，正在等待第一帧。"));
         emit hintChanged();
         sendSync();

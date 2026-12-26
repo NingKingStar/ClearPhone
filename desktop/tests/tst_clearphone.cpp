@@ -888,6 +888,26 @@ void ClearPhoneTests::reverseMirrorFlow()
     });
     expectNoCommands(QStringLiteral("touch"));
 
+    // Android can send the new codec descriptor before the permission
+    // update. Discard media across the pause without losing stream framing.
+    control.write(jsonLine({{"event", "status"}, {"locked", true}, {"grantRequired", true}}));
+    QTRY_VERIFY(session.paused() && !session.frameAvailable());
+    const auto fresh = framePacket(Packet{1, 8, 2, sample});
+    const auto pausedData = videoPackets(8, sample) + fresh.left(10);
+    videoSocket.write(pausedData);
+    QTRY_COMPARE(session.epoch(), 8);
+    QVERIFY(!session.frameAvailable() && !session.videoLive() && !session.audioActive());
+    control.write(jsonLine({{"event", "status"}, {"locked", false}, {"grantRequired", true}}));
+    QTRY_VERIFY(!session.locked() && session.paused());
+    control.write(jsonLine({{"event", "status"}, {"locked", false}, {"grantRequired", false}}));
+    QTRY_VERIFY(!session.paused());
+    videoSocket.write(fresh.mid(10));
+    QTest::qWait(150);
+    QVERIFY(!session.frameAvailable());
+    videoSocket.write(fresh);
+    QTRY_VERIFY_WITH_TIMEOUT(session.videoLive() && session.frameAvailable(), 2500);
+    QCOMPARE(videoSocket.state(), QAbstractSocket::ConnectedState);
+
     session.disconnectSession();
     QCOMPARE(session.state(), QStringLiteral("disconnected"));
     QVERIFY(!session.connected());

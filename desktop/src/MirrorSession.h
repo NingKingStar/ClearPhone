@@ -294,6 +294,7 @@ private:
     QByteArray m_controlBuffer;
     QByteArray m_phoneVideoBuffer;
     PacketParser m_packetParser;
+    bool m_skipPartialMedia = false;
     QString m_state = QStringLiteral("disconnected");
     QString m_pairCode;
     QString m_hintTitle = QStringLiteral("连接手机");
