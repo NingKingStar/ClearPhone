@@ -154,7 +154,8 @@ private:
     QString bridgeCall(const QString &serial, const QString &id, const QString &action,
                        QString *selectedUri = nullptr);
     void pollBridge();
-    QTimer m_bridgeTimer;
+    void clearBridge();
+    QTimer m_bridgeTimer, m_bridgeWatchdog;
     QString m_bridgeId, m_bridgeRequest, m_bridgeUri;
     QVariantMap m_bridgePlan;
     bool m_askBeforeConnect = false;

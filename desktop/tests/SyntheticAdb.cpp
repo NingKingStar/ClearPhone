@@ -14,6 +14,10 @@ int main(int argc, char **argv)
             return 0;
         }
         if (argc >= 2 && !strcmp(argv[1], "devices")) {
+            if (!strcmp(state, "bridge-stale")) {
+                Sleep(600);
+                return 1;
+            }
             puts("List of devices attached");
             if (strcmp(state, "offline")) {
                 puts("SYNTHETIC\tdevice model:demo transport_id:1");
@@ -44,14 +48,42 @@ int main(int argc, char **argv)
         }
         if (argc < 6 || strcmp(argv[3], "shell"))
             return 1;
-        if (argc == 12 && !strcmp(argv[4], "content") && !strncmp(state, "bridge-", 7)) {
-            if (!strcmp(argv[7], "content://net.clearphone.mirror.direct")) {
-                if (!strcmp(state, "bridge-preview"))
-                    fputs("Could not find provider: net.clearphone.mirror.direct", stderr);
-                else
-                    puts("Result: Bundle[{cp=busy}]");
-            } else if (!strcmp(argv[7], "content://net.clearphone.mirror.preview.direct")) {
+        if (argc == 7 && !strcmp(argv[4], "dumpsys") && !strcmp(argv[5], "package")) {
+            if (!strcmp(state, "bridge-unknown"))
+                return 0;
+            if (!strcmp(state, "bridge-installed"))
+                printf("Package [%s] (abcdef):\n  versionCode=18 minSdk=29\n", argv[6]);
+            else if (!strcmp(state, "bridge-old") && !strcmp(argv[6], "net.clearphone.mirror.preview"))
+                printf("Package [%s] (abcdef):\n  versionCode=17 minSdk=29\n", argv[6]);
+            else
+                printf("Unable to find package: %s\n", argv[6]);
+            return 0;
+        }
+        if (argc == 12 && !strcmp(argv[4], "content")) {
+            const bool preview = !strcmp(argv[7], "content://net.clearphone.mirror.preview.direct");
+            if (strncmp(state, "bridge-", 7) || !strcmp(state, "bridge-old")
+                || !strcmp(state, "bridge-absent") || !strcmp(state, "bridge-installed")
+                || !strcmp(state, "bridge-unknown") || (!preview && !strcmp(state, "bridge-preview"))) {
+                fprintf(stderr, "java.lang.IllegalStateException: Could not find provider: %s\n", argv[7] + 10);
+            } else if (preview || !strcmp(state, "bridge-live")) {
                 puts("Result: Bundle[{cp=live}]");
+            } else if (!strcmp(state, "bridge-timeout")) {
+                Sleep(4500);
+            } else if (!strcmp(state, "bridge-empty")) {
+                return 0;
+            } else if (!strcmp(state, "bridge-error")) {
+                puts("Result: Bundle[{cp=live}]");
+                return 1;
+            } else if (!strcmp(state, "bridge-exception")) {
+                fputs("java.lang.SecurityException: permission denied\n", stderr);
+            } else if (!strcmp(state, "bridge-malformed")) {
+                puts("invalid {cp=live}");
+            } else if (!strcmp(state, "bridge-ask")) {
+                puts("Result: Bundle[{cp=ask}]");
+            } else if (!strcmp(state, "bridge-unexpected")) {
+                puts("Result: Bundle[{cp=ready}]");
+            } else {
+                puts("Result: Bundle[{cp=busy}]");
             }
             return 0;
         }

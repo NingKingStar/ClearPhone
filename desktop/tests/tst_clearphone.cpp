@@ -1700,6 +1700,11 @@ void ClearPhoneTests::directCompanionSelection()
 void ClearPhoneTests::wirelessRecovery_data()
 {
     QTest::addColumn<QString>("scenario");
+    for (const auto *name : {"bridge-timeout", "bridge-error", "bridge-exception", "bridge-empty",
+                             "bridge-malformed", "bridge-unexpected", "bridge-installed", "bridge-unknown",
+                             "bridge-absent", "bridge-old", "bridge-both", "bridge-ask",
+                             "bridge-lost", "bridge-recovery", "bridge-paused", "bridge-stale"})
+        QTest::newRow(name) << QString::fromLatin1(name);
     for (const auto *name : {"normal", "alias-refresh", "alias-stop", "stop-rate",
                              "stop-codec", "stop-backend", "early-stable", "early-silent",
                              "early-native", "early-stop", "early-lock", "early-budget",
@@ -1742,6 +1747,77 @@ void ClearPhoneTests::wirelessRecovery()
     QVERIFY(direct.m_adbServer->waitForStarted());
     direct.m_adbPort = 1;
     QSignalSpy frames(&direct, &DirectController::firstFrame);
+    if (scenario.startsWith("bridge-")) {
+        const bool streaming = scenario == "bridge-lost" || scenario == "bridge-recovery"
+                               || scenario == "bridge-paused" || scenario == "bridge-stale";
+        const bool legacy = scenario == "bridge-absent" || scenario == "bridge-old";
+        qputenv("CP_TEST_RESUME", streaming ? QByteArray("bridge-live") : scenario.toLatin1());
+        const bool started = direct.connectSaved();
+        if (!streaming && !legacy) {
+            QCOMPARE(started, scenario == "bridge-ask");
+            QCOMPARE(direct.bridgeRequest() == "waiting", started);
+            QVERIFY(!direct.running() && !direct.m_scrcpy && frames.isEmpty());
+            QVERIFY(!direct.m_reconnect.isActive() && direct.m_reconnectId.isEmpty());
+            if (started) {
+                qputenv("CP_TEST_RESUME", "bridge-empty");
+                direct.pollBridge();
+                QCOMPARE(direct.bridgeRequest(), QString("waiting"));
+                direct.answerDirect("waiting", true);
+                QVERIFY(!direct.m_scrcpy && frames.isEmpty());
+            }
+            return;
+        }
+        QVERIFY(started);
+        QTRY_COMPARE(frames.size(), 1);
+        QCOMPARE(direct.m_bridgeId.isEmpty(), legacy);
+        QCOMPARE(direct.m_bridgeWatchdog.isActive(), !legacy);
+        if (legacy) {
+            direct.stop();
+            return;
+        }
+        QCOMPARE(direct.m_bridgeWatchdog.interval(), 5000);
+        if (scenario == "bridge-recovery") {
+            qputenv("CP_TEST_RESUME", "bridge-empty");
+            direct.pollBridge();
+            QVERIFY(direct.running() && direct.m_bridgeWatchdog.isActive());
+            const auto remaining = direct.m_bridgeWatchdog.remainingTime();
+            QTest::qWait(100);
+            qputenv("CP_TEST_RESUME", "bridge-live");
+            direct.pollBridge();
+            QVERIFY(direct.m_bridgeWatchdog.remainingTime() > remaining);
+            direct.stop();
+            QVERIFY(!direct.m_bridgeWatchdog.isActive());
+            return;
+        }
+        QPointer<QProcess> player = direct.m_scrcpy;
+        if (scenario == "bridge-paused" || scenario == "bridge-stale") {
+            direct.suspendFor("offline");
+            QVERIFY(direct.m_reconnect.isActive());
+            if (scenario == "bridge-stale") {
+                // Expire during the nested ADB device enumeration. Its late
+                // failure must not put the stopped session back into standby.
+                qputenv("CP_TEST_RESUME", "bridge-stale");
+                direct.m_bridgeWatchdog.start(250);
+                direct.m_reconnect.start(1);
+            } else {
+                qputenv("CP_TEST_RESUME", "offline");
+            }
+        } else {
+            qputenv("CP_TEST_RESUME", "bridge-timeout");
+        }
+        QElapsedTimer elapsed;
+        elapsed.start();
+        QTRY_VERIFY_WITH_TIMEOUT(!direct.running(), 6500);
+        QVERIFY(elapsed.elapsed() < 6500);
+        QTRY_VERIFY_WITH_TIMEOUT(!player || player->state() == QProcess::NotRunning, 1000);
+        QVERIFY(!direct.m_scrcpy && !direct.frameReady() && !direct.canRetry());
+        QVERIFY(!direct.m_reconnect.isActive() && direct.m_reconnectId.isEmpty());
+        QVERIFY(direct.m_bridgeId.isEmpty() && !direct.m_bridgeTimer.isActive());
+        qputenv("CP_TEST_RESUME", "bridge-live");
+        QVERIFY(!direct.connectSaved());
+        QCOMPARE(frames.size(), 1);
+        return;
+    }
     if (scenario.startsWith("alias-")) {
         qputenv("CP_TEST_RESUME", "duplicate");
         int refreshCount = 0;

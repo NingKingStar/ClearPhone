@@ -181,6 +181,16 @@ DirectController::DirectController(DeviceStore *store, QObject *parent)
                            : QStringLiteral("本机缺少官方 scrcpy 组件，请使用完整 Windows 便携包。");
 
     connect(&m_bridgeTimer, &QTimer::timeout, this, &DirectController::pollBridge);
+    // ADB waits pump events. This deadline must also fire inside a stuck poll,
+    // during transport recovery, or if the ADB server disappears altogether.
+    m_bridgeWatchdog.setSingleShot(true);
+    m_bridgeWatchdog.setInterval(5000);
+    m_bridgeWatchdog.setTimerType(Qt::PreciseTimer);
+    connect(&m_bridgeWatchdog, &QTimer::timeout, this, [this] {
+        clearBridge();
+        stop();
+        setError(QStringLiteral("手机直控状态确认超时，已停止直控和重试。请检查连接后重新发起。"));
+    });
     m_reconnect.setSingleShot(true);
     connect(&m_reconnect, &QTimer::timeout, this, [this] {
         const auto id = m_reconnectId;
@@ -1468,19 +1478,21 @@ bool DirectController::startInternal(const QVariantMap &options, bool resuming)
     const auto reply = bridgeCall(serial, link, action, continuing ? nullptr : &selectedUri);
     if (entryRevision != m_revision || m_lanBusy)
         return false;
-    if (reply == "busy" || (continuing && reply != "live")) {
+    const bool legacy = !continuing && reply == "absent";
+    const bool waiting = !continuing && reply == "ask";
+    if (reply != "live" && !waiting && !legacy) {
         cancelReconnect();
-        if (continuing && (reply == "stop" || reply == "gone"))
+        m_autoBlocked = true;
+        if (continuing)
             stop();
-        setError(QStringLiteral("手机忙、已取消或直控请求失效。"));
+        setError(reply.isEmpty()
+            ? QStringLiteral("未能确认手机直控授权。请检查调试连接并在手机上打开轻投屏后重试。")
+            : QStringLiteral("手机忙、已取消或直控请求失效。"));
         return false;
     }
-    if (!continuing) {
-        m_bridgeTimer.stop();
-        m_bridgeId.clear();
-        m_bridgePlan.clear();
-    }
-    if (reply == "ask" || reply == "live") {
+    if (!continuing)
+        clearBridge();
+    if (!legacy) {
         if (!continuing)
             m_bridgeUri = selectedUri;
         m_bridgeId = link;
@@ -1488,7 +1500,8 @@ bool DirectController::startInternal(const QVariantMap &options, bool resuming)
                         {"audio", audio}, {"res", resolution}, {"fps", fps}, {"bridgeId", link},
                         {"remember", options.value("remember")}, {"auto", options.value("auto")}};
         m_bridgeTimer.start(650);
-        if (reply == "ask") {
+        m_bridgeWatchdog.start();
+        if (waiting) {
             cancelReconnect();
             m_bridgeRequest = "waiting";
             m_bridgeExpiry = QDeadlineTimer(30000);
@@ -1982,6 +1995,8 @@ bool DirectController::retryWaiting()
     QString adbError;
     if (!ensureAdb(&adbError)) {
         m_busy = false;
+        if (revision != m_revision)
+            return false;
         m_canRetry = true;
         setNotice(QStringLiteral("ADB 暂不可用，设备恢复后点击“恢复连接”。"));
         emitStatus();
@@ -1990,6 +2005,10 @@ bool DirectController::retryWaiting()
     const CommandResult result = runCommand(
         m_adbPath, {QStringLiteral("devices"), QStringLiteral("-l")}, adbEnvironment(),
         QDir(m_root).filePath(QStringLiteral("scrcpy")), 4500);
+    if (revision != m_revision) {
+        m_busy = false;
+        return false;
+    }
     if (result.code != 0) {
         m_busy = false;
         m_canRetry = true;
@@ -2015,8 +2034,10 @@ bool DirectController::retryWaiting()
     }
     const QString serial = match.value("serial").toString();
     if (!phoneUnlocked(serial)) {
-        cancelReconnect();
         m_busy = false;
+        if (revision != m_revision)
+            return false;
+        cancelReconnect();
         m_canRetry = true;
         setNotice(QStringLiteral("手机锁屏或熄屏，请点亮解锁后点击“恢复连接”。"));
         emitStatus();
@@ -2066,7 +2087,6 @@ int DirectController::stopProcess(bool keepWaiting)
         else
             probe->kill();
     }
-    releaseDirectWakeLock();
     m_windowTimer.stop();
     releaseViewer();
     m_scrcpyPid = 0;
@@ -2081,6 +2101,7 @@ int DirectController::stopProcess(bool keepWaiting)
     if (!keepWaiting) {
         m_running = false;
         m_paused = false;
+        m_canRetry = false;
         m_standbyPlan.clear();
     }
     if (process) {
@@ -2096,6 +2117,8 @@ int DirectController::stopProcess(bool keepWaiting)
             });
         }
     }
+    // Never delay player shutdown behind a blocking ADB wake-lock release.
+    releaseDirectWakeLock();
     m_stopping = false;
     emit dockChanged();
     emitStatus();
@@ -2105,23 +2128,67 @@ int DirectController::stopProcess(bool keepWaiting)
 QString DirectController::bridgeCall(const QString &serial, const QString &id, const QString &action,
                                      QString *selectedUri)
 {
-    auto call = [&](const QString &uri) {
-        return runCommand(m_adbPath, {"-s", serial, "shell", "content", "call",
-            "--uri", uri, "--method", action, "--arg", id},
-            adbEnvironment(), QDir(m_root).filePath("scrcpy"), 2000);
+    const auto revision = m_revision;
+    const auto environment = adbEnvironment();
+    const auto directory = QDir(m_root).filePath("scrcpy");
+    const QString release = "net.clearphone.mirror";
+    const QString preview = "net.clearphone.mirror.preview";
+    auto call = [&](const QString &uri) -> QString {
+        const auto result = runCommand(m_adbPath, {"-s", serial, "shell", "content", "call",
+            "--uri", uri, "--method", action, "--arg", id}, environment, directory, 2000);
+        if (revision != m_revision || result.code != 0 || result.timedOut)
+            return {};
+        static const QRegularExpression field(
+            R"(^Result: Bundle\[\{cp=(ask|ready|live|busy|gone|stop|idle|request[0-9a-f]{32})\}\]$)");
+        const auto reply = field.match(result.out.trimmed()).captured(1);
+        if (!reply.isEmpty())
+            return result.err.trimmed().isEmpty() ? reply : QString();
+
+        // Android's content command can exit 0 after an exception. Only a new
+        // session may try another provider, and only after independent evidence
+        // that this app is absent or predates DirectBridge (preview code 18).
+        if (!selectedUri || action != "begin")
+            return {};
+        const QString authority = uri.mid(QStringLiteral("content://").size());
+        const QString missing = "java.lang.IllegalStateException: Could not find provider: " + authority;
+        const auto lines = (result.out + "\n" + result.err).split('\n');
+        if (std::none_of(lines.cbegin(), lines.cend(), [&](const auto &line) {
+                return line.trimmed() == missing;
+            }))
+            return {};
+        const auto package = authority.chopped(QStringLiteral(".direct").size());
+        const auto info = runCommand(m_adbPath, {"-s", serial, "shell", "dumpsys", "package", package},
+                                     environment, directory, 2000);
+        if (revision != m_revision || info.code != 0 || info.timedOut || !info.err.trimmed().isEmpty())
+            return {};
+        if (info.out.trimmed() == "Unable to find package: " + package)
+            return "absent";
+        static const QRegularExpression version(R"(\bversionCode=(\d+)\b)");
+        const int code = version.match(info.out).captured(1).toInt();
+        if (package == preview && info.out.contains("Package [" + preview + "]")
+            && code > 0 && code < 18 && !info.out.contains(authority))
+            return "absent";
+        return {};
     };
-    // Bind a session to one app. Never retry a refusal against the other app.
-    QString uri = selectedUri ? QStringLiteral("content://net.clearphone.mirror.direct") : m_bridgeUri;
-    auto result = call(uri);
-    if (selectedUri) {
-        if ((result.out + result.err).contains("Could not find provider: net.clearphone.mirror.direct")) {
-            uri = QStringLiteral("content://net.clearphone.mirror.preview.direct");
-            result = call(uri);
-        }
-        *selectedUri = uri;
+    if (!selectedUri)
+        return call(m_bridgeUri);
+    *selectedUri = "content://" + release + ".direct";
+    auto reply = call(*selectedUri);
+    if (reply == "absent") {
+        *selectedUri = "content://" + preview + ".direct";
+        reply = call(*selectedUri);
     }
-    static const QRegularExpression field("cp=(ask|ready|live|busy|gone|stop|idle|request[0-9a-f]{32})[},]");
-    return field.match(result.out).captured(1);
+    return reply;
+}
+
+void DirectController::clearBridge()
+{
+    m_bridgeWatchdog.stop();
+    m_bridgeTimer.stop();
+    m_bridgeId.clear();
+    m_bridgeRequest.clear();
+    m_bridgeUri.clear();
+    m_bridgePlan.clear();
 }
 
 void DirectController::answerDirect(QString request, bool allow)
@@ -2154,10 +2221,19 @@ void DirectController::pollBridge()
     const auto id = m_bridgeId;
     const auto serial = m_bridgePlan.value("serial").toString();
     const bool watching = m_running || m_paused || m_bridgeRequest == "waiting" || m_reconnect.isActive();
+    if (!watching)
+        m_bridgeWatchdog.stop();
     m_bridgeTimer.setInterval(watching ? 650 : 1800);
     const auto reply = bridgeCall(serial, id, watching ? "poll" : "idle");
     if (revision != m_revision || id != m_bridgeId || m_busy)
         return;
+    if (watching) {
+        const bool awaiting = m_bridgeRequest == "waiting";
+        if (awaiting ? (reply == "ask" || reply == "ready") : reply == "live")
+            m_bridgeWatchdog.start();
+        else if (reply != "stop" && reply != "gone")
+            return; // Neither renew the deadline nor dismiss a pending prompt.
+    }
     if (!m_bridgeRequest.isEmpty() && m_bridgeExpiry.hasExpired()) {
         answerDirect(m_bridgeRequest, false);
         return;
@@ -2166,9 +2242,7 @@ void DirectController::pollBridge()
         if (watching)
             stop();
         if (reply == "gone") {
-            m_bridgeTimer.stop();
-            m_bridgeId.clear();
-            m_bridgeRequest.clear();
+            clearBridge();
             emitStatus();
         }
     } else if (m_bridgeRequest == "waiting") {
@@ -2194,6 +2268,7 @@ void DirectController::pollBridge()
 
 bool DirectController::stop()
 {
+    m_bridgeWatchdog.stop();
     m_bridgeRequest.clear();
     cancelReconnect();
     m_autoBlocked = true;
@@ -2666,9 +2741,7 @@ void DirectController::copyText(const QString &text)
 
 void DirectController::close()
 {
-    m_bridgeTimer.stop();
-    m_bridgeId.clear();
-    m_bridgeRequest.clear();
+    clearBridge();
     cancelReconnect();
     stopProbe();
     ++m_revision;
