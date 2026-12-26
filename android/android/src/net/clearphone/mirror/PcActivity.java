@@ -296,10 +296,13 @@ public final class PcActivity extends Activity {
         action("性能统计", () -> stats.setVisibility(stats.isShown() ? View.GONE : View.VISIBLE));
         action("重置缩放", touch::reset);
         action("小窗观看", () -> {
-            if (getPackageManager().hasSystemFeature("android.software.picture_in_picture"))
-                enterPictureInPictureMode(new PictureInPictureParams.Builder().build());
-            else
-                toast("设备不支持小窗");
+            try {
+                if (!getPackageManager().hasSystemFeature("android.software.picture_in_picture") ||
+                    !enterPictureInPictureMode(new PictureInPictureParams.Builder().build()))
+                    toast("无法进入小窗，请检查系统小窗权限");
+            } catch (IllegalStateException | SecurityException e) {
+                toast("无法进入小窗，请检查系统小窗权限");
+            }
         });
         if (!pc.control) {
             toast("仅观看");
@@ -416,10 +419,9 @@ public final class PcActivity extends Activity {
             AudioRecord record = null;
             try {
                 int min = AudioRecord.getMinBufferSize(48000, 16, 2);
-                record
-                = new AudioRecord(MediaRecorder.AudioSource.MIC, 48000, 16, 2, Math.max(9600, min));
-                record.startRecording()
-                ;
+                record = new AudioRecord(MediaRecorder.AudioSource.MIC, 48000, AudioFormat.CHANNEL_IN_MONO,
+                                         AudioFormat.ENCODING_PCM_16BIT, Math.max(9600, min));
+                record.startRecording();
                 byte[] bytes = new byte[1920];
                 while (recording && link == pc) {
                     int n = record.read(bytes, 0, bytes.length);
@@ -431,8 +433,7 @@ public final class PcActivity extends Activity {
                 runOnUiThread(() -> toast("麦克风不可用"));
             } finally {
                 if (record != null)
-                    record.release()
-                ;
+                    record.release();
                 recording = false;
             }
         }).start();
@@ -527,10 +528,7 @@ public final class PcActivity extends Activity {
                     }
                     if (buffer.size() == 0 || pc == null || !pc.control)
                         throw new IOException();
-                    pc.send("op", "file", "size", buffer.size());
-                    byte[] bytes = buffer.toByteArray();
-                    for (int i = 0; i < bytes.length; i += 32768)
-                        pc.binary('F', Arrays.copyOfRange(bytes, i, Math.min(bytes.length, i + 32768)));
+                    pc.upload(buffer.toByteArray());
                 }
                 runOnUiThread(() -> toast(id == 2 ? "文件已排队发送" : "已保存"));
             } catch (Exception e) {

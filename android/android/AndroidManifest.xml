@@ -15,7 +15,7 @@
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
         </activity>
         <activity android:name="net.clearphone.mirror.PcActivity" android:exported="false"
-            android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden|keyboard|navigation"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation"
             android:supportsPictureInPicture="true" android:resizeableActivity="true"/>
         <activity android:name="net.clearphone.mirror.PairScanActivity" android:exported="false" android:screenOrientation="portrait"/>
         <service android:name="net.clearphone.mirror.MirrorService" android:exported="false" android:foregroundServiceType="mediaProjection"/>

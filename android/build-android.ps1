@@ -63,7 +63,7 @@ New-Item -ItemType Directory -Path $work, (Join-Path $work 'gen'), (Join-Path $w
     (Join-Path $work 'dex') | Out-Null
 try {
     $manifest = [IO.File]::ReadAllText((Join-Path $source 'AndroidManifest.xml'))
-    $manifest = $manifest -replace 'package="[^"]+"', ('package="' + $PackageId + '"')
+    $manifest = $manifest -creplace 'package="[^"]+"', ('package="' + $PackageId + '"')
     $manifest = $manifest.Replace('net.clearphone.mirror.preview.direct', "$PackageId.direct")
     if ($release) {
         $manifest = $manifest -replace '(android:versionName="[^"]+)-preview"', '$1"'

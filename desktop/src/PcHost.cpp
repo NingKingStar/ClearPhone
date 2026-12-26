@@ -540,6 +540,11 @@ struct PcHost::State {
                 QGuiApplication::clipboard()->setText(text);
         } else if (op == "file" && filename.isEmpty()) {
             auto size = j["size"].toInt();
+            // Keep the current bytes stable even while the native save dialog pumps events.
+            if (!incoming.isEmpty()) {
+                json({{"op", "fileBusy"}});
+                return;
+            }
             if (size > 0 && size <= maxFile) {
                 filename = "ClearPhone-" + QUuid::createUuid().toString(QUuid::Id128).left(12) + ".bin";
                 download.clear();

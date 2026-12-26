@@ -169,6 +169,19 @@ final class PcLink {
             !outgoing.offer(frame('J', json(fields).toString().getBytes(StandardCharsets.UTF_8))))
             close();
     }
+    synchronized void upload(byte[] bytes) throws Exception {
+        if (!active || !control || bytes.length == 0 || bytes.length > MAX)
+            throw new IOException();
+        try {
+            send("op", "file", "size", bytes.length);
+            for (int i = 0; i < bytes.length; i += 32768)
+                binary('F', Arrays.copyOfRange(bytes, i, Math.min(bytes.length, i + 32768)));
+        } catch (Exception failure) {
+            // Never let a later upload complete a partially queued file.
+            close();
+            throw failure;
+        }
+    }
     void binary(char type, byte[] data) throws Exception {
         if (!control || closed || !outgoing.offer(frame(type, data), 1, TimeUnit.SECONDS))
             throw new IOException();
@@ -286,6 +299,9 @@ final class PcLink {
             case "cursor":
                 float x = (float)j.optDouble("x", -1), y = (float)j.optDouble("y", -1);
                 post(() -> ui.touch.cursor(x, y));
+                break;
+            case "fileBusy":
+                post(() -> ui.toast("电脑还有文件待保存，请稍后重发"));
                 break;
             case "received":
                 post(() -> ui.toast("电脑已收到文件，请在电脑另存"));

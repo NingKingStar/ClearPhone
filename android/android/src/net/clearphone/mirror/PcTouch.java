@@ -193,7 +193,7 @@ final class PcTouch extends View {
     }
     float downX, downY;
     void direction(int k, boolean on) {
-        if (on ? directions.add(k) : directions.remove(k))
+        if ((on ? directions.add(k) : directions.remove(k)) && !pressed.containsValue(k))
             key(k, on);
     }
     boolean game(MotionEvent e) {
@@ -204,8 +204,10 @@ final class PcTouch extends View {
                 PointF p = entry.getValue();
                 if (Math.hypot(x - p.x * getWidth(), y - p.y * getHeight()) < ui.d(32)) {
                     int k = entry.getKey().equals("SPACE") ? 32 : entry.getKey().charAt(0);
+                    // A mapped button and the stick may share the same virtual key.
+                    if (!pressed.containsValue(k) && !directions.contains(k))
+                        key(k, true);
                     pressed.put(id, k);
-                    key(k, true);
                     return true;
                 }
             }
@@ -219,7 +221,7 @@ final class PcTouch extends View {
         }
         if (a == 1 || a == 6) {
             Integer k = pressed.remove(id);
-            if (k != null && !pressed.containsValue(k))
+            if (k != null && !pressed.containsValue(k) && !directions.contains(k))
                 key(k, false);
             if (id == stick) {
                 stick = -1;
