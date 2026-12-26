@@ -863,6 +863,28 @@ public final class PcGestureTest extends Instrumentation {
             check(dial.begin(resumed) && dial.finish(resumed, resumed), "retry on same control");
         }
     }
+    private void exerciseRetryList() throws Exception {
+        View host = new View(ui);
+        ui.nearby.removeAllViews();
+        ui.nearby.addView(host);
+        ui.disconnected("掉线", true);
+        check(ui.cancelRetry.isShown() && !ui.nearby.isShown() && ui.attempts == 1,
+              "only offer cancel while waiting");
+        PcLink resumed = new PcLink(ui, null, "", new JSONObject());
+        resumed.control = true;
+        ui.link = resumed;
+        ui.connected(resumed);
+        check(ui.cancelRetry.getVisibility() == View.GONE, "cancel hidden after reconnect");
+        ui.size(1920, 1080, 60);
+        ui.stop("已主动断开");
+        check(!ui.cancelRetry.isShown() && ui.nearby.isShown() && ui.nearby.getChildAt(0) == host &&
+              ui.attempts == 0, "manual disconnect restores the previous host");
+        ui.link = new PcLink(ui, null, "", new JSONObject());
+        ui.attempts = 3;
+        ui.disconnected("超时", false);
+        check(!ui.cancelRetry.isShown() && ui.nearby.getChildCount() == 0 && ui.attempts == 0,
+              "exhausted retries clear unavailable hosts");
+    }
     private void exerciseScreenRefusal(PcLink link, List<String> notices) throws Exception {
         link.remembered = true;
         for (boolean control : new boolean[]{false, true}) {
@@ -1189,5 +1211,6 @@ public final class PcGestureTest extends Instrumentation {
         upload.get(2, java.util.concurrent.TimeUnit.SECONDS);
         check(link.nextPacket()[4] == 'F' && queue.isEmpty(), "file resumes");
         exerciseIme();
+        exerciseRetryList();
     }
 }

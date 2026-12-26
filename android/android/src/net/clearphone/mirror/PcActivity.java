@@ -35,7 +35,7 @@ public final class PcActivity extends Activity {
     boolean restoreBar;
     TextView status, stats, privilegeHint;
     LinearLayout nearby, bar, editBar, quickBar;
-    Button handle, gameSwitch;
+    Button handle, gameSwitch, cancelRetry;
     boolean menuLeft;
     float menuOffset;
     Spinner height, fps, rate;
@@ -128,6 +128,9 @@ public final class PcActivity extends Activity {
         home.addView(status);
         nearby = column();
         home.addView(nearby);
+        cancelRetry = button("取消重连", this::scan);
+        add(home, cancelRetry);
+        showRetry(false);
         LinearLayout sheet = column();
         sheet.setBackground(round(this, SURFACE, 22, HAIR));
         sheet.setPadding(d(10), d(10), d(10), d(10));
@@ -369,9 +372,15 @@ public final class PcActivity extends Activity {
         Toast.makeText(this, text, Toast.LENGTH_SHORT).show();
     }
     int scans;
+    // Keep the discovered hosts intact while an automatic retry is pending.
+    private void showRetry(boolean pending) {
+        nearby.setVisibility(pending ? View.GONE : View.VISIBLE);
+        cancelRetry.setVisibility(pending ? View.VISIBLE : View.GONE);
+    }
     void scan() {
         attempts = 0;
         final int id = ++scans;
+        showRetry(false);
         nearby.removeAllViews();
         message("正在查找附近电脑…");
         new Thread(() -> {
@@ -522,6 +531,7 @@ public final class PcActivity extends Activity {
     void connected(PcLink pc) {
         if (pc != link)
             return;
+        showRetry(false);
         // Follow the mode actually granted, including a downgrade to view only.
         control.setChecked(pc.control);
         getPreferences(0).edit().putBoolean("pcControl", pc.control).apply();
@@ -594,11 +604,7 @@ public final class PcActivity extends Activity {
         if (resumed && reconnect && attempts < 3) {
             int id = scans;
             message("连接中断，尝试可信重连…");
-            nearby.removeAllViews();
-            add(nearby, button("取消重连", () -> {
-                    attempts = 0;
-                    scan();
-                }));
+            showRetry(true);
             root.postDelayed(() -> {
                 if (scans == id && resumed && link == null)
                     join(code);
@@ -613,6 +619,7 @@ public final class PcActivity extends Activity {
         ime.close();
         ++scans;
         attempts = 0;
+        showRetry(false);
         recording = false;
         syncing = false;
         finishLayout(false);
