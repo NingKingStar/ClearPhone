@@ -57,6 +57,14 @@ inline QString verifyPhone(const QJsonObject &hello, const QByteArray &pin, cons
     return QString::fromLatin1(QCryptographicHash::hash(key, QCryptographicHash::Sha256).toHex());
 }
 
+inline int recoveryScore(int score, int mbps, qint64 bytes) {
+    // A single 60 FPS frame can exceed 16 ms of data. Penalize brief bursts
+    // without discarding every earlier sample of an otherwise clear queue.
+    if (bytes > mbps * 15000)
+        return 0;
+    return bytes < mbps * 2000 ? qMin(30, score + 1) : qMax(0, score - 1);
+}
+
 inline int nextRate(int current, int ceiling, bool adaptive, int high, int low) {
     if (!adaptive)
         return ceiling;

@@ -98,16 +98,25 @@ int main(int argc, char *argv[])
     engine.rootContext()->setContextProperty(QStringLiteral("mirror"), controller.mirror());
     engine.rootContext()->setContextProperty(QStringLiteral("hotkey"), &hotkey);
 
-    QObject::connect(&engine, &QQmlApplicationEngine::objectCreated, &application,
-                     [&hotkey, &controller](QObject *object, const QUrl &) {
-        if (auto *window = qobject_cast<QWindow *>(object))
-            hotkey.attach(window, controller.direct());
-    }, Qt::QueuedConnection);
+    // The two short packaging checks only load the UI. Keep longer interactive
+    // test sessions and normal startup unchanged.
+    const bool packageCheck = qEnvironmentVariable("CLEARPHONE_SMOKE_TEST") == "1";
+    if (packageCheck) {
+        engine.setInitialProperties({{QStringLiteral("packageCheck"), true}});
+    } else {
+        QObject::connect(&engine, &QQmlApplicationEngine::objectCreated, &application,
+                         [&hotkey, &controller](QObject *object, const QUrl &) {
+            if (auto *window = qobject_cast<QWindow *>(object))
+                hotkey.attach(window, controller.direct());
+        }, Qt::QueuedConnection);
+    }
     QObject::connect(&application, &QCoreApplication::aboutToQuit,
                      &controller, &clearphone::AppController::shutdown);
 
     engine.loadFromModule("ClearPhone", "Main");
     if (engine.rootObjects().isEmpty())
+        return 1;
+    if (packageCheck && engine.rootObjects().first()->property("visible").toBool())
         return 1;
     if (qEnvironmentVariableIsSet("CLEARPHONE_SMOKE_TEST")) {
         // Longer isolated runs exercise the packaged UI alongside an installed client.

@@ -25,7 +25,8 @@ ApplicationWindow {
     height: 560
     minimumWidth: viewing ? 160 : 440
     minimumHeight: viewing ? 200 : 480
-    visible: true
+    property bool packageCheck: false
+    visible: !packageCheck
     color: "transparent"
     title: "ClearPhone 轻投屏"
     flags: Qt.Window | Qt.FramelessWindowHint
@@ -175,7 +176,7 @@ ApplicationWindow {
     Timer {
         interval: 1200
         repeat: false
-        running: true
+        running: !root.packageCheck
         onTriggered: {
             direct.refreshDevices()
             app.tryAutoConnect()

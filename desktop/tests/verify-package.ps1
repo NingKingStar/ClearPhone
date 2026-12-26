@@ -34,7 +34,8 @@ foreach ($binary in 'ClearPhone.exe', 'ClearPhoneNative.exe', 'scrcpy\scrcpy.exe
         }
     } finally { $reader.Dispose() }
 }
-foreach ($required in 'docs\pc-control.md', 'docs\pc-control.en.md', 'docs\direct-core.md', 'docs\direct-core.en.md', 'docs\direct-core.csv',
+foreach ($required in 'README.md', 'README.en.md', 'docs\pc-control.md', 'docs\pc-control.en.md',
+         'docs\direct-core.md', 'docs\direct-core.en.md', 'docs\direct-core.csv',
          'docs\direct-core-package.csv', 'docs\direct-core-0.15.csv',
          'scrcpy\scrcpy-server', 'scrcpy\adb.exe', 'd3dcompiler_47.dll', 'avcodec-63.dll',
          'avutil-61.dll', 'swresample-7.dll', 'swscale-10.dll', 'platforms\qwindows.dll') {

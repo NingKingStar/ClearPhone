@@ -416,6 +416,7 @@ private slots:
     void pcControl();
     void pcRememberedAccess();
     void pcPrivacyScreen();
+    void pcBitrateRecovery();
     void pcPointer();
     void pcMicrophonePcm();
     void pairingCodes();
@@ -606,6 +607,28 @@ void ClearPhoneTests::pcPrivacyScreen()
     QCOMPARE(decide(1, false), Decision::Unavailable);
     QCOMPARE(current.screen, 0);
     QCOMPARE(current.rate, 16);
+}
+
+void ClearPhoneTests::pcBitrateRecovery()
+{
+    // At the 8 Mbps floor a single encoded frame was 16,680 bytes on PJZ110.
+    int score = 0;
+    for (int i = 1; i <= 40; ++i) {
+        score = pc::recoveryScore(score, 8, i % 7 == 0 ? 16680 : 0);
+        QCOMPARE(pc::nextRate(8, 16, true, 0, score), i < 40 ? 8 : 12);
+    }
+    QCOMPARE(pc::recoveryScore(30, 8, 0), 30);
+    QCOMPARE(pc::recoveryScore(29, 8, 16000), 28);
+    QCOMPARE(pc::recoveryScore(29, 8, 120001), 0);
+    for (int i = 0; i < 60; ++i)
+        score = pc::recoveryScore(score, 8, 16680);
+    QCOMPARE(score, 0);
+    for (int i = 0; i < 120; ++i)
+        score = pc::recoveryScore(score, 8, i % 2 ? 0 : 45000);
+    QVERIFY(score < 30);
+    QCOMPARE(pc::nextRate(8, 16, true, 0, score), 8);
+    QCOMPARE(pc::nextRate(8, 16, false, 4, score), 16);
+    QCOMPARE(pc::nextRate(12, 16, true, 4, 0), 8);
 }
 
 void ClearPhoneTests::pcRememberedAccess()
@@ -2402,6 +2425,9 @@ void ClearPhoneTests::directFpsReadout()
     window->show();
     const auto caption = [window] {
 #ifdef Q_OS_WIN
+        // Offscreen window IDs are synthetic, so only Qt has the caption.
+        if (QGuiApplication::platformName() == QStringLiteral("offscreen"))
+            return window->title();
         wchar_t text[128]{};
         GetWindowTextW(reinterpret_cast<HWND>(window->winId()), text, 128);
         return QString::fromWCharArray(text);

@@ -336,8 +336,8 @@ struct PcHost::State {
         if (request["adaptive"].toBool()) {
             auto bytes = peer->bytesToWrite() + peer->encryptedBytesToWrite();
             int max = request["rate"].toInt();
-            high = bytes > target.rate * 15000 ? high + 1 : 0;
-            low = bytes < target.rate * 2000 ? low + 1 : 0;
+            high = bytes > target.rate * 15000 ? qMin(4, high + 1) : 0;
+            low = pc::recoveryScore(low, target.rate, bytes);
             int next = pc::nextRate(target.rate, max, request["adaptive"].toBool(), high, low);
             if (next != target.rate && !stream({target.screen, next}))
                 return;
