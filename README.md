@@ -1,8 +1,8 @@
 # ClearPhone 轻投屏
 
-[下载 Windows x64 便携包](https://github.com/NingKingStar/ClearPhone/releases/download/v0.15.0/ClearPhone-Windows-x64-0.15.0.zip) · [English](README.en.md) · [全部版本](https://github.com/NingKingStar/ClearPhone/releases) · [下载 Android 0.12.1 预览 APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Android-0.12.1-preview.apk)
+[下载 Windows x64 便携包](https://github.com/NingKingStar/ClearPhone/releases/download/v0.15.1/ClearPhone-Windows-x64-0.15.1.zip) · [English](README.en.md) · [全部版本](https://github.com/NingKingStar/ClearPhone/releases) · [下载 Android 0.12.1 预览 APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Android-0.12.1-preview.apk)
 
-在 Windows 上查看并操作自己的 Android 手机。ClearPhone 0.15.0 使用 **Qt 6.8 Quick 与 C++20** 重写桌面端，不再依赖 Node.js、Edge、Chrome 或 .NET/C#。直控成功后任务栏只保留投屏窗口，结束直控后自动返回原设置页。本次发布 Windows 便携包和 Android 0.12.4 源码。由于本地 APK 的签名与已发布的 0.12.1 不同，本次不分发新 APK。已安装的安卓端可继续使用。Android 0.12.4 采用「浅铂金 · Liquid Platinum」双端改版界面，继续兼容原有局域网配对与投屏协议，并在没有硬件 H.264 编码器时改用同画质的软件编码。
+在 Windows 上查看并操作自己的 Android 手机。ClearPhone 0.15.1 使用 **Qt 6.8 Quick 与 C++20** 重写桌面端，不再依赖 Node.js、Edge、Chrome 或 .NET/C#。直控成功后任务栏只保留投屏窗口，结束直控后自动返回原设置页。本次发布 Windows 便携包和 Android 0.12.5 源码。由于本地 APK 的签名与已发布的 0.12.1 不同，本次不分发新 APK。已安装的安卓端可继续使用。Android 0.12.5 采用「浅铂金 · Liquid Platinum」双端改版界面，继续兼容原有局域网配对与投屏协议，并在没有硬件 H.264 编码器时改用同画质的软件编码。
 
 桌面端保留了两条主要使用路径：
 
@@ -27,7 +27,7 @@
 
 ## 手机直控
 
-### 0.15.0 内核选择
+### 0.15.1 内核选择
 
 从桌面正常启动时，USB 和无线调试默认使用 ClearPhoneNative，与随包稳定播放器共用 scrcpy Server 5.1。缩小窗口时，D3D11 在目标像素范围内采样亮度并适度增强细节，触控坐标沿用同一等比显示区域。播放器只保留最新解码画面，错开短时间内连续到达的帧。隐藏或最小化后仍读取视频包，跳过依赖前帧的解码，恢复时按需请求新画面。声音和手机接管保持可用。局域网投屏不变。
 
@@ -82,6 +82,10 @@ try { Start-Process -FilePath .\ClearPhone.exe } finally { Remove-Item Env:CLEAR
 顶部自绘标题栏提供最小化、隐藏到托盘和退出。直控导航条（多任务、桌面、返回、回到直控）与投屏画面共用一个窗口，随窗口移动和缩放，紧贴画面下边缘。局域网投屏的最近任务、桌面、返回按钮同样位于手机画面下方的布局中，不覆盖投屏内容；触控未就绪时按钮置灰。窗口会根据当前屏幕限制初始尺寸，直控窗口可以缩放。
 
 ## 局域网投屏
+
+**Android 0.12.5 手动断开**
+
+局域网投屏时，打开手机上的轻投屏，点共享页底部固定的「断开连接」。等待重新授权时也能断开。也可展开共享通知，点「断开连接」。Android 13 及以上可在共享页点「允许在通知栏断开连接」开启通知。断开会停止画面、声音和触控，作废本次配对码，解锁后不会恢复。USB 和无线 ADB 直控请在电脑上点「结束直控」。
 
 ### 附近连接
 
@@ -140,7 +144,7 @@ powershell -ExecutionPolicy Bypass -File .\desktop\package-windows.ps1
 脚本会构建 Release 程序，调用 `windeployqt` 收集 Qt 运行库和 QML 插件，复制四个 FFmpeg DLL、scrcpy、文档和许可，先对暂存目录执行启动检查，再生成：
 
 ```text
-dist\ClearPhone-Windows-x64-0.15.0.zip
+dist\ClearPhone-Windows-x64-0.15.1.zip
 dist\SHA256SUMS.txt
 ```
 
@@ -167,7 +171,7 @@ dist\SHA256SUMS.txt
 - `desktop/tests/`：QtTest 自动测试。
 - `desktop/third_party/`：qrcodegen 源码及本地放置的 FFmpeg 开发文件。
 - `desktop/licenses/`：桌面端随包第三方许可文本。
-- `android/`：Android 0.12.4 源码、测试与构建脚本；保留原协议并增加软件编码回退。
+- `android/`：Android 0.12.5 源码、测试与构建脚本；保留原协议并增加软件编码回退。
 - `scrcpy/`：直控使用的 scrcpy 5.1、adb 和运行文件。
 - `docs/history/`：早期连接和无线方案设计记录，不代表当前 Qt 实现。
 - `dist/`：本地生成的便携包与校验文件，不纳入 Git。

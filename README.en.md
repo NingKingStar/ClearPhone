@@ -1,8 +1,8 @@
 # ClearPhone
 
-[Download for Windows x64](https://github.com/NingKingStar/ClearPhone/releases/download/v0.15.0/ClearPhone-Windows-x64-0.15.0.zip) · [中文](README.md) · [All releases](https://github.com/NingKingStar/ClearPhone/releases) · [Download Android 0.12.1 preview APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Android-0.12.1-preview.apk)
+[Download for Windows x64](https://github.com/NingKingStar/ClearPhone/releases/download/v0.15.1/ClearPhone-Windows-x64-0.15.1.zip) · [中文](README.md) · [All releases](https://github.com/NingKingStar/ClearPhone/releases) · [Download Android 0.12.1 preview APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Android-0.12.1-preview.apk)
 
-View and control your own Android phone on Windows. ClearPhone 0.15.0 uses **Qt 6.8 Quick and C++20** and no longer depends on Node.js, Edge, Chrome, or .NET/C#. During direct control, only the viewer appears on the taskbar. Ending the session restores the original setup page. This release includes the Windows portable build and Android 0.12.4 source. The local APK signature differs from the published 0.12.1 signature, so no new APK is distributed. Existing Android installations can continue to be used. Android 0.12.4 introduces the shared Liquid Platinum redesign, remains compatible with the existing LAN pairing and mirroring protocol, and falls back to software encoding at the same quality when a hardware H.264 encoder is unavailable.
+View and control your own Android phone on Windows. ClearPhone 0.15.1 uses **Qt 6.8 Quick and C++20** and no longer depends on Node.js, Edge, Chrome, or .NET/C#. During direct control, only the viewer appears on the taskbar. Ending the session restores the original setup page. This release includes the Windows portable build and Android 0.12.5 source. The local APK signature differs from the published 0.12.1 signature, so no new APK is distributed. Existing Android installations can continue to be used. Android 0.12.5 introduces the shared Liquid Platinum redesign, remains compatible with the existing LAN pairing and mirroring protocol, and falls back to software encoding at the same quality when a hardware H.264 encoder is unavailable.
 
 The desktop app keeps two main workflows:
 
@@ -27,7 +27,7 @@ Enable “降低显卡占用” (Reduce GPU usage) in Direct control to decode v
 
 ## Direct control
 
-### Choosing a player in 0.15.0
+### Choosing a player in 0.15.1
 
 Normal desktop launches now use ClearPhoneNative for USB and wireless debugging. It shares scrcpy Server 5.1 with the bundled stable player. D3D11 averages luma across each reduced pixel with limited detail enhancement. Touch coordinates use the same aspect-fit rectangle. The player keeps only the latest decoded surface and spaces closely arriving frames. While hidden or minimized, it drains packets, skips dependent frames and requests a fresh picture when needed. Audio and phone takeover stay active. LAN mirroring is unchanged.
 
@@ -82,6 +82,10 @@ Both direct control and LAN mirroring follow the aspect ratio of the incoming ph
 The custom title bar provides minimize, hide to tray, and exit. The direct-control navigation bar (Recents, Home, Back, Return to direct control) shares a window with the phone picture and stays directly below it as the window moves or resizes. The LAN viewer's Recents, Home, and Back buttons likewise sit below the phone picture in the layout rather than over it, and are dimmed until touch is ready. The window limits its initial size to the current display and can be resized during direct control.
 
 ## LAN mirroring
+
+**Disconnect in Android 0.12.5**
+
+For LAN sharing, open ClearPhone on your phone and tap the fixed Disconnect (断开连接) button at the bottom, even while waiting for a new screen capture grant. You can also expand the sharing notification and tap Disconnect. On Android 13 or later, use 允许在通知栏断开连接 on the sharing screen to enable notifications. Disconnecting stops video, audio and touch, invalidates the session code and prevents resuming after unlock. For USB or wireless ADB direct control, end the session on the PC.
 
 ### Nearby connection
 
@@ -140,7 +144,7 @@ powershell -ExecutionPolicy Bypass -File .\desktop\package-windows.ps1
 The script builds Release, runs `windeployqt` to collect Qt runtime libraries and QML plugins, copies the four FFmpeg DLLs, scrcpy, documentation, and licenses, performs a startup check on the staged files, and then produces:
 
 ```text
-dist\ClearPhone-Windows-x64-0.15.0.zip
+dist\ClearPhone-Windows-x64-0.15.1.zip
 dist\SHA256SUMS.txt
 ```
 
@@ -167,7 +171,7 @@ Input events were checked on a physical phone. List scrolling and switching betw
 - `desktop/tests/`: QtTest automated tests.
 - `desktop/third_party/`: qrcodegen source and locally placed FFmpeg development files.
 - `desktop/licenses/`: third-party license texts shipped with the desktop app.
-- `android/`: Android 0.12.4 source, tests, and build scripts; the original protocol is preserved and a software-encoding fallback is included.
+- `android/`: Android 0.12.5 source, tests, and build scripts; the original protocol is preserved and a software-encoding fallback is included.
 - `scrcpy/`: scrcpy 5.1, adb, and runtime files used by direct control.
 - `docs/history/`: historical connection and wireless design notes; they do not describe the current Qt implementation.
 - `dist/`: locally generated portable packages and checksums; excluded from Git.

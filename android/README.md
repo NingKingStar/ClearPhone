@@ -1,8 +1,12 @@
-# 轻投屏 Android 0.12.4 预览源码
+# 轻投屏 Android 0.12.5 预览源码
 
 [English](README.en.md)
 
-这是轻投屏 0.12.4-preview 的 Android 工程。界面、配对、屏幕共享、恢复逻辑和构建脚本都在本目录。此工程不包含原 0.10 APK 的签名私钥，因此公开构建不能覆盖安装原包。
+这是轻投屏 0.12.5-preview 的 Android 工程。界面、配对、屏幕共享、恢复逻辑和构建脚本都在本目录。此工程不包含原 0.10 APK 的签名私钥，因此公开构建不能覆盖安装原包。
+
+## 手动断开连接
+
+局域网投屏时，打开手机上的轻投屏，点共享页底部固定的「断开连接」。等待重新授权时也能断开。也可展开共享通知，点「断开连接」。Android 13 及以上可在共享页点「允许在通知栏断开连接」开启通知。断开会停止画面、声音和触控，作废本次配对码，解锁后不会恢复。USB 和无线 ADB 直控请在电脑上点「结束直控」。
 
 ## 开发中的附近连接
 
@@ -28,7 +32,7 @@
 
 正常开发可打开本目录的 Gradle 工程并使用 Android Studio 的调试签名。
 
-- `build.gradle` 默认生成包名 `net.clearphone.mirror.preview`、版本 `0.12.4-preview`、`versionCode 16`。
+- `build.gradle` 默认生成包名 `net.clearphone.mirror.preview`、版本 `0.12.5-preview`、`versionCode 17`。
 - 可加入 `-PclearPhoneApplicationId=net.clearphone.mirror.next` 生成可并排安装的独立包。
 - 要在原设备上覆盖原 0.10 APK，发布者必须使用原签名私钥并保持原包名 `net.clearphone.mirror.preview`。公开源码和调试签名不能满足覆盖安装要求。
 
@@ -43,12 +47,12 @@
   -Keystore "$HOME\.android\debug.keystore" `
   -KeyAlias androiddebugkey -StorePass android `
   -PackageId net.clearphone.mirror.next `
-  -Output .\out\ClearPhone-Android-0.12.4-preview.apk
+  -Output .\out\ClearPhone-Android-0.12.5-preview.apk
 ```
 
 脚本只给修改后的暂存清单更换包名。它执行 `aapt2` 编译与链接、ECJ 编译、D8、ZIP 对齐、APK v3 签名与签名校验，并在结束时删除构建临时目录。请使用自己有权使用的签名材料，不要把私钥提交到仓库。
 
-`build-android.sh` 提供 Linux 构建流程。它面向原工具布局，输出当前 0.12.4 工程，默认生成临时自签名。如需分发升级包，应向它提供发布签名材料。
+`build-android.sh` 提供 Linux 构建流程。它面向原工具布局，输出当前 0.12.5 工程，默认生成临时自签名。如需分发升级包，应向它提供发布签名材料。
 
 ## 目录
 

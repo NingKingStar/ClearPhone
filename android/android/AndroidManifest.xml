@@ -1,5 +1,6 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="net.clearphone.mirror.preview" android:versionCode="16" android:versionName="0.12.4-preview">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="net.clearphone.mirror.preview" android:versionCode="17" android:versionName="0.12.5-preview">
     <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.CAMERA"/>
@@ -7,7 +8,7 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
-    <application android:label="轻投屏 0.12.4" android:icon="@drawable/ic_clear_phone_preview" android:roundIcon="@drawable/ic_clear_phone_preview" android:allowBackup="false" android:usesCleartextTraffic="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+    <application android:label="轻投屏 0.12.5" android:icon="@drawable/ic_clear_phone_preview" android:roundIcon="@drawable/ic_clear_phone_preview" android:allowBackup="false" android:usesCleartextTraffic="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity android:name="net.clearphone.mirror.MainActivity" android:exported="true">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
         </activity>

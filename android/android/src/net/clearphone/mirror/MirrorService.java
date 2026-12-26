@@ -304,8 +304,8 @@ public final class MirrorService extends Service {
         if(smallIcon==0)smallIcon=android.R.drawable.ic_menu_view;
         return new Notification.Builder(this,CHANNEL).setSmallIcon(smallIcon)
                 .setContentTitle(grantRequired?"轻投屏：等待重新授权":"轻投屏：局域网连接")
-                .setContentText(grantRequired?"画面和控制已停止；可打开轻投屏重新授权，或点「停止」断开。":"仅本地配对电脑；点「停止」可结束本次共享。").setContentIntent(open).setOngoing(true)
-                .addAction(new Notification.Action.Builder(null,"停止",stop).build()).build();
+                .setContentText(grantRequired?"画面和控制已暂停，可重新授权或断开连接。":"点「断开连接」结束共享并作废本次配对码。").setContentIntent(open).setOngoing(true)
+                .addAction(new Notification.Action.Builder(null,"断开连接",stop).build()).build();
     }
     private void updateNotice(){
         ui.post(()->{

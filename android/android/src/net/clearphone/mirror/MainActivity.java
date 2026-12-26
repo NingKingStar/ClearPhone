@@ -61,6 +61,7 @@ public final class MainActivity extends Activity {
     private static final int SCREEN_REVERSE = 72;
     private static final int SCAN_PC = 73;
     private static final int RESUME_SCREEN = 74;
+    private static final int SHARE_NOTIFICATIONS = 75;
 
     private static final int BG = PlatinumUi.BG;
     private static final int SHELL = PlatinumUi.SHELL;
@@ -160,6 +161,7 @@ public final class MainActivity extends Activity {
     private Button createButton;
     private Button connectButton;
     private Button stopButton;
+    private Button enableNotifications;
     private LinearLayout pastePanel;
     private EditText pairField;
     private Switch controlSwitch;
@@ -189,7 +191,8 @@ public final class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 26) lights |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
         getWindow().getDecorView().setSystemUiVisibility(lights);
 
-        FrameLayout shell = new FrameLayout(this);
+        LinearLayout shell = new LinearLayout(this);
+        shell.setOrientation(LinearLayout.VERTICAL);
         shell.setBackgroundColor(BG);
         shell.setOnApplyWindowInsetsListener((view, insets) -> {
             if (Build.VERSION.SDK_INT >= 30) {
@@ -207,7 +210,12 @@ public final class MainActivity extends Activity {
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(20), dp(14), dp(20), dp(36));
         scroll.addView(content, new ScrollView.LayoutParams(-1, -2));
-        shell.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
+        shell.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        stopButton = button("断开连接", BUTTON_DANGER);
+        stopButton.setOnClickListener(view -> MirrorService.stopSharing());
+        LinearLayout.LayoutParams stopParams = new LinearLayout.LayoutParams(-1, -2);
+        stopParams.setMargins(dp(20), dp(8), dp(20), dp(12));
+        shell.addView(stopButton, stopParams);
         setContentView(shell);
 
         homeView = new LinearLayout(this);
@@ -232,7 +240,7 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams brandParams = new LinearLayout.LayoutParams(-2, -2);
         brandParams.leftMargin = dp(9);
         header.addView(brand, brandParams);
-        TextView version = pill("0.12.4", LIGHT, FAINT);
+        TextView version = pill("0.12.5", LIGHT, FAINT);
         version.setTextSize(9);
         version.setPadding(dp(7), dp(3), dp(7), dp(3));
         LinearLayout.LayoutParams versionParams = new LinearLayout.LayoutParams(-2, -2);
@@ -562,16 +570,18 @@ public final class MainActivity extends Activity {
             diagToggle.setText(show ? "收起" : "展开");
         });
 
-        stopButton = button("停止共享（立即作废配对码）", BUTTON_DANGER);
-        stopButton.setOnClickListener(view -> {
-            MirrorService.stopSharing();
-            draw();
-        });
-        add(shareView, stopButton, 16, 0);
-        TextView privacyNote = text("锁定手机会暂停画面与触控。系统保留共享授权时，解锁后自动恢复；系统结束授权后只需重新确认，无需重新输码。",
+        TextView privacyNote = text("锁屏只会暂停画面与触控。断开连接会结束本次共享并作废配对码。",
                 11, FAINT, false);
         privacyNote.setLineSpacing(dp(3), 1f);
         add(shareView, privacyNote, 12, 2);
+        enableNotifications = button("允许在通知栏断开连接", BUTTON_SECONDARY);
+        enableNotifications.setOnClickListener(view -> {
+            if (Build.VERSION.SDK_INT >= 33) {
+                requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},
+                        SHARE_NOTIFICATIONS);
+            }
+        });
+        add(shareView, enableNotifications, 12, 0);
     }
 
     private int dp(float value) {
@@ -1440,7 +1450,8 @@ public final class MainActivity extends Activity {
         if (request == RESUME_SCREEN) {
             long ticket = resumeTicket;
             resumeTicket = 0;
-            if (ticket != 0 && result == RESULT_OK && data != null) {
+            if (ticket != 0 && ticket == MirrorService.resumeConsentTicket()
+                    && result == RESULT_OK && data != null) {
                 startForegroundService(new Intent(this, MirrorService.class)
                         .setAction(MirrorService.RESUME_CAPTURE)
                         .putExtra("resumeTicket", ticket)
@@ -1496,6 +1507,10 @@ public final class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         refreshing = true;
+        boolean needsPermission = Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED;
+        enableNotifications.setVisibility(needsPermission ? View.VISIBLE : View.GONE);
         if (!MirrorService.active && invitation != null
                 && !MirrorService.invitationIsPending(invitation)) {
             if (cp02Dialog != null) {
@@ -1556,6 +1571,7 @@ public final class MainActivity extends Activity {
         wasSharing=active;
         homeView.setVisibility(active ? View.GONE : View.VISIBLE);
         shareView.setVisibility(active ? View.VISIBLE : View.GONE);
+        stopButton.setVisibility(active ? View.VISIBLE : View.GONE);
         if (active) {
             if (preparingView != null) preparingView.setText("");
             if (computerCodeDialog != null) {
@@ -1675,7 +1691,6 @@ public final class MainActivity extends Activity {
                 ? "证书固定在本次配对中" : "固定证书 " + fingerprint(MirrorService.tlsFingerprint));
         resumeCapture.setVisibility(grant ? View.VISIBLE : View.GONE);
         resumeCapture.setEnabled(resumeTicket == 0 && MirrorService.resumeConsentTicket() != 0);
-        stopButton.setEnabled(!grant || paused);
         if (!grant) resumeTicket = 0;
     }
 
