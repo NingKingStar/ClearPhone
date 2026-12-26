@@ -37,7 +37,6 @@ class DirectController : public QObject {
     Q_PROPERTY(bool phoneActive READ phoneActive NOTIFY statusChanged)
     Q_PROPERTY(bool keyboardReady READ keyboardReady NOTIFY statusChanged)
     Q_PROPERTY(bool keyboardFailed READ keyboardFailed NOTIFY statusChanged)
-    Q_PROPERTY(int actualFps READ actualFps NOTIFY statusChanged)
     Q_PROPERTY(QString notice READ notice NOTIFY statusChanged)
     Q_PROPERTY(QString error READ error NOTIFY statusChanged)
     Q_PROPERTY(QVariantList devices READ devices NOTIFY devicesChanged)
@@ -59,7 +58,6 @@ public:
     int dockWidth() const { return m_dockWidth; }
     int dockHeight() const { return m_dockHeight; }
     bool phoneActive() const { return m_phoneActive; }
-    int actualFps() const { return m_actualFps; }
     QString notice() const { return m_notice; }
     QString error() const { return m_error; }
     QVariantList devices() const { return m_devices; }
@@ -153,6 +151,8 @@ private:
     bool canType() const;
     bool singleScreenSession() const;
     int phoneDisplayState(const QString &serial) const;
+    static int displayStateFromDumps(const QString &text);
+    static int wakefulnessFromDumps(const QString &text, QString *sleepReason = nullptr);
     int phoneWakefulness(const QString &serial, QString *sleepReason = nullptr) const;
     void checkPhoneDisplay();
     bool setPhoneDisplayPower(const QString &serial, bool on);
@@ -202,7 +202,6 @@ private:
     int m_dockY = 0;
     int m_dockWidth = 204;
     int m_dockHeight = 34;
-    int m_actualFps = 0;
     QString m_notice;
     QString m_error;
     QVariantList m_devices;

@@ -49,6 +49,7 @@
 
 #ifdef Q_OS_WIN
 #include <windows.h>
+#include <commctrl.h>
 #endif
 
 extern "C" {
@@ -409,6 +410,8 @@ private slots:
     void viewerAspect();
     void videoFrameQml();
     void directSettingsQml();
+    void directDisplayProbe();
+    void directWindowLayout();
     void savedDirectAudio();
     void directAudioFailure();
     void directAudioPlayback();
@@ -1400,6 +1403,79 @@ void ClearPhoneTests::directSettingsQml()
     QCOMPARE(fpsIndex, 2);
     QCOMPARE(audioIndex, 1);
     QCOMPARE(dualScreenIndex, 1);
+}
+
+void ClearPhoneTests::directDisplayProbe()
+{
+    const QString compact = QStringLiteral("  mWakefulness=Asleep\r\n"
+                                           "  mLastSleepReason=power_button\r\n"
+                                           "  isPoweredOn=0\r\n");
+    const QString full = compact + QStringLiteral("mWakefulness=Awake\nmLastSleepReason=timeout\n"
+                                                  "mState=ON\nisPoweredOn=1\n");
+    QString reason;
+    for (const auto &dump : {compact, full}) {
+        QCOMPARE(DirectController::wakefulnessFromDumps(dump, &reason), 0);
+        QCOMPARE(reason, QStringLiteral("power_button"));
+        QCOMPARE(DirectController::displayStateFromDumps(dump), 0);
+    }
+    QCOMPARE(DirectController::wakefulnessFromDumps("mWakefulness=Awake\n", &reason), 1);
+    QVERIFY(reason.isEmpty());
+    QCOMPARE(DirectController::displayStateFromDumps("  mScreenState = ON\r\n"), 1);
+    QCOMPARE(DirectController::displayStateFromDumps("Display State=OFF\n"), 0);
+    QCOMPARE(DirectController::displayStateFromDumps(""), -1);
+    QCOMPARE(DirectController::wakefulnessFromDumps("", &reason), -1);
+
+    DirectController direct(nullptr);
+    QSignalSpy status(&direct, &DirectController::statusChanged);
+    direct.parseScrcpyLine("INFO: 120 fps");
+    QCOMPARE(status.size(), 0);
+}
+
+void ClearPhoneTests::directWindowLayout()
+{
+#ifdef Q_OS_WIN
+    if (QGuiApplication::platformName() != "windows")
+        QSKIP("Requires native Windows child windows");
+    QWindow host;
+    host.resize(400, 700);
+    const auto parent = reinterpret_cast<HWND>(host.winId());
+    const HWND child = CreateWindowExW(0, L"STATIC", L"", WS_CHILD, 0, 0, 1, 1,
+                                      parent, nullptr, nullptr, nullptr);
+    QVERIFY(child);
+    int moves = 0;
+    const auto cleanup = qScopeGuard([child] { DestroyWindow(child); });
+    QVERIFY(SetWindowSubclass(child, [](HWND hwnd, UINT msg, WPARAM w, LPARAM l,
+                                       UINT_PTR, DWORD_PTR data) -> LRESULT {
+        if (msg == WM_WINDOWPOSCHANGING)
+            ++*reinterpret_cast<int *>(data);
+        return DefSubclassProc(hwnd, msg, w, l);
+    }, 1, reinterpret_cast<DWORD_PTR>(&moves)));
+    DirectController direct(nullptr);
+    direct.setViewer(&host);
+    direct.m_videoHandle = quintptr(child);
+    direct.m_videoSize = QSize(1080, 2400);
+    direct.layoutViewer();
+    QVERIFY(moves > 0);
+    moves = 0;
+    for (int i = 0; i < 100; ++i)
+        direct.layoutViewer();
+    QCOMPARE(moves, 0);
+    direct.m_phoneActive = true;
+    direct.layoutViewer();
+    QVERIFY(!(GetWindowLongPtrW(child, GWL_STYLE) & WS_VISIBLE));
+    direct.m_phoneActive = false;
+    direct.layoutViewer();
+    QVERIFY(GetWindowLongPtrW(child, GWL_STYLE) & WS_VISIBLE);
+    RECT bounds{};
+    QVERIFY(GetClientRect(child, &bounds));
+    RECT client{};
+    QVERIFY(GetClientRect(parent, &client));
+    QCOMPARE(bounds.right, client.right);
+    QCOMPARE(bounds.bottom, client.bottom - qRound(direct.dockHeight() * host.devicePixelRatio()));
+    direct.m_videoHandle = 0;
+#else
+    QSKIP("Windows only");
+#endif
 }
 
 void ClearPhoneTests::savedDirectAudio()

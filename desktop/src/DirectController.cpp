@@ -103,7 +103,17 @@ QString commandError(const DirectController *, QProcess &process)
     return QStringLiteral("命令未能完成。");
 }
 
-int displayStateFromDumps(const QString &text)
+// Only the first global entries matter. Vendor dumps may repeat both
+// fields per display, followed by hundreds of KB of unrelated history.
+const QString powerProbe = QStringLiteral(
+    "dumpsys power 2>/dev/null | awk '"
+    "/^[[:space:]]*mWakefulness=[A-Za-z]/ && !w {print; w=1} "
+    "/^[[:space:]]*mLastSleepReason=[A-Za-z0-9_]/ && !r {print; r=1} "
+    "w && r {exit}' || dumpsys power");
+
+} // namespace
+
+int DirectController::displayStateFromDumps(const QString &text)
 {
     static const QRegularExpression poweredPattern(QStringLiteral("isPoweredOn=([01])"));
     const QRegularExpressionMatch powered = poweredPattern.match(text);
@@ -125,7 +135,7 @@ int displayStateFromDumps(const QString &text)
     return -1;
 }
 
-int wakefulnessFromDumps(const QString &text, QString *sleepReason = nullptr)
+int DirectController::wakefulnessFromDumps(const QString &text, QString *sleepReason)
 {
     if (sleepReason)
         sleepReason->clear();
@@ -145,8 +155,6 @@ int wakefulnessFromDumps(const QString &text, QString *sleepReason = nullptr)
     }
     return wake.captured(1) == QStringLiteral("Awake") ? 1 : 0;
 }
-
-} // namespace
 
 DirectController::DirectController(DeviceStore *store, QObject *parent)
     : QObject(parent)
@@ -522,7 +530,7 @@ int DirectController::phoneDisplayState(const QString &serial) const
     const QString directory = QDir(m_root).filePath(QStringLiteral("scrcpy"));
     CommandResult result = runCommand(
         m_adbPath, {QStringLiteral("-s"), serial, QStringLiteral("shell"),
-                    QStringLiteral("dumpsys"), QStringLiteral("SurfaceFlinger")},
+                    QStringLiteral("dumpsys SurfaceFlinger | grep -E 'isPoweredOn|mState|mScreenState|Display State'")},
         adbEnvironment(), directory, 1600);
     if (result.code == 0) {
         const int state = displayStateFromDumps(result.out);
@@ -544,7 +552,7 @@ int DirectController::phoneWakefulness(const QString &serial, QString *sleepReas
         return -1;
     const CommandResult result = runCommand(
         m_adbPath, {QStringLiteral("-s"), serial, QStringLiteral("shell"),
-                    QStringLiteral("dumpsys"), QStringLiteral("power")},
+                    powerProbe},
         adbEnvironment(), QDir(m_root).filePath(QStringLiteral("scrcpy")), 1600);
     if (result.code != 0)
         return -1;
@@ -576,8 +584,10 @@ void DirectController::checkPhoneDisplay()
     m_displayProbe = probe;
     m_displayProbeOutput.clear();
     probe->setProgram(m_adbPath);
+    // Without isPoweredOn keep the original power/display fallback order.
     probe->setArguments({QStringLiteral("-s"), serial, QStringLiteral("shell"),
-                         QStringLiteral("dumpsys power; dumpsys SurfaceFlinger | grep isPoweredOn || dumpsys display")});
+                         powerProbe + QStringLiteral(
+                             "; dumpsys SurfaceFlinger | grep isPoweredOn || { dumpsys power; dumpsys display; }")});
     probe->setWorkingDirectory(QDir(m_root).filePath(QStringLiteral("scrcpy")));
     probe->setProcessEnvironment(adbEnvironment());
     connect(probe, &QProcess::readyReadStandardOutput, this, [this, probe] {
@@ -1168,7 +1178,6 @@ bool DirectController::startInternal(const QVariantMap &options, bool resuming)
               << QStringLiteral("--render-fit=letterbox")
               << decoderArgument()
               << QStringLiteral("--max-fps=") + QString::number(fps)
-              << QStringLiteral("--print-fps")
               << QStringLiteral("--verbosity=info");
     if (!m_dualScreen) {
         // Use scrcpy's panel override, leaving the Android logical display
@@ -1188,7 +1197,6 @@ bool DirectController::startInternal(const QVariantMap &options, bool resuming)
     m_frameReady = false;
     m_videoSize = {};
     m_transportLost = false;
-    m_actualFps = 0;
     m_phoneActive = false;
     m_displayGuardArmed = false;
     m_displayGuardTicks = 0;
@@ -1318,12 +1326,6 @@ void DirectController::parseScrcpyLine(const QByteArray &rawLine)
     const QString why = explainScrcpyError(line);
     if (!why.isEmpty())
         setError(why);
-    static const QRegularExpression fpsPattern(QStringLiteral(":\\s*(\\d{1,4})\\s+fps(?:[ \\t(]|$)"));
-    const QRegularExpressionMatch fps = fpsPattern.match(line);
-    if (fps.hasMatch()) {
-        m_actualFps = fps.captured(1).toInt();
-        emitStatus();
-    }
     static const QRegularExpression rotationPattern(
         QStringLiteral("Display orientation set to (?:flip)?(0|90|180|270)\\b"),
         QRegularExpression::CaseInsensitiveOption);
@@ -1872,9 +1874,18 @@ void DirectController::layoutViewer()
     const bool changed = m_dockWidth != width || m_dockY != y;
     m_dockWidth = width;
     m_dockY = y;
-    // Only resize in client coordinates. Windows moves both surfaces as a unit.
-    SetWindowPos(video, HWND_TOP, 0, 0, area.width(), area.height(),
-                 SWP_NOACTIVATE | (m_phoneActive ? SWP_HIDEWINDOW : SWP_SHOWWINDOW));
+    // Qt can notify both dimensions for a single native resize. Avoid a
+    // second cross-process layout, but always repair a moved or hidden child.
+    RECT current{};
+    POINT origin{};
+    const bool visible = (GetWindowLongPtrW(video, GWL_STYLE) & WS_VISIBLE) != 0;
+    const bool shouldShow = !m_phoneActive;
+    if (visible != shouldShow || !GetWindowRect(video, &current) || !ClientToScreen(host, &origin)
+        || current.left != origin.x || current.top != origin.y
+        || current.right - current.left != area.width() || current.bottom - current.top != area.height()) {
+        SetWindowPos(video, HWND_TOP, 0, 0, area.width(), area.height(),
+                     SWP_NOACTIVATE | (shouldShow ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
+    }
     if (changed)
         emit dockChanged();
 #endif
