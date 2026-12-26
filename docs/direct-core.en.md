@@ -1,6 +1,31 @@
-# Windows x64 direct player validation · 0.14.0
+# Windows x64 direct player validation · 0.15.0
 
-**scrcpy 5.1 remains the default.** Select the separate ClearPhoneNative test player for one launch with `CLEARPHONE_DIRECT_CORE=native`. Exit fully from the tray before switching. The variable is never stored in device records. Both players ship together. Use one session per device. LAN mirroring, Android software and pairing protocols are unchanged.
+The desktop entry now selects ClearPhoneNative. For a single stable-player run, exit via the tray and set `CLEARPHONE_DIRECT_CORE=stable` as described in the [README](../README.en.md). Both use scrcpy Server 5.1. H.264 and fixed bitrate are the defaults. Select HEVC or adaptive bitrate in Direct control. Neither setting changes the LAN protocol.
+
+## Local replay
+
+[Measurements](direct-core-0.15.csv) compare the bundled scrcpy player (previous desktop default) and the new native path. Two runs per player used the same synthetic 1080×2400 H.264 fixture at 120 FPS in a 360×800 viewport, without audio. The table averages the two software-decoding runs. PresentMon counts submissions and non-dropped presentations separately. Only the player counts newly rendered frames for the title bar. A redraw after resizing does not increment it.
+
+| Metric | scrcpy | Native |
+|---|---:|---:|
+| Dynamic submissions / displayed in 3 seconds | 360 / 360 | 360 / 360 |
+| Dynamic P95 interval between displayed frames, ms | 9.08 | 9.04 |
+| P95 with 5 ms delay every third packet, ms | 14.13 | 13.38 |
+| Dynamic CPU, % of one logical core | 39.84 | 39.84 |
+| Hidden CPU, % of one logical core | 40.62 | 2.34 |
+| Hidden submissions in one second | 120 | 0 |
+| First-frame RGB mean absolute error, 0–255 | 1.040 | 0.709 |
+| Local mouse down to control packet, ms | 0.100 | 0.232 |
+
+The reference is a full-size FFmpeg BT.709 decode averaged over 3×3 pixels with Pillow. It measures downscaling on one frame. It cannot establish lossless reproduction or subjective text quality. The short samples do not establish lasting power savings. These measurements preceded the final pointer packing and client-size cache changes. Local click latency was higher. Coalescing targets buffered moves under load. No end-to-end input speedup is established.
+
+For replication use the environment and commands below, plus `py desktop/tests/replay.py --fps`, `--hevc --audio`, and `--bench --mode disabled --jitter` in separate runs. Use `py desktop/tests/summarize_replay.py --jitter` for the delayed runs. HEVC smoke uses intra frames without reordering. Synthetic ADB covers delayed discovery, duplicate aliases, lock, different identities, rate switching and retry failures. An authorized OnePlus reported 1440×3168, 120 Hz and an 8,333,333 ns compositor period. The existing session was left running. New live USB and Wi-Fi sessions, audible routing, physical lock handover and real network recovery remain unverified.
+
+---
+
+## Historical measurements and implementation · 0.14.0
+
+The remainder describes the previous test player and its original defaults. For current behavior see the [README](../README.en.md).
 
 ## Results on this PC
 

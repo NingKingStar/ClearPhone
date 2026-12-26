@@ -1084,6 +1084,46 @@ Item {
 
                             Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: "#1312151C" }
 
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 6
+                                Text { text: "视频编码"; color: "#12151C"; font.pixelSize: 13; font.weight: Font.DemiBold }
+                                CpSegmented {
+                                    objectName: "directCodecSegment"
+                                    Layout.fillWidth: true
+                                    model: ["H.264", "HEVC / H.265"]
+                                    enabled: !direct.running || direct.paused
+                                    currentIndex: app.directHevc ? 1 : 0
+                                    onSelected: function(index) { app.directHevc = index === 1 }
+                                }
+                                Text { text: "HEVC 不可用时尝试 H.264"; color: "#848B99"; font.pixelSize: 11 }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 2
+                                    Text { text: "自适应码率"; color: "#12151C"; font.pixelSize: 13; font.weight: Font.DemiBold }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: app.directAdaptive ? "按连接延迟调节，切换时音画会短暂停顿" : "固定码率，网络波动时保持设定画质"
+                                        color: "#848B99"
+                                        font.pixelSize: 11
+                                        wrapMode: Text.WordWrap
+                                    }
+                                }
+                                CpToggle {
+                                    objectName: "directAdaptiveToggle"
+                                    Accessible.name: "自适应码率"
+                                    enabled: !direct.running || direct.paused
+                                    checked: app.directAdaptive
+                                    onToggled: app.directAdaptive = checked
+                                }
+                            }
+
+                            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: "#1312151C" }
+
                             RowLayout {
                                 Layout.fillWidth: true
                                 ColumnLayout {

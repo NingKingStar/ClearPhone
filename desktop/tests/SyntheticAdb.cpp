@@ -18,6 +18,10 @@ int main(int argc, char **argv)
             if (strcmp(state, "offline")) {
                 puts("SYNTHETIC\tdevice model:demo transport_id:1");
                 puts("192.0.2.1:4567\tdevice model:demo transport_id:2");
+                if (!strcmp(state, "duplicate")) {
+                    puts("adb-demo._adb-tls-connect._tcp\tdevice model:demo transport_id:3");
+                    puts("192.0.2.2:1234\tunauthorized transport_id:4");
+                }
             }
             return 0;
         }
@@ -34,6 +38,16 @@ int main(int argc, char **argv)
             return 0;
         }
         if (argc < 6 || strcmp(argv[3], "shell"))
+            return 1;
+        if (!strcmp(argv[4], "-T") && !strcmp(argv[5], "cat")) {
+            while (getchar() == '.') {
+                Sleep(160);
+                putchar('.');
+                fflush(stdout);
+            }
+            return 0;
+        }
+        if (!strcmp(argv[4], "dumpsys") && !strcmp(state, "locked"))
             return 1;
         if (!strcmp(argv[4], "dumpsys"))
             puts("KeyguardServiceDelegate\n  showing=false\n  inputRestricted=false");

@@ -4,6 +4,7 @@
 #include "DeviceStore.h"
 #include "DirectAudio.h"
 #include "DirectController.h"
+#include "DirectKeyboard.h"
 #include "MirrorSession.h"
 #include "Protocol.h"
 #include "VideoDecoder.h"
@@ -414,6 +415,9 @@ private slots:
     void directDisplayProbe();
     void directFpsReadout();
     void nativeDirectQuality();
+    void adaptiveRate();
+    void keyboardOrder();
+    void wirelessRecovery();
     void directRefreshPolicy();
     void directWindowLayout();
     void nativeProtocol();
@@ -1368,6 +1372,14 @@ void ClearPhoneTests::directSettingsQml()
                 setup, QStringLiteral("directDualScreenSegment"));
             auto *decoder = findQuickItemByObjectName(
                 setup, QStringLiteral("directSoftwareDecodingToggle"));
+            auto *adaptive = findQuickItemByObjectName(setup, "directAdaptiveToggle");
+            auto *codec = findQuickItemByObjectName(setup, "directCodecSegment");
+            QVERIFY(adaptive && codec);
+            QVERIFY(!adaptive->property("checked").toBool());
+            QCOMPARE(codec->property("currentIndex").toInt(), 0);
+            QVERIFY(QMetaObject::invokeMethod(adaptive, "click"));
+            QVERIFY(QMetaObject::invokeMethod(codec, "selected", Q_ARG(int, 1)));
+            QVERIFY(controller.directAdaptive() && controller.directHevc());
             QVERIFY(decoder);
             QVERIFY(!decoder->property("checked").toBool());
             QCOMPARE(controller.direct()->decoderArgument(), QStringLiteral("--hwdec=auto"));
@@ -1398,6 +1410,10 @@ void ClearPhoneTests::directSettingsQml()
     QVERIFY2(qmlStatus == QQuickView::Ready, qPrintable(qmlErrors));
     {
         AppController restored;
+        QVERIFY(restored.directAdaptive() && restored.directHevc());
+        restored.setDirectAdaptive(false);
+        restored.setDirectHevc(false);
+        QVERIFY(!AppController().directAdaptive());
         QVERIFY(restored.directSoftwareDecoding());
         restored.setDirectSoftwareDecoding(false);
         QCOMPARE(restored.direct()->decoderArgument(), QStringLiteral("--hwdec=auto"));
@@ -1451,6 +1467,147 @@ void ClearPhoneTests::directDisplayProbe()
     QSignalSpy status(&direct, &DirectController::statusChanged);
     direct.parseScrcpyLine("INFO: 120 fps");
     QCOMPARE(status.size(), 0);
+}
+
+void ClearPhoneTests::keyboardOrder()
+{
+    DirectKeyboard keys(nullptr);
+    keys.m_state = DirectKeyboard::Ready;
+    // Hold dispatch behind an asynchronous paste and inspect the FIFO as
+    // complete wire messages. No physical keyboard, foreground app or ADB.
+    keys.m_pace.start(100);
+    keys.text("中文");
+    keys.key(Qt::Key_Backspace, 0);
+    keys.text("a");
+    keys.key(Qt::Key_Return, Qt::ShiftModifier);
+    QCOMPARE(keys.m_queue.size(), 4);
+    const auto paste = keys.m_queue.dequeue();
+    QCOMPARE(paste.at(0), char(9));
+    QVERIFY(paste.endsWith(QStringLiteral("中文").toUtf8()));
+    QCOMPARE(keys.m_queue.dequeue().toHex(),
+             QByteArray("00000000004300000000000000000001000000430000000000000000"));
+    QCOMPARE(keys.m_queue.dequeue().toHex(), QByteArray("010000000161"));
+    QCOMPARE(keys.m_queue.dequeue().toHex(),
+             QByteArray("00000000004200000000000000010001000000420000000000000001"));
+    keys.text("discard on focus loss");
+    keys.cancel();
+    QVERIFY(!keys.pending());
+}
+
+void ClearPhoneTests::adaptiveRate()
+{
+    DirectController direct(nullptr);
+    QCOMPARE(direct.fixedRate("native", 30, "usb"), 12000000);
+    for (auto mode : {"usb", "wireless"})
+        for (auto res : {"4k", "2k", "1080p", "720p"})
+            QCOMPARE(direct.fixedRate(res, 120, mode), 8000000);
+    DirectRate rate;
+    rate.reset(24000000, 24000000);
+    for (int i = 0; i < 60; ++i) {
+        QCOMPARE(rate.sample(400, 0, 120), 0);
+        QCOMPARE(rate.sample(400, 30, 120), 0);
+        QCOMPARE(rate.sample(i % 2 ? 160 : 70, 100, 120), 0);
+    }
+    rate.idle();
+    for (int i = 0; i < 3; ++i)
+        QCOMPARE(rate.sample(150, 100, 120), 0);
+    QCOMPARE(rate.sample(150, 100, 120), 18000000);
+    for (int i = 0; i < 33; ++i)
+        QCOMPARE(rate.sample(150, 100, 120), 0);
+    QCOMPARE(rate.sample(150, 100, 120), 12000000);
+    for (int i = 0; i < 60; ++i)
+        QCOMPARE(rate.sample(600, 100, 120), 0);
+    for (int i = 0; i < 11; ++i)
+        QCOMPARE(rate.sample(30, 100, 120), 0);
+    QCOMPARE(rate.sample(30, 100, 120), 18000000);
+    for (int i = 0; i < 41; ++i)
+        QCOMPARE(rate.sample(30, 100, 120), 0);
+    QCOMPARE(rate.sample(30, 100, 120), 24000000);
+}
+
+void ClearPhoneTests::wirelessRecovery()
+{
+#ifdef Q_OS_WIN
+    const auto previous = qgetenv("CP_TEST_RESUME");
+    const auto restore = qScopeGuard([previous] {
+        if (previous.isNull())
+            qunsetenv("CP_TEST_RESUME");
+        else
+            qputenv("CP_TEST_RESUME", previous);
+    });
+    qputenv("CP_TEST_RESUME", "offline");
+    QTemporaryDir directory;
+    QVERIFY(QDir(directory.path()).mkdir("scrcpy"));
+    DeviceStore store(directory.filePath("devices.json"));
+    const QString id = store.identify("wireless", "DEMO123", {}, {});
+    QVERIFY(store.remember({{"id", id}, {"mode", "wireless"}, {"auto", true},
+                            {"fps", 120}, {"res", "native"}}));
+    const auto stub = QDir(QCoreApplication::applicationDirPath()).filePath("SyntheticAdb.exe");
+    DirectController direct(&store);
+    direct.setDualScreen(true);
+    direct.m_root = directory.path();
+    direct.m_available = true;
+    direct.m_adbPath = direct.m_scrcpyPath = stub;
+    direct.m_adbServer = new QProcess(&direct);
+    direct.m_adbServer->start(stub, {"--wait"});
+    QVERIFY(direct.m_adbServer->waitForStarted());
+    direct.m_adbPort = 1;
+    QVERIFY(!direct.connectSaved());
+    QVERIFY(direct.m_reconnect.isActive());
+    QVERIFY(direct.setPreference(id, false));
+    QVERIFY(!direct.m_reconnect.isActive());
+    QVERIFY(!direct.connectSaved());
+    QVERIFY(direct.setPreference(id, true));
+    qputenv("CP_TEST_RESUME", "locked");
+    QVERIFY(!direct.connectSaved());
+    QVERIFY(!direct.m_reconnect.isActive());
+    qputenv("CP_TEST_RESUME", "other");
+    QVERIFY(!direct.connectSaved());
+    QVERIFY(direct.m_reconnect.isActive());
+    qputenv("CP_TEST_RESUME", "duplicate");
+    direct.m_reconnect.start(1);
+    QTRY_VERIFY_WITH_TIMEOUT(direct.frameReady(), 4000);
+    QCOMPARE(direct.m_activePlan.value("serial").toString(), QString("adb-demo._adb-tls-connect._tcp"));
+    QVERIFY(direct.m_scrcpy->arguments().contains("--video-bit-rate=24000000"));
+    QVERIFY(direct.m_scrcpy->arguments().contains("--video-codec=h264"));
+    direct.probeLatency(120);
+    QVERIFY(!direct.m_echo);
+    direct.suspendFor("offline");
+    QVERIFY(direct.m_reconnect.isActive());
+    QVERIFY(direct.setAdaptive(true));
+    direct.m_reconnect.start(1);
+    QTRY_VERIFY_WITH_TIMEOUT(direct.frameReady(), 4000);
+    direct.m_dockVisible = true;
+    direct.m_windowTimer.stop();
+    direct.m_watchTimer.stop();
+    const int generation = direct.m_revision;
+    for (int i = 0; i < 12 && generation == direct.m_revision; ++i) {
+        direct.parseScrcpyLine("INFO: 100 fps");
+        QTest::qWait(220);
+    }
+    QTRY_VERIFY_WITH_TIMEOUT(direct.frameReady() && generation != direct.m_revision, 4000);
+    QVERIFY(direct.m_scrcpy->arguments().contains("--video-bit-rate=18000000"));
+    QVERIFY(direct.m_scrcpy->arguments().contains("--max-fps=120"));
+    direct.suspendFor("locked");
+    QVERIFY(!direct.m_reconnect.isActive());
+    QVERIFY(direct.setAdaptive(false));
+    QVERIFY(direct.retry());
+    QTRY_VERIFY(direct.frameReady());
+    QVERIFY(direct.m_scrcpy->arguments().contains("--video-bit-rate=24000000"));
+    direct.suspendFor("offline");
+    QVERIFY(direct.m_reconnect.isActive());
+    direct.stop();
+    QVERIFY(!direct.m_reconnect.isActive());
+    QVERIFY(!direct.connectSaved());
+    direct.beginStandby({{"profileId", id}, {"auto", true}, {"remember", true}}, "offline");
+    for (int attempt = 1; attempt <= 5; ++attempt) {
+        QVERIFY(direct.m_reconnect.isActive());
+        QCOMPARE(direct.m_reconnect.interval(), 1000 << (attempt - 1));
+        direct.m_reconnect.stop();
+        direct.scheduleReconnect(id);
+    }
+    QVERIFY(!direct.m_reconnect.isActive());
+#endif
 }
 
 void ClearPhoneTests::nativeDirectQuality()
@@ -1594,6 +1751,8 @@ void ClearPhoneTests::nativeProtocol()
     DirectController direct(nullptr);
     direct.setViewer(&host);
     qunsetenv("CLEARPHONE_DIRECT_CORE");
+    QVERIFY(direct.useNative({}));
+    qputenv("CLEARPHONE_DIRECT_CORE", "stable");
     QVERIFY(!direct.useNative({}));
     qputenv("CLEARPHONE_DIRECT_CORE", "other");
     QVERIFY(!direct.useNative({}));
@@ -1607,12 +1766,12 @@ void ClearPhoneTests::nativeProtocol()
     direct.m_running = true;
     direct.m_activePlan = {{"native", true}, {"mode", "usb"}, {"serial", "SYNTHETIC"}};
     QSignalSpy ended(&direct, &DirectController::viewEnded);
-    direct.retryStable();
+    direct.restartVideo();
     QTRY_COMPARE(ended.size(), 1);
     QVERIFY(!direct.running());
     QVERIFY(!direct.m_scrcpy);
     QVERIFY(direct.notice().contains(QStringLiteral("稳定内核")));
-    direct.retryStable();
+    direct.restartVideo();
     direct.stop();
     QCoreApplication::processEvents();
     QCOMPARE(ended.size(), 1);
@@ -1627,6 +1786,7 @@ void ClearPhoneTests::nativeResumeFallback_data()
         QTest::newRow(qPrintable(mode + "-early-exit")) << mode << QByteArray("exit");
         QTest::newRow(qPrintable(mode + "-success")) << mode << QByteArray("online");
     }
+    QTest::newRow("wireless-hevc") << QStringLiteral("wireless") << QByteArray("hevc");
     QTest::newRow("wireless-timeout") << QStringLiteral("wireless") << QByteArray("timeout");
 }
 
@@ -1635,7 +1795,8 @@ void ClearPhoneTests::nativeResumeFallback()
 #ifdef Q_OS_WIN
     QFETCH(QString, mode);
     QFETCH(QByteArray, fallbackState);
-    const bool mustRetry = fallbackState != "online";
+    const bool hevc = fallbackState == "hevc";
+    const bool mustRetry = fallbackState != "online" && !hevc;
     const auto previous = qgetenv("CP_TEST_RESUME");
     const auto core = qgetenv("CLEARPHONE_DIRECT_CORE");
     const auto restore = qScopeGuard([previous, core] {
@@ -1660,6 +1821,7 @@ void ClearPhoneTests::nativeResumeFallback()
     direct.setViewer(&host);
     direct.setDualScreen(true);
     direct.setSoftwareDecoding(true);
+    direct.setHevc(hevc);
     direct.m_root = directory.path();
     direct.m_available = true;
     direct.m_adbPath = direct.m_scrcpyPath = stub;
@@ -1678,6 +1840,7 @@ void ClearPhoneTests::nativeResumeFallback()
     QSignalSpy ready(&direct, &DirectController::firstFrame);
     QVERIFY(direct.retry());
     QVERIFY(direct.m_activePlan.value("native").toBool());
+    QCOMPARE(direct.m_scrcpy->arguments().contains("--video-codec=h265"), hevc);
     QVERIFY(direct.m_activePlan.value("resuming").toBool());
     QVERIFY(direct.running() && !direct.paused() && !direct.canRetry());
 
@@ -1711,6 +1874,10 @@ void ClearPhoneTests::nativeResumeFallback()
     QVERIFY(direct.running() && direct.frameReady() && !direct.paused() && !direct.canRetry());
     QVERIFY(direct.m_scrcpy && direct.m_scrcpy->program() == stub);
     QVERIFY(direct.m_scrcpy->arguments().contains("--hwdec=disabled"));
+    QVERIFY(direct.m_scrcpy->arguments().contains("--video-codec=h264"));
+    QCOMPARE(direct.m_activePlan.value("h264Retry").toBool(), hevc);
+    QCOMPARE(direct.hevc(), hevc);
+    QCOMPARE(direct.m_activePlan.value("rate").toInt(), mode == "usb" ? 40000000 : 24000000);
     QVERIFY(direct.m_activePlan.value("stableRetry").toBool());
     QVERIFY(direct.m_activePlan.value("resuming").toBool());
     QVERIFY(!direct.m_activePlan.value("native").toBool());

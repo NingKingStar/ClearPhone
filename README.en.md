@@ -1,8 +1,8 @@
 # ClearPhone
 
-[Download for Windows x64](https://github.com/NingKingStar/ClearPhone/releases/download/v0.14.3/ClearPhone-Windows-x64-0.14.3.zip) · [中文](README.md) · [All releases](https://github.com/NingKingStar/ClearPhone/releases) · [Download Android 0.12.1 preview APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Android-0.12.1-preview.apk)
+[Download for Windows x64](https://github.com/NingKingStar/ClearPhone/releases/download/v0.15.0/ClearPhone-Windows-x64-0.15.0.zip) · [中文](README.md) · [All releases](https://github.com/NingKingStar/ClearPhone/releases) · [Download Android 0.12.1 preview APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Android-0.12.1-preview.apk)
 
-View and control your own Android phone on Windows. ClearPhone 0.14.3 uses **Qt 6.8 Quick and C++20** and no longer depends on Node.js, Edge, Chrome, or .NET/C#. During direct control, only the viewer appears on the taskbar. Ending the session restores the original setup page. This release includes the Windows portable build and Android 0.12.4 source. The local APK signature differs from the published 0.12.1 signature, so no new APK is distributed. Existing Android installations can continue to be used. Android 0.12.4 introduces the shared Liquid Platinum redesign, remains compatible with the existing LAN pairing and mirroring protocol, and falls back to software encoding at the same quality when a hardware H.264 encoder is unavailable.
+View and control your own Android phone on Windows. ClearPhone 0.15.0 uses **Qt 6.8 Quick and C++20** and no longer depends on Node.js, Edge, Chrome, or .NET/C#. During direct control, only the viewer appears on the taskbar. Ending the session restores the original setup page. This release includes the Windows portable build and Android 0.12.4 source. The local APK signature differs from the published 0.12.1 signature, so no new APK is distributed. Existing Android installations can continue to be used. Android 0.12.4 introduces the shared Liquid Platinum redesign, remains compatible with the existing LAN pairing and mirroring protocol, and falls back to software encoding at the same quality when a hardware H.264 encoder is unavailable.
 
 The desktop app keeps two main workflows:
 
@@ -17,7 +17,7 @@ Enable “降低显卡占用” (Reduce GPU usage) in Direct control to decode v
 
 **Live FPS**. The native title bar of the Direct control window shows new frames rendered by the PC player each second. A dash means no sample is available yet. A static picture can show 0 FPS. This may differ from the configured cap, phone refresh rate and frames ultimately displayed by the monitor. Both players support it. Run `py desktop/tests/replay.py --fps` to check moving and idle samples.
 
-**Native quality**. Native Direct control preserves the phone's current output resolution and fits the initial window to the desktop work area. H.264 compression is lossy and smaller windows downsample the image. For 30, 60 and 120 fps, target bitrates are 12, 16 and 24 Mbps over Wi-Fi or 12, 24 and 40 Mbps over USB. Other resolution presets retain 8 Mbps. On an unstable wireless link, try a lower frame rate or resolution. Manual and automatic connections to saved devices use explicitly selected Direct control quality and FPS preferences, retaining saved values for unset options.
+**Native quality**. Native Direct control preserves the phone's current output resolution and fits the initial window to the desktop work area. Both H.264 and HEVC are lossy and smaller windows downsample the image. For 30, 60 and 120 fps, target bitrates are 12, 16 and 24 Mbps over Wi-Fi or 12, 24 and 40 Mbps over USB. Other resolution presets retain 8 Mbps. On an unstable wireless link, try a lower frame rate or resolution. Manual and automatic connections to saved devices use explicitly selected Direct control quality and FPS preferences, retaining saved values for unset options.
 
 ## Quick start
 
@@ -27,20 +27,24 @@ Enable “降低显卡占用” (Reduce GPU usage) in Direct control to decode v
 
 ## Direct control
 
-### Choosing a player in 0.14.3
+### Choosing a player in 0.15.0
 
-USB and wireless debugging still use the bundled scrcpy 5.1 by default. The package also contains a separate experimental C++20 player, `ClearPhoneNative.exe`. Both share the Qt UI, device management, keyboard and Chinese IME channel, audio routing policy and existing quality and frame rate settings. LAN mirroring is unchanged. Each direct session starts one video player.
+Normal desktop launches now use ClearPhoneNative for USB and wireless debugging. It shares scrcpy Server 5.1 with the bundled stable player. D3D11 averages luma across each reduced pixel with limited detail enhancement. Touch coordinates use the same aspect-fit rectangle. The player keeps only the latest decoded surface and spaces closely arriving frames. While hidden or minimized, it drains packets, skips dependent frames and requests a fresh picture when needed. Audio and phone takeover stay active. LAN mirroring is unchanged.
 
-Exit ClearPhone from the tray first. Run the following in PowerShell from the extracted folder. Exit that instance and launch normally to return to the stable player. The choice is never saved to settings or device records. Existing automatic connections still apply.
+Under **手机直控 → 视频编码** (Direct control → Video codec), choose H.264 (default) or HEVC / H.265. A failed HEVC video path tries H.264 on the same verified phone. If native playback fails again, the stable player gets one attempt. The saved codec choice stays intact. If the phone identity cannot be confirmed or PC audio fails, reconnect manually.
+
+**自适应码率** (Adaptive bitrate) is off by default. Change it before connecting or while paused. Off always uses the fixed targets above, including retries and fallback. On uses a device echo over ADB during active playback. Four consecutive round trips of at least 140 ms lower the target by one quarter of the fixed rate, down to half. Twelve consecutive samples at or below 60 ms raise it one step, up to the fixed rate. There is a cooldown between changes. Low or static FPS alone cannot lower quality. Resolution and FPS caps stay fixed. Changes restart the player and can briefly interrupt audio and video. Both choices are saved on this PC.
+
+To use the stable scrcpy player for one launch, exit fully from the tray and run the following in PowerShell in the extracted folder. The next normal launch uses the native player. The override leaves preferences and remembered devices intact.
 
 ```powershell
-$env:CLEARPHONE_DIRECT_CORE = 'native'
+$env:CLEARPHONE_DIRECT_CORE = 'stable'
 try { Start-Process -FilePath .\ClearPhone.exe } finally { Remove-Item Env:CLEARPHONE_DIRECT_CORE }
 ```
 
 The native player uses the same scrcpy Server. Automatic mode prefers D3D11VA with FFmpeg software fallback. “Reduce GPU usage” selects software decoding directly. A missing player, startup failure or video failure triggers one attempt with the stable player. PC audio uses Opus and Qt playback. Forwarding failure stops direct control. Check ClearPhoneNative in the Windows volume mixer. Do not launch the helper on its own.
 
-Synthetic replay on this PC does not establish end-to-end gains. The native player remains an isolated test option pending full device validation. See [measurements, methodology and limitations](docs/direct-core.en.md).
+See [measurements, methodology and limitations](docs/direct-core.en.md). Replay measures the local player. Device and network behavior can differ.
 
 Select **手机直控** (direct control) on the PC, refresh the device list as needed, set the quality and maximum frame rate and audio destination, then start control.
 
@@ -55,13 +59,13 @@ Non-ASCII text such as Chinese and Ctrl+V use Android paste and replace the phon
 
 ### My devices
 
-On the first direct connection, enable **记住此设备** (Remember device) and **启动时自动连接** (Auto-connect at startup) as needed. At startup, ClearPhone connects only to the last device marked for automatic connection, verifies its authorized ADB identity and uses its saved transport, quality and frame rate. Ending the session explicitly suppresses automatic reconnection for the rest of that launch. **忘记** (Forget) deletes only ClearPhone's local preferences and leaves Android debugging authorization intact.
+On the first direct connection, enable **记住此设备** (Remember device) and **启动时自动连接** (Auto-connect at startup) as needed. At startup, ClearPhone connects only to the last device marked for automatic connection, verifies its authorized ADB identity and uses its saved transport, quality and frame rate. Ending the session explicitly suppresses automatic reconnection for the rest of that launch. **忘记** (Forget) deletes only ClearPhone's local preferences and leaves Android debugging authorization intact. For a remembered wireless phone with automatic connection enabled, discovery and offline recovery retry after 1, 2, 4, 8 and 16 seconds. A matching authorized mDNS name and IP are treated as one phone. A detected lock stops automatic attempts. Unlock and click Resume. Manual disconnect cancels pending retries.
 
 ### Audio, lock recovery, and windows
 
 Under **手机直控 → 首选声音输出** (Direct control → Preferred audio output), choose **手机** (Phone, the default) or **电脑** (PC). New connections, saved devices and automatic connections at startup all use this preference. To switch during an active session, end direct control, change the preference and reconnect. While paused, change the preference before clicking **恢复直控** (Resume).
 
-With PC selected, supported phones stop local playback and send audio to the computer. Switching back to Phone disables forwarding on the next connection. PC mode requires scrcpy audio forwarding and checks for an active Windows playback session belonging to that player. If forwarding fails or output cannot be confirmed, ClearPhone stops direct control and displays an error. If you hear nothing, check scrcpy in the Windows volume mixer and the selected output device, or retry with Phone selected.
+With PC selected, supported phones stop local playback and send audio to the computer. Switching back to Phone disables forwarding on the next connection. PC mode requires scrcpy audio forwarding and checks for an active Windows playback session belonging to that player. If forwarding fails or output cannot be confirmed, ClearPhone stops direct control and displays an error. If you hear nothing, check ClearPhoneNative or scrcpy in the Windows volume mixer and the selected output device, or retry with Phone selected.
 
 For LAN mirroring, allow media audio on the phone's session screen and grant Android's recording permission, then select PC playback in the desktop connection settings. This handles only media and game audio that the phone permits sharing and does not use the microphone. Older phone clients support phone playback only.
 
@@ -136,7 +140,7 @@ powershell -ExecutionPolicy Bypass -File .\desktop\package-windows.ps1
 The script builds Release, runs `windeployqt` to collect Qt runtime libraries and QML plugins, copies the four FFmpeg DLLs, scrcpy, documentation, and licenses, performs a startup check on the staged files, and then produces:
 
 ```text
-dist\ClearPhone-Windows-x64-0.14.3.zip
+dist\ClearPhone-Windows-x64-0.15.0.zip
 dist\SHA256SUMS.txt
 ```
 

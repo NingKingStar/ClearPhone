@@ -173,6 +173,21 @@ DirectController::DirectController(DeviceStore *store, QObject *parent)
     m_notice = m_available ? QStringLiteral("正在查找已授权的设备…")
                            : QStringLiteral("本机缺少官方 scrcpy 组件，请使用完整 Windows 便携包。");
 
+    m_reconnect.setSingleShot(true);
+    connect(&m_reconnect, &QTimer::timeout, this, [this] {
+        const auto id = m_reconnectId;
+        if (id.isEmpty() || !m_store || !m_store->find(id).value("auto").toBool()
+            || m_busy || m_scrcpy || (m_running && !m_paused))
+            return;
+        if (m_paused) {
+            if (m_standbyPlan.value("profileId") != id)
+                return;
+            if (!retryWaiting() && m_paused && m_reconnectId == id)
+                scheduleReconnect(id);
+        } else if (savedProfile({}).value("id") == id) {
+            connectSaved();
+        }
+    });
     m_windowTimer.setInterval(100);
     connect(&m_windowTimer, &QTimer::timeout, this, &DirectController::updateDockWindow);
     m_watchTimer.setInterval(450);
@@ -1079,12 +1094,54 @@ bool DirectController::wirelessConnect(const QString &endpoint)
     return false;
 }
 
+void DirectController::cancelReconnect()
+{
+    m_reconnect.stop();
+    m_reconnectId.clear();
+    m_attempts = 0;
+}
+
+void DirectController::scheduleReconnect(const QString &id)
+{
+    static constexpr int delays[] = {1000, 2000, 4000, 8000, 16000};
+    if (id.isEmpty() || !m_store || m_attempts >= 5 || (!m_paused && m_autoBlocked))
+        return;
+    const auto record = m_store->find(id);
+    if (record.value("mode") != "wireless" || !record.value("auto").toBool())
+        return;
+    m_reconnectId = id;
+    m_reconnect.start(delays[m_attempts++]);
+}
+
+QVariantMap DirectController::matchingDevice(const QString &mode, const QString &id) const
+{
+    if (id.isEmpty())
+        return {};
+    QVariantMap match;
+    for (const auto &value : m_devices) {
+        const auto row = value.toMap();
+        if (row.value("mode") != mode || row.value("state") != "device")
+            continue;
+        const auto serial = row.value("serial").toString();
+        if (profileId(deviceIdentity(serial), mode) != id)
+            continue;
+        // An authorized IP and mDNS name may refer to the same handset.
+        // Prefer mDNS only after matching the stored identity on both.
+        if (!match.isEmpty() && mode != "wireless")
+            return {};
+        if (match.isEmpty() || serial.contains("_adb-tls-connect"))
+            match = row;
+    }
+    return match;
+}
+
 bool DirectController::start(const QVariantMap &options)
 {
     if (m_busy || m_scrcpy || m_paused) {
         setNotice(QStringLiteral("已有控制窗口、正在连接或正在恢复原设备。"));
         return false;
     }
+    cancelReconnect();
     m_busy = true;
     const bool started = startInternal(options, false);
     m_busy = false;
@@ -1099,16 +1156,127 @@ QString DirectController::decoderArgument() const
 
 bool DirectController::useNative(const QVariantMap &options) const
 {
-    // Process-scoped experiment. Never persist a backend in a device profile.
+    const auto core = qEnvironmentVariable("CLEARPHONE_DIRECT_CORE");
     return m_viewer && !options.value("stableRetry").toBool()
-        && qEnvironmentVariable("CLEARPHONE_DIRECT_CORE") == "native";
+        && (core.isEmpty() || core == "native");
 }
 
-void DirectController::retryStable()
+bool DirectController::setAdaptive(bool enabled)
+{
+    if (m_busy || (m_running && !m_paused))
+        return false;
+    m_adaptive = enabled;
+    m_standbyPlan.remove("rate");
+    return true;
+}
+
+bool DirectController::setHevc(bool enabled)
+{
+    if (m_busy || (m_running && !m_paused))
+        return false;
+    m_hevc = enabled;
+    m_standbyPlan.remove("h264Retry");
+    m_standbyPlan.remove("stableRetry");
+    return true;
+}
+
+int DirectController::fixedRate(const QString &resolution, int fps, const QString &mode) const
+{
+    return resolution == "native" ? nativeBitRate(fps, mode) : 8000000;
+}
+
+void DirectController::probeLatency(int rendered)
+{
+    if (!m_adaptive || !m_scrcpy || m_busy || !m_frameReady || m_phoneActive
+        || !m_dockVisible || m_activePlan.value("profileId").toString().isEmpty())
+        return;
+    const int cap = m_activePlan.value("fps").toInt();
+    if (rendered < qMax(20, cap / 3)) {
+        m_rate.idle();
+        return;
+    }
+    // One outstanding byte at most. A missing/failed probe cannot change
+    // quality. Only use the exact ADB transport of the current player.
+    if (!m_echo) {
+        auto *echo = new QProcess(m_scrcpy);
+        m_echo = echo;
+        m_ping.invalidate();
+        echo->setProcessEnvironment(adbEnvironment());
+        echo->setStandardErrorFile(QProcess::nullDevice());
+        connect(echo, &QProcess::readyReadStandardOutput, this, [this, echo, cap, revision = m_revision] {
+            const auto reply = echo->readAllStandardOutput();
+            if (revision != m_revision || echo != m_echo || !m_ping.isValid())
+                return;
+            const auto elapsed = m_ping.elapsed();
+            m_ping.invalidate();
+            if (reply != "." || !m_adaptive || !m_dockVisible || m_phoneActive
+                || m_busy || !m_frameReady || m_stopping || m_switching || m_paused
+                || m_fpsDeadline.hasExpired() || elapsed > 3000) {
+                m_rate.idle();
+                return;
+            }
+            const int rate = m_rate.sample(int(elapsed), m_renderFps, cap);
+            if (rate)
+                QTimer::singleShot(0, this, [this, rate, revision] { applyRate(rate, revision); });
+        });
+        echo->start(m_adbPath, {"-s", m_activePlan.value("serial").toString(), "shell", "-T", "cat"});
+    } else if (!m_ping.isValid() && m_echo->state() == QProcess::Running
+               && m_echo->write(".", 1) == 1) {
+        m_ping.start();
+    }
+}
+
+void DirectController::stopProbe()
+{
+    m_ping.invalidate();
+    if (m_echo) {
+        m_echo->disconnect(this);
+        m_echo->closeWriteChannel();
+        m_echo->kill();
+        m_echo = nullptr;
+    }
+}
+
+void DirectController::applyRate(int rate, int revision)
+{
+    if (revision != m_revision || !m_scrcpy || !m_adaptive || !m_frameReady)
+        return;
+    const int cap = m_activePlan.value("fps").toInt();
+    if (!m_dockVisible || m_phoneActive || m_busy || m_switching || m_stopping
+        || m_renderFps < qMax(20, cap / 3) || m_fpsDeadline.hasExpired()) {
+        m_rate.reset(fixedRate(m_activePlan.value("res").toString(), cap,
+                               m_activePlan.value("mode").toString()), m_activePlan.value("rate").toInt());
+        return;
+    }
+#ifdef Q_OS_WIN
+    // Never tear down an active drag, key pair or pending IME commit.
+    LASTINPUTINFO input{sizeof(input)};
+    if (m_viewer && ((GetAsyncKeyState(VK_LBUTTON) & 0x8000)
+        || (GetAsyncKeyState(VK_RBUTTON) & 0x8000) || (GetAsyncKeyState(VK_MBUTTON) & 0x8000)
+        || (GetLastInputInfo(&input) && GetTickCount() - input.dwTime < 500)
+        || (m_keyboard && m_keyboard->pending()))) {
+        QTimer::singleShot(500, this, [this, rate, revision] { applyRate(rate, revision); });
+        return;
+    }
+#endif
+    restartVideo(rate);
+}
+
+// scrcpy 5.1 takes bitrate at encoder startup. Revalidate the identity,
+// lock, and requested audio route for both rate changes and video retries.
+void DirectController::restartVideo(int newRate)
 {
     auto plan = m_activePlan;
     const bool resuming = plan.value("resuming").toBool();
-    plan.insert("stableRetry", true);
+    if (newRate) {
+        plan.insert("rate", newRate);
+        if (m_viewer)
+            plan.insert("previousSize", m_viewer->size());
+    } else if (plan.value("hevc").toBool()) {
+        plan.insert("h264Retry", true);
+    } else {
+        plan.insert("stableRetry", true);
+    }
     plan.insert("expected", plan.value("profileId"));
     m_activePlan.clear();
     const QScopedValueRollback<bool> busy(m_busy, true);
@@ -1118,14 +1286,18 @@ void DirectController::retryStable()
         if (revision != m_revision || m_scrcpy || m_busy)
             return;
         const QScopedValueRollback<bool> busy(m_busy, true);
-        if (!startInternal(plan, resuming)) {
+        if (plan.value("profileId").toString().isEmpty() || !startInternal(plan, resuming)) {
+            if (m_scrcpy || (revision != m_revision && m_error.isEmpty()))
+                return;
             // Native startup cleared paused. Keep the original standby
             // identity and options, not the one-shot stable retry flags.
             if (resuming && !m_standbyPlan.isEmpty()) {
                 beginStandby(m_standbyPlan, QStringLiteral("fallback"));
             } else {
                 m_canRetry = false;
-                setNotice(QStringLiteral("原生内核失败，稳定内核未能连接。"));
+                setNotice(plan.contains("previousSize")
+                    ? QStringLiteral("调整码率时连接中断，请确认原设备并重新连接。")
+                    : QStringLiteral("视频启动失败，未能在原设备上恢复稳定内核。"));
             }
             emit viewEnded();
         }
@@ -1134,6 +1306,7 @@ void DirectController::retryStable()
 
 bool DirectController::startInternal(const QVariantMap &options, bool resuming)
 {
+    const int entryRevision = m_revision;
     if (!m_available) {
         setNotice(QStringLiteral("未找到官方 scrcpy 组件，请完整解压 Windows 便携包。"));
         return false;
@@ -1206,6 +1379,7 @@ bool DirectController::startInternal(const QVariantMap &options, bool resuming)
         return false;
     }
     if (!phoneUnlocked(serial)) {
+        cancelReconnect();
         setError(QStringLiteral("请先在手机上解锁并点亮屏幕。"));
         return false;
     }
@@ -1261,15 +1435,26 @@ bool DirectController::startInternal(const QVariantMap &options, bool resuming)
         // active so its windows remain touchable.
         arguments << QStringLiteral("--stay-awake");
     }
-    if (resolution == "native")
-        arguments << QStringLiteral("--video-bit-rate=") + QString::number(nativeBitRate(fps, mode));
-    else if (maxSize > 0)
+    const int fixed = fixedRate(resolution, fps, mode);
+    const int rate = m_adaptive ? qBound(fixed / 2, options.value("rate", fixed).toInt(), fixed) : fixed;
+    arguments << "--video-bit-rate=" + QString::number(rate);
+    if (maxSize > 0)
         arguments << QStringLiteral("--max-size=") + QString::number(maxSize);
 
     // This ADB call runs a nested event loop. Complete it before scrcpy can
     // deliver an early audio failure or a frame for an uninitialized plan.
+    const auto cancelled = [&] {
+        return entryRevision != m_revision
+            || (options.value("automaticAttempt").toBool() && m_reconnectId != profile);
+    };
+    if (cancelled())
+        return false;
     if (!m_dualScreen)
         acquireDirectWakeLock(serial);
+    if (cancelled()) {
+        releaseDirectWakeLock();
+        return false;
+    }
     QProcess *process = new QProcess(this);
     m_scrcpy = process;
     m_scrcpyPid = 0;
@@ -1288,6 +1473,8 @@ bool DirectController::startInternal(const QVariantMap &options, bool resuming)
     const auto nativePath = QDir(QCoreApplication::applicationDirPath()).filePath("ClearPhoneNative.exe");
     const bool requested = useNative(options);
     bool native = requested && QFileInfo::exists(nativePath);
+    const bool preferHevc = m_hevc && !options.value("h264Retry").toBool();
+    arguments << (preferHevc ? "--video-codec=h265" : "--video-codec=h264");
     process->setProgram(native ? nativePath : m_scrcpyPath);
     process->setArguments(arguments);
     process->setWorkingDirectory(QDir(m_root).filePath(QStringLiteral("scrcpy")));
@@ -1334,9 +1521,14 @@ bool DirectController::startInternal(const QVariantMap &options, bool resuming)
                 return;
             }
             if (status == QProcess::CrashExit || exitCode == 3 || (!m_frameReady && exitCode != 0)) {
-                retryStable();
+                restartVideo();
                 return;
             }
+        }
+        if (m_activePlan.value("hevc").toBool() && exitCode != 0 && !m_transportLost
+            && (exitCode != 2 || !m_frameReady)) {
+            restartVideo();
+            return;
         }
         processFinished(exitCode);
         process->deleteLater();
@@ -1365,7 +1557,11 @@ bool DirectController::startInternal(const QVariantMap &options, bool resuming)
         });
         m_keyboard->start(m_adbPath, adbEnvironment(), m_adbPort, serial, m_serverPath);
     }
+    m_rate.reset(fixed, rate);
     m_activePlan = {
+        {"rate", rate},
+        {"hevc", preferHevc},
+        {"h264Retry", options.value("h264Retry").toBool()},
         {QStringLiteral("native"), native},
         {QStringLiteral("stableRetry"), options.value("stableRetry").toBool() || (requested && !native)},
         {QStringLiteral("serial"), serial},
@@ -1383,12 +1579,14 @@ bool DirectController::startInternal(const QVariantMap &options, bool resuming)
         {QStringLiteral("resuming"), resuming},
         {QStringLiteral("dualScreen"), m_dualScreen},
     };
+    if (options.contains("previousSize"))
+        m_activePlan.insert("previousSize", options.value("previousSize"));
     m_running = true;
     m_paused = false;
     m_canRetry = false;
     m_quarterTurnTitle.clear();
     m_windowTimer.start();
-    m_watchTimer.start();
+    m_watchTimer.start(450);
     setNotice(audio == "pc" ? QStringLiteral("正在加载画面并检查电脑音频输出…")
                             : QStringLiteral("正在加载直控画面…"));
     emitStatus();
@@ -1399,8 +1597,8 @@ bool DirectController::startInternal(const QVariantMap &options, bool resuming)
                 failAudio();
                 return;
             }
-            if (m_activePlan.value("native").toBool()) {
-                retryStable();
+            if (m_activePlan.value("native").toBool() || m_activePlan.value("hevc").toBool()) {
+                restartVideo();
                 return;
             }
             setError(QStringLiteral("scrcpy 启动超时，没有收到可用画面。"));
@@ -1441,8 +1639,10 @@ void DirectController::parseScrcpyLine(const QByteArray &rawLine)
         QStringLiteral("^INFO:\\s+(\\d{1,4}) fps(?: \\(\\+\\d+ frames skipped\\))?$"));
     const auto sample = fpsPattern.match(line);
     if (sample.hasMatch()) {
-        if (m_running && m_frameReady && m_dockVisible && !m_phoneActive && !m_paused && !m_stopping)
+        if (m_running && m_frameReady && m_dockVisible && !m_phoneActive && !m_paused && !m_stopping) {
             setRenderFps(sample.captured(1).toInt());
+            probeLatency(m_renderFps);
+        }
         return;
     }
     static const QRegularExpression lost(
@@ -1509,8 +1709,16 @@ void DirectController::checkPlayback()
             emit profilesChanged();
         }
         m_autoBlocked = true;
-        if (m_activePlan.value("native").toBool())
-            setNotice(QStringLiteral("已连接原生测试内核。"));
+        m_reconnect.stop();
+        const auto revision = m_revision;
+        QTimer::singleShot(60000, this, [this, revision] {
+            if (revision == m_revision && m_frameReady)
+                cancelReconnect();
+        });
+        if (m_activePlan.value("h264Retry").toBool())
+            setNotice(QStringLiteral("HEVC 不可用，已使用 H.264。"));
+        else if (m_activePlan.value("native").toBool())
+            setNotice(QStringLiteral("已连接原生内核。"));
         else if (m_activePlan.value("stableRetry").toBool())
             setNotice(QStringLiteral("原生内核不可用，已回退到稳定内核。"));
         else
@@ -1536,6 +1744,10 @@ void DirectController::processFinished(int exitCode)
 {
     if (m_stopping)
         return;
+    stopProbe();
+    const auto revision = m_revision;
+    QScopedValueRollback<bool> busy(m_busy, true);
+    const bool wasHandedOver = m_phoneActive;
     const bool hadFrame = m_frameReady;
     const bool transportLost = m_transportLost;
     const QVariantMap plan = m_activePlan;
@@ -1562,6 +1774,8 @@ void DirectController::processFinished(int exitCode)
     emit dockChanged();
     emit viewEnded();
     m_activePlan.clear();
+    if (revision != m_revision)
+        return;
     if (!hadFrame && exitCode != 0 && plan.value("resuming").toBool()
         && plan.value("stableRetry").toBool() && !m_standbyPlan.isEmpty()) {
         beginStandby(m_standbyPlan, QStringLiteral("fallback"));
@@ -1570,7 +1784,7 @@ void DirectController::processFinished(int exitCode)
     if (hadFrame && (exitCode == 2 || exitCode == 1 && transportLost)) {
         QVariantMap carried = plan;
         carried.remove(QStringLiteral("resuming"));
-        beginStandby(carried, QStringLiteral("offline"));
+        beginStandby(carried, wasHandedOver ? QStringLiteral("locked") : QStringLiteral("offline"));
         return;
     }
     if (!hadFrame && !transportLost && plan.value("audio").toString() == "pc" && m_error.isEmpty())
@@ -1585,6 +1799,10 @@ void DirectController::beginStandby(const QVariantMap &plan, const QString &reas
 {
     m_standbyPlan = plan;
     m_paused = true;
+    if (reason == "offline" && plan.value("remember").toBool() && plan.value("auto").toBool())
+        scheduleReconnect(plan.value("profileId").toString());
+    else
+        cancelReconnect();
     m_running = true;
     m_frameReady = false;
     m_canRetry = true;
@@ -1594,7 +1812,10 @@ void DirectController::beginStandby(const QVariantMap &plan, const QString &reas
         setNotice((failure.isEmpty() ? QStringLiteral("稳定内核未能连接。") : failure)
                   + QStringLiteral("已保留原会话，请点击“恢复直控”重试。"));
     } else {
-        setNotice(reason == QStringLiteral("locked")
+        if (m_reconnect.isActive())
+            setNotice(QStringLiteral("正在等待原手机重新上线，也可手动恢复连接。"));
+        else
+            setNotice(reason == QStringLiteral("locked")
                       ? QStringLiteral("手机锁屏，画面与触控暂停。解锁后点击“恢复连接”。")
                       : QStringLiteral("手机暂不可达，已保留当前会话。设备恢复后点击“恢复连接”。"));
     }
@@ -1619,8 +1840,9 @@ bool DirectController::retryWaiting()
 {
     if (m_standbyPlan.isEmpty() || m_scrcpy || m_busy)
         return false;
+    const int revision = m_revision;
+    const auto reconnectId = m_reconnectId;
     m_canRetry = false;
-    m_autoBlocked = false;
     setNotice(QStringLiteral("正在查找原设备…"));
     emitStatus();
     m_busy = true;
@@ -1646,51 +1868,40 @@ bool DirectController::retryWaiting()
     emit devicesChanged();
     const QString mode = m_standbyPlan.value(QStringLiteral("mode")).toString();
     const QString wantedProfile = m_standbyPlan.value(QStringLiteral("profileId")).toString();
-    QList<QVariantMap> matches;
-    bool unauthorized = false;
-    for (const QVariant &value : std::as_const(m_devices)) {
-        const QVariantMap device = value.toMap();
-        if (device.value(QStringLiteral("mode")).toString() != mode)
-            continue;
-        if (device.value(QStringLiteral("state")).toString() == QStringLiteral("unauthorized"))
-            unauthorized = true;
-        if (device.value(QStringLiteral("state")).toString() != QStringLiteral("device"))
-            continue;
-        const QString serial = device.value(QStringLiteral("serial")).toString();
-        if (profileId(deviceIdentity(serial), mode) == wantedProfile)
-            matches.append(device);
-    }
-    if (unauthorized) {
+    const auto match = matchingDevice(mode, wantedProfile);
+    if (revision != m_revision) {
         m_busy = false;
-        m_standbyPlan.clear();
-        m_paused = false;
-        m_running = false;
-        m_canRetry = true;
-        setError(QStringLiteral("手机已撤销调试授权，请主动重新授权。"));
-        setNotice(QStringLiteral("手机已撤销调试授权。"));
-        emitStatus();
         return false;
     }
-    if (matches.size() != 1) {
+    if (match.isEmpty()) {
         m_busy = false;
         m_canRetry = true;
         setNotice(QStringLiteral("没有找到原设备。设备恢复后点击“恢复连接”。"));
         emitStatus();
         return false;
     }
-    const QString serial = matches.first().value(QStringLiteral("serial")).toString();
+    const QString serial = match.value("serial").toString();
     if (!phoneUnlocked(serial)) {
+        cancelReconnect();
         m_busy = false;
         m_canRetry = true;
         setNotice(QStringLiteral("手机锁屏或熄屏，请点亮解锁后点击“恢复连接”。"));
         emitStatus();
         return false;
     }
+    if (revision != m_revision || reconnectId != m_reconnectId) {
+        m_busy = false;
+        return false;
+    }
     QVariantMap options = m_standbyPlan;
     options.insert(QStringLiteral("serial"), serial);
     options.insert(QStringLiteral("resuming"), true);
-    m_busy = false;
+    options.insert("expected", wantedProfile);
+    options.insert("automaticAttempt", !reconnectId.isEmpty());
     const bool resumed = startInternal(options, true);
+    m_busy = false;
+    if (revision != m_revision && !resumed && !m_paused)
+        return false;
     if (!resumed) {
         m_canRetry = true;
         setNotice(QStringLiteral("原设备已解锁，但启动未成功，请点击“恢复连接”重试。"));
@@ -1704,6 +1915,7 @@ void DirectController::stopProcess(bool keepWaiting)
     ++m_revision;
     ++m_displayRevision;
     m_stopping = true;
+    stopProbe();
     // Releasing the wake lock pumps events. Ignore remaining player output
     // and exit notifications from this session before entering that loop.
     QProcess *process = m_scrcpy;
@@ -1756,6 +1968,7 @@ void DirectController::stopProcess(bool keepWaiting)
 
 bool DirectController::stop()
 {
+    cancelReconnect();
     m_autoBlocked = true;
     m_activePlan.clear();
     m_standbyPlan.clear();
@@ -1770,6 +1983,7 @@ bool DirectController::retry()
 {
     if (m_standbyPlan.isEmpty())
         return false;
+    cancelReconnect();
     return retryWaiting();
 }
 
@@ -1792,35 +2006,38 @@ bool DirectController::connectSaved(const QString &id)
     if (record.isEmpty() || record.value(QStringLiteral("mode")).toString() == QStringLiteral("lan"))
         return false;
     const QString wantedId = id.isEmpty() ? record.value(QStringLiteral("id")).toString() : id;
-    m_busy = true;
+    if (!id.isEmpty())
+        cancelReconnect();
+    const bool automatic = id.isEmpty();
+    const int revision = m_revision;
+    if (automatic)
+        m_reconnectId = wantedId;
+    QScopedValueRollback<bool> busy(m_busy, true);
     refreshDevices();
-    const QString mode = record.value(QStringLiteral("mode")).toString();
-    QList<QVariantMap> matches;
-    for (const QVariant &value : std::as_const(m_devices)) {
-        const QVariantMap device = value.toMap();
-        if (device.value(QStringLiteral("state")).toString() != QStringLiteral("device")
-            || device.value(QStringLiteral("mode")).toString() != mode) {
-            continue;
-        }
-        const QString serial = device.value(QStringLiteral("serial")).toString();
-        if (profileId(deviceIdentity(serial), mode) == wantedId)
-            matches.append(device);
-    }
-    if (matches.size() != 1) {
-        m_busy = false;
+    const auto match = matchingDevice(record.value("mode").toString(), wantedId);
+    if (revision != m_revision || (automatic && m_reconnectId != wantedId))
+        return false;
+    if (match.isEmpty()) {
+        if (automatic)
+            scheduleReconnect(wantedId);
         return false;
     }
-    const QString serial = matches.first().value(QStringLiteral("serial")).toString();
+    const auto serial = match.value("serial").toString();
     if (!phoneUnlocked(serial)) {
-        m_busy = false;
+        cancelReconnect();
         return false;
     }
+    if (revision != m_revision || (automatic && m_reconnectId != wantedId))
+        return false;
     QVariantMap options = record;
-    options.insert(QStringLiteral("serial"), serial);
-    options.insert(QStringLiteral("remember"), true);
-    options.insert(QStringLiteral("expected"), wantedId);
-    m_busy = false;
-    return start(options);
+    options.insert("serial", serial);
+    options.insert("remember", true);
+    options.insert("expected", wantedId);
+    options.insert("automaticAttempt", automatic);
+    const bool started = startInternal(options, false);
+    if (!started && automatic && m_reconnectId == wantedId && revision == m_revision)
+        scheduleReconnect(wantedId);
+    return started;
 }
 
 bool DirectController::forget(const QString &id)
@@ -1829,6 +2046,8 @@ bool DirectController::forget(const QString &id)
         setNotice(QStringLiteral("请先结束当前直控。"));
         return false;
     }
+    if (m_reconnectId == id)
+        cancelReconnect();
     if (!m_store || !m_store->forget(id))
         return false;
     emit profilesChanged();
@@ -1837,10 +2056,16 @@ bool DirectController::forget(const QString &id)
 
 bool DirectController::setPreference(const QString &id, bool automatic)
 {
+    if (!automatic && m_reconnectId == id)
+        cancelReconnect();
     if (!m_store || m_store->find(id).isEmpty())
         return false;
     if (!m_store->update(id, {{QStringLiteral("auto"), automatic}}))
         return false;
+    for (auto *plan : {&m_activePlan, &m_standbyPlan}) {
+        if (plan->value("profileId") == id || (automatic && !plan->isEmpty()))
+            plan->insert("auto", automatic && plan->value("profileId") == id);
+    }
     emit profilesChanged();
     return true;
 }
@@ -2089,7 +2314,8 @@ void DirectController::updateDockWindow()
         const auto source = m_activePlan.value("res") == "native" ? m_videoSize : frame.size();
         const QSize initial = m_videoSize.scaled((source / scale).boundedTo(available),
                                                 Qt::KeepAspectRatio);
-        m_viewer->resize(initial.width(), initial.height() + m_dockHeight);
+        const auto previous = m_activePlan.take("previousSize").toSize();
+        m_viewer->resize(previous.isValid() ? previous : QSize(initial.width(), initial.height() + m_dockHeight));
         m_aspect.setFrame(m_viewer, m_videoSize, m_dockHeight);
         // Keep the setup page alive, but remove its taskbar entry only
         // after the player has been successfully embedded.
@@ -2114,8 +2340,10 @@ void DirectController::updateDockWindow()
         && !IsIconic(host);
     if (visible != m_dockVisible) {
         m_dockVisible = visible;
+        m_watchTimer.setInterval(visible ? 450 : 950);
         if (!visible) {
             setRenderFps(-1);
+            m_rate.idle();
             cancelTyping();
         }
         emit dockChanged();
@@ -2211,6 +2439,8 @@ void DirectController::copyText(const QString &text)
 
 void DirectController::close()
 {
+    cancelReconnect();
+    stopProbe();
     ++m_revision;
     m_setupWindow.clear(); // Application shutdown must not reopen setup.
     ++m_displayRevision;

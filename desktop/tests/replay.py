@@ -137,6 +137,10 @@ class Counters:
 
 def run(native, mode, frames, args, number):
     name = f'{"native" if native else "stable"}-{mode}-{number}'
+    if args.jitter:
+        name += '-jitter'
+    if args.hevc:
+        name += '-hevc'
     if not args.bench:
         name += '-smoke'
     print(name, flush=True)
@@ -168,6 +172,8 @@ def run(native, mode, frames, args, number):
            '--render-fit=letterbox', '--window-height=800', '--window-borderless',
            '--keyboard=disabled', '--no-clipboard-autosync', '--no-downsize-on-error',
            '--no-power-on', f'--port={port}']
+    if args.hevc:
+        cmd.append('--video-codec=h265')
     if args.audio:
         cmd[3] = '--require-audio'
     if args.fps:
@@ -209,7 +215,11 @@ def run(native, mode, frames, args, number):
             video.settimeout(3)
             control.settimeout(2)
             config = frames[0][6:59]
-            prefix = b'h264' + struct.pack('>IIIQI', 2**31, 1080, 2400, 2**62, len(config))
+            if args.hevc:
+                config = b''
+            prefix = (b'h265' if args.hevc else b'h264') + struct.pack('>III', 2**31, 1080, 2400)
+            if config:
+                prefix += struct.pack('>QI', 2**62, len(config))
             for byte in prefix:
                 video.sendall(bytes([byte]))
             video.sendall(config + packet(frames[0], 0, True))
@@ -249,6 +259,14 @@ def run(native, mode, frames, args, number):
                 assert exact(control, 32)[:2] == b'\x02\x01'
             data['local_ms'] = round(statistics.median(latency), 4)
             if native:
+                # Drag through the edge, then lose capture. No duplicate UP.
+                for msg, x, action in [(0x201, 20, 0), (0x200, 160, 2), (0x200, 420, 2),
+                                       (0x202, 425, 1), (0x201, 30, 0), (0x215, 0, 1)]:
+                    user.PostMessageW(hwnd, msg, 1, (400 << 16) + x)
+                    touch = exact(control, 32)
+                    assert touch[:2] == bytes((2, action)), touch.hex()
+                    if msg != 0x215:
+                        assert struct.unpack('>I', touch[10:14])[0] == min(1079, x*3)
                 for on in (False, True):
                     keys = [17] + ([16] if on else []) + [79]
                     for key in keys:
@@ -272,7 +290,10 @@ def run(native, mode, frames, args, number):
             def play(count, rate=120):
                 start = clock()
                 for idx in range(count):
-                    time.sleep(max(0, start+idx/rate-clock()))
+                    # A delayed packet followed by a short interval, with
+                    # the original PTS and overall 120 Hz cadence unchanged.
+                    delay = .005 if args.jitter and idx % 3 == 1 else 0
+                    time.sleep(max(0, start+idx/rate+delay-clock()))
                     n = idx % len(frames)
                     video.sendall(packet(frames[n], idx * 120 // rate, int(n == 0)))
                 time.sleep(max(0, start+count/rate-clock()))
@@ -303,10 +324,14 @@ def run(native, mode, frames, args, number):
                     user.SetWindowPos(hwnd, 0, 0, 0, 270, 600, 0x10)
                 if phase == 'hidden':
                     user.ShowWindow(hwnd, 0)
+                    time.sleep(.05)
                 if phase == 'restored':
                     user.ShowWindow(hwnd, 4)
                     time.sleep(.15)
                     assert user.IsWindowVisible(hwnd)
+                    if native and not args.hevc:
+                        assert exact(control, 1) == bytes([17]), 'missing video reset'
+                        video.sendall(packet(frames[0], 0, True))
                 if args.bench:
                     counters.start()
                     begin = clock()*1000
@@ -325,18 +350,40 @@ def run(native, mode, frames, args, number):
                 print(data['dynamic'], flush=True)
                 counters.pdh.PdhCloseQuery(counters.query)
             if native and not args.bench:
+                if not args.hevc:
+                    user.ShowWindow(host, 6)
+                    time.sleep(.2)
+                    assert user.IsIconic(host)
+                    play(12)
+                    user.ShowWindow(host, 9)
+                    user.SetWindowPos(host, -1, origin.x, origin.y, 270, 600, 0x50)
+                    user.PostMessageW(hwnd, 0x8000 + 71, 0, 0)
+                    assert exact(control, 1) == bytes([17]), 'no reset after minimizing'
+                    video.sendall(packet(frames[0], 0, True))
+                    time.sleep(.25)
+                if args.hevc:
+                    encoder = ['-c:v', 'libkvazaar', '-kvazaar-params', 'gop=0', '-f', 'hevc']
+                else:
+                    encoder = ['-c:v', 'libopenh264', '-f', 'h264']
                 landscape = subprocess.check_output([
                     root/'desktop/third_party/ffmpeg/bin/ffmpeg.exe', '-loglevel', 'error',
                     '-f', 'lavfi', '-i', 'color=red:s=640x360:r=1', '-vframes', '1',
-                    '-c:v', 'libopenh264', '-f', 'h264', '-'])
+                    *encoder, '-'], stderr=subprocess.DEVNULL)
                 user.ShowWindow(hwnd, 0)
                 video.sendall(struct.pack('>III', 2**31, 640, 360) + packet(landscape, 0, True))
                 time.sleep(.25)
                 user.ShowWindow(hwnd, 4)
                 time.sleep(.25)
                 from PIL import ImageGrab
-                x, y = origin.x+135, origin.y+300
-                assert user.WindowFromPoint(w.POINT(x,y)) == hwnd
+                for _ in range(20):
+                    center = w.POINT(135, 300)
+                    assert user.ClientToScreen(hwnd, c.byref(center))
+                    if user.WindowFromPoint(center) == hwnd:
+                        break
+                    time.sleep(.05)
+                else:
+                    raise RuntimeError('restored test window obscured')
+                x, y = center.x, center.y
                 red, green, blue = ImageGrab.grab((x,y,x+1,y+1)).getpixel((0,0))
                 assert red > 200 and max(green,blue) < 70, 'hidden rotation not restored'
                 assert 'Texture: 640x360' in log.read_text(errors='replace')
@@ -379,6 +426,8 @@ def run(native, mode, frames, args, number):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--package', type=Path)
+    parser.add_argument('--hevc', action='store_true', help='native HEVC intra and hidden rotation smoke')
+    parser.add_argument('--jitter', action='store_true', help='delay every third packet by 5 ms')
     parser.add_argument('--bench', action='store_true')
     parser.add_argument('--fps', action='store_true', help='check live and static player FPS reports')
     parser.add_argument('--audio', action='store_true', help='test native Opus silence and route loss')
@@ -387,6 +436,9 @@ if __name__ == '__main__':
     args = parser.parse_args()
     if args.fps and args.bench:
         parser.error('--fps changes the replay timing and cannot be used with --bench')
+    if args.hevc:
+        assert not args.bench and not args.fps
+        args.only = 'native'
     if args.audio:
         assert not args.bench
         args.only = 'native'
@@ -396,6 +448,11 @@ if __name__ == '__main__':
     print('H.264 SHA-256', hashlib.sha256(source).hexdigest())
     frames = re.split(rb'(?=\x00\x00\x00\x01\x09)', source)[1:]
     assert len(frames) == 120
+    if args.hevc:
+        frames = [subprocess.check_output([
+            root/'desktop/third_party/ffmpeg/bin/ffmpeg.exe', '-loglevel', 'error',
+            '-i', Path(__file__).parent/'test.h264', '-frames:v', '1', '-c:v', 'libkvazaar',
+            '-kvazaar-params', 'gop=0', '-f', 'hevc', '-'], stderr=subprocess.DEVNULL)]
     for mode in ([args.mode] if args.mode else ['auto','disabled']):
         for number in range(2 if args.bench else 1):
             for native in ([True,False] if number else [False,True]):

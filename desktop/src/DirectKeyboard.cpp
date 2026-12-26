@@ -44,6 +44,7 @@ void DirectKeyboard::attach(quintptr window, quintptr player)
 
 DirectKeyboard::DirectKeyboard(QObject *parent) : QObject(parent)
 {
+    m_pace.setTimerType(Qt::PreciseTimer);
     m_pace.setSingleShot(true);
     connect(&m_pace, &QTimer::timeout, this, &DirectKeyboard::flush);
     m_deadline.setSingleShot(true);
@@ -173,14 +174,20 @@ void DirectKeyboard::cancel()
 
 void DirectKeyboard::enqueue(const QByteArray &message)
 {
-    if (!ready() || m_queue.size() >= 128)
+    if (!ready())
         return;
+    if (m_queue.size() >= 512 || m_socket.bytesToWrite() > 1024 * 1024) {
+        fail(); // Never silently drop a key pair under sustained backpressure.
+        return;
+    }
     m_queue.enqueue(message);
     flush();
 }
 
 void DirectKeyboard::flush()
 {
+    if (m_pace.isActive())
+        return;
 #ifdef Q_OS_WIN
     const auto host = reinterpret_cast<HWND>(m_host);
     if (!host || GetForegroundWindow() != host || GetFocus() != host
@@ -195,6 +202,7 @@ void DirectKeyboard::flush()
             fail();
             return;
         }
+        m_socket.flush();
         // Android dispatches PASTE asynchronously. Keep the next commit
         // from replacing the clipboard before the app consumes this one.
         if (message.front() == 9)

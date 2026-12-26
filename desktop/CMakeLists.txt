@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(ClearPhone VERSION 0.14.3 LANGUAGES CXX)
+project(ClearPhone VERSION 0.15.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -37,6 +37,7 @@ add_library(clearphone_core STATIC
     src/DirectAudio.h
     src/DirectController.cpp
     src/DirectController.h
+    src/DirectRate.h
     src/DirectKeyboard.cpp
     src/DirectKeyboard.h
     src/MirrorSession.cpp

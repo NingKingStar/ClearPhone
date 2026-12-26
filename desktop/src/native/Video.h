@@ -11,11 +11,12 @@ namespace clearphone::native {
 class Video final : public QObject {
     Q_OBJECT
 public:
-    Video(quintptr window, QTcpSocket *stream, bool software);
+    Video(quintptr window, QTcpSocket *stream, bool software, bool hevc);
     ~Video() override;
     void start(bool printFps);
     void refresh();
 signals:
+    void resetVideo();
     void renderFps(int fps);
     void showWindow(QSize size);
     void frameSize(QSize size, bool hardware);

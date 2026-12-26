@@ -1,8 +1,8 @@
 # ClearPhone 轻投屏
 
-[下载 Windows x64 便携包](https://github.com/NingKingStar/ClearPhone/releases/download/v0.14.3/ClearPhone-Windows-x64-0.14.3.zip) · [English](README.en.md) · [全部版本](https://github.com/NingKingStar/ClearPhone/releases) · [下载 Android 0.12.1 预览 APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Android-0.12.1-preview.apk)
+[下载 Windows x64 便携包](https://github.com/NingKingStar/ClearPhone/releases/download/v0.15.0/ClearPhone-Windows-x64-0.15.0.zip) · [English](README.en.md) · [全部版本](https://github.com/NingKingStar/ClearPhone/releases) · [下载 Android 0.12.1 预览 APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Android-0.12.1-preview.apk)
 
-在 Windows 上查看并操作自己的 Android 手机。ClearPhone 0.14.3 使用 **Qt 6.8 Quick 与 C++20** 重写桌面端，不再依赖 Node.js、Edge、Chrome 或 .NET/C#。直控成功后任务栏只保留投屏窗口，结束直控后自动返回原设置页。本次发布 Windows 便携包和 Android 0.12.4 源码。由于本地 APK 的签名与已发布的 0.12.1 不同，本次不分发新 APK。已安装的安卓端可继续使用。Android 0.12.4 采用「浅铂金 · Liquid Platinum」双端改版界面，继续兼容原有局域网配对与投屏协议，并在没有硬件 H.264 编码器时改用同画质的软件编码。
+在 Windows 上查看并操作自己的 Android 手机。ClearPhone 0.15.0 使用 **Qt 6.8 Quick 与 C++20** 重写桌面端，不再依赖 Node.js、Edge、Chrome 或 .NET/C#。直控成功后任务栏只保留投屏窗口，结束直控后自动返回原设置页。本次发布 Windows 便携包和 Android 0.12.4 源码。由于本地 APK 的签名与已发布的 0.12.1 不同，本次不分发新 APK。已安装的安卓端可继续使用。Android 0.12.4 采用「浅铂金 · Liquid Platinum」双端改版界面，继续兼容原有局域网配对与投屏协议，并在没有硬件 H.264 编码器时改用同画质的软件编码。
 
 桌面端保留了两条主要使用路径：
 
@@ -17,7 +17,7 @@
 
 **实时帧率**。手机直控窗口的原生标题栏显示电脑播放器每秒绘制的新画面数，每秒更新一次。等待统计时显示「—」，静止时可能显示 0 FPS。这个读数与设置的帧率上限、手机刷新率、显示器最终上屏帧数可能不同。稳定和实验内核均支持。可用 `py desktop/tests/replay.py --fps` 验证动态和静止读数。
 
-**原生画质**。直控原生档保留手机当前的输出分辨率，初次显示时尽量利用电脑可用空间。视频仍经 H.264 有损压缩，窗口缩小时会合并像素。30、60、120 帧档的目标码率分别为无线 12、16、24 Mbps，USB 12、24、40 Mbps。其他分辨率沿用 8 Mbps。无线网络不稳定时可适当调低帧率或分辨率。手动连接已保存设备和自动连接时，明确设置过的直控画质和帧率优先于设备旧记录，未设置的项目沿用原记录。
+**原生画质**。直控原生档保留手机当前的输出分辨率，初次显示时尽量利用电脑可用空间。H.264 与 HEVC 均为有损压缩，窗口缩小时会合并像素。30、60、120 帧档的目标码率分别为无线 12、16、24 Mbps，USB 12、24、40 Mbps。其他分辨率沿用 8 Mbps。无线网络不稳定时可适当调低帧率或分辨率。手动连接已保存设备和自动连接时，明确设置过的直控画质和帧率优先于设备旧记录，未设置的项目沿用原记录。
 
 ## 快速开始
 
@@ -27,20 +27,24 @@
 
 ## 手机直控
 
-### 0.14.3 内核选择
+### 0.15.0 内核选择
 
-USB 和无线调试默认继续运行随包的 scrcpy 5.1。另附独立的 C++20 测试播放器 `ClearPhoneNative.exe`。两者共用 Qt 界面、设备管理、键盘与中文输入通道、声音路由策略和原有画质及帧率设置。局域网投屏不受影响。每次直控只启动一个视频播放器。
+从桌面正常启动时，USB 和无线调试默认使用 ClearPhoneNative，与随包稳定播放器共用 scrcpy Server 5.1。缩小窗口时，D3D11 在目标像素范围内采样亮度并适度增强细节，触控坐标沿用同一等比显示区域。播放器只保留最新解码画面，错开短时间内连续到达的帧。隐藏或最小化后仍读取视频包，跳过依赖前帧的解码，恢复时按需请求新画面。声音和手机接管保持可用。局域网投屏不变。
 
-测试前先从托盘完全退出 ClearPhone。在解压目录的 PowerShell 中运行以下命令。关闭这次启动的程序后，正常双击即可恢复稳定内核。选择不会写入设备记录或用户设置。已启用的自动连接仍然生效。
+在「手机直控 → 视频编码」选择 H.264（默认）或 HEVC / H.265。HEVC 视频失败后，在核对过身份的原手机上尝试 H.264。原生播放器仍失败时，再尝试一次稳定播放器。已保存的编码偏好不变。无法核对设备身份或电脑声音转发失败时需要手动重连。
+
+「自适应码率」默认关闭，可在连接前或暂停时更改。关闭时始终使用上方固定值，重连和回退也一致。开启后，画面活跃时通过 ADB 测量手机往返延迟。连续 4 次达到 140 毫秒，每次调整降低固定值的四分之一，最低为固定值的一半。连续 12 次不超过 60 毫秒则逐档恢复，最高为固定值。每次调整后有冷却期。静止或低帧率本身不会触发降质，分辨率和帧率上限不变。调整需要重启播放器，音画会短暂停顿。两项选择均保存在本机。
+
+如需单次使用稳定的 scrcpy 播放器，先从托盘完全退出，在解压目录的 PowerShell 中运行以下命令。下次正常启动恢复原生播放器，设备记录和偏好不变。
 
 ```powershell
-$env:CLEARPHONE_DIRECT_CORE = 'native'
+$env:CLEARPHONE_DIRECT_CORE = 'stable'
 try { Start-Process -FilePath .\ClearPhone.exe } finally { Remove-Item Env:CLEARPHONE_DIRECT_CORE }
 ```
 
 原生内核使用同一 scrcpy Server。自动解码优先 D3D11VA，不可用时可用 FFmpeg 软件解码。开启「降低显卡占用」会直接使用软件解码。播放器缺失、启动或视频路径失败时尝试稳定内核一次。电脑声音使用 Opus 和 Qt 输出，若转发失败会停止直控，请在 Windows 音量合成器中检查 ClearPhoneNative。请勿单独启动辅助程序。
 
-本机合成回放尚不足以证明端到端收益。原生内核只供隔离测试，尚未完成真机全功能验收。详见[测量方法、数据与限制](docs/direct-core.md)。
+详见[测量方法、数据与限制](docs/direct-core.md)。回放只测本地播放器，真机和网络表现可能不同。
 
 在电脑选择「手机直控」，按需刷新设备，设置画质与帧率上限、声音播放，然后开始直控。
 
@@ -55,13 +59,13 @@ try { Start-Process -FilePath .\ClearPhone.exe } finally { Remove-Item Env:CLEAR
 
 ### 我的设备
 
-首次直控时可勾选「记住此设备」和「启动时自动连接」。自动连接只会选择最后标记自动连接的设备，核对已授权的 ADB 身份，并使用保存的连接方式、画质和帧率。主动「结束直控」后，本次启动不再自动重连。点击「忘记」只删除 ClearPhone 的本地偏好，不会撤销 Android 的调试授权。
+首次直控时可勾选「记住此设备」和「启动时自动连接」。自动连接只会选择最后标记自动连接的设备，核对已授权的 ADB 身份，并使用保存的连接方式、画质和帧率。主动「结束直控」后，本次启动不再自动重连。点击「忘记」只删除 ClearPhone 的本地偏好，不会撤销 Android 的调试授权。 已记住且启用自动连接的无线手机，在等待发现或意外断线时，按 1、2、4、8、16 秒的间隔有限重试。已授权的 mDNS 名称和 IP 匹配同一身份时视为一台手机。检测到锁屏会停止自动尝试，解锁后请点击「恢复直控」。主动断开会取消待执行的重试。
 
 ### 声音、锁屏和窗口
 
 在「手机直控 → 首选声音输出」选择「手机」（默认）或「电脑」。新连接、已保存设备和启动时自动连接都使用这个选择。正在直控时，先结束直控，更改选项后重新连接。会话暂停时可更改选项，再点「恢复直控」。
 
-选择「电脑」后，支持转发的手机会停止本地播放，由电脑播放。切回「手机」后，下一次连接不再转发声音。电脑模式要求 scrcpy 成功转发声音，程序会检查当前进程的 Windows 播放会话。转发失败或无法确认输出时，程序会停止直控并提示。若没有听到声音，请检查 Windows 音量合成器中的 scrcpy 和输出设备，或改选「手机」重试。
+选择「电脑」后，支持转发的手机会停止本地播放，由电脑播放。切回「手机」后，下一次连接不再转发声音。电脑模式要求 scrcpy 成功转发声音，程序会检查当前进程的 Windows 播放会话。转发失败或无法确认输出时，程序会停止直控并提示。若没有听到声音，请检查 Windows 音量合成器中的 ClearPhoneNative 或 scrcpy 和输出设备，或改选「手机」重试。
 
 局域网投屏需在手机共享页允许媒体声音并同意 Android 录音权限，再在电脑连接与设置中选择电脑播放。它只处理允许共享的媒体和游戏播放声音，不使用麦克风。旧版手机端只支持手机播放。
 
@@ -136,7 +140,7 @@ powershell -ExecutionPolicy Bypass -File .\desktop\package-windows.ps1
 脚本会构建 Release 程序，调用 `windeployqt` 收集 Qt 运行库和 QML 插件，复制四个 FFmpeg DLL、scrcpy、文档和许可，先对暂存目录执行启动检查，再生成：
 
 ```text
-dist\ClearPhone-Windows-x64-0.14.3.zip
+dist\ClearPhone-Windows-x64-0.15.0.zip
 dist\SHA256SUMS.txt
 ```
 

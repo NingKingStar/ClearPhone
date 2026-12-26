@@ -23,9 +23,31 @@ SamplerState linearClamp : register(s0);
 cbuffer Color : register(b0) {
     float offset, gain, chroma, nv12;
     float redV, greenU, greenV, blueU;
+    float2 pixel;
+    float reduction, reserved;
 };
 float4 ps(Vertex input) : SV_TARGET {
-    float y = (Y.Sample(linearClamp, input.uv).r - offset) * gain;
+    float center = Y.Sample(linearClamp, input.uv).r;
+    float luma = center;
+    if (reduction > 1.05) {
+        // Integrate luma across the destination pixel. Each tap bilinearly
+        // combines four source pixels. Limit detail gain at high contrast.
+        int n = reduction > 4.0 ? 3 : 2;
+        float total = 0, lo = 1, hi = 0;
+        for (int j = 0; j < n; ++j) {
+            for (int i = 0; i < n; ++i) {
+                float2 delta = ((float2(i,j)+0.5)/n-0.5)*pixel;
+                float tap = Y.SampleLevel(linearClamp, input.uv + delta, 0).r;
+                total += tap;
+                lo = min(lo, tap);
+                hi = max(hi, tap);
+            }
+        }
+        float avg = total / (n*n);
+        float detail = clamp((center-avg)*0.16, -0.025, 0.025);
+        luma = lerp(center, clamp(avg+detail, lo, hi), saturate(reduction-1));
+    }
+    float y = (luma - offset) * gain;
     float2 uv = U.Sample(linearClamp, input.uv).rg;
     if (!nv12) uv.y = V.Sample(linearClamp, input.uv).r;
     uv = (uv - 128.0/255.0) * chroma;
@@ -72,7 +94,7 @@ bool Renderer::initialize(HWND window)
     sample.AddressU = sample.AddressV = sample.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
     sample.ComparisonFunc = D3D11_COMPARISON_NEVER;
     D3D11_BUFFER_DESC buffer{};
-    buffer.ByteWidth = sizeof(float) * 8;
+    buffer.ByteWidth = sizeof(float) * 12;
     buffer.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
     return SUCCEEDED(D3DCompile(shader, sizeof(shader)-1, nullptr, nullptr, nullptr, "vs",
                                 "vs_5_0", 0, 0, &vs, nullptr))
@@ -190,11 +212,14 @@ bool Renderer::draw(const AVFrame &frame, QSize area, bool upload)
     }
     const float kg = 1 - kr - kb;
     const bool full = frame.color_range == AVCOL_RANGE_JPEG || frame.format == AV_PIX_FMT_YUVJ420P;
+    const QRect rect = viewport(area, size);
+    if (rect.isEmpty())
+        return true;
     const float matrix[] = {full ? 0.f : 16.f/255, full ? 1.f : 255.f/219,
                             full ? 1.f : 255.f/224, float(nv12),
-                            2*(1-kr), -2*kb*(1-kb)/kg, -2*kr*(1-kr)/kg, 2*(1-kb)};
+                            2*(1-kr), -2*kb*(1-kb)/kg, -2*kr*(1-kr)/kg, 2*(1-kb),
+                            1.f/rect.width(), 1.f/rect.height(), float(frame.width)/rect.width(), 0};
     m_context->UpdateSubresource(m_color.Get(), 0, nullptr, matrix, 0, 0);
-    const QRect rect = viewport(area, size);
     const D3D11_VIEWPORT vp{float(rect.x()), float(rect.y()), float(rect.width()),
                             float(rect.height()), 0, 1};
     if (rect.size() != area) {

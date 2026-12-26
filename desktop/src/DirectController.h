@@ -1,6 +1,8 @@
 #pragma once
 
 #include "ViewerAspect.h"
+#include "DirectRate.h"
+#include <QElapsedTimer>
 
 #include <QDeadlineTimer>
 #include <QObject>
@@ -92,6 +94,11 @@ public:
     Q_INVOKABLE void copyText(const QString &text);
     void setDualScreen(bool dualScreen) { m_dualScreen = dualScreen; }
     void setVideoPreferences(const QString &resolution, int fps);
+    bool adaptive() const { return m_adaptive; }
+    bool hevc() const { return m_hevc; }
+    bool setAdaptive(bool enabled);
+    bool setHevc(bool enabled);
+    void cancelReconnect();
     bool softwareDecoding() const { return m_softwareDecoding; }
     void setSoftwareDecoding(bool enabled) { m_softwareDecoding = enabled; }
     void close();
@@ -135,7 +142,13 @@ private:
                           QString *error) const;
     bool startInternal(const QVariantMap &options, bool resuming = false);
     bool useNative(const QVariantMap &options) const;
-    void retryStable();
+    void restartVideo(int newRate = 0);
+    void applyRate(int rate, int revision);
+    void stopProbe();
+    void probeLatency(int rendered);
+    int fixedRate(const QString &resolution, int fps, const QString &mode) const;
+    void scheduleReconnect(const QString &id);
+    QVariantMap matchingDevice(const QString &mode, const QString &id) const;
     QString decoderArgument() const;
     static int nativeBitRate(int fps, const QString &mode);
     void parseScrcpyLine(const QByteArray &line);
@@ -196,6 +209,14 @@ private:
     bool m_stopping = false;
     bool m_autoBlocked = false;
     bool m_dualScreen = false;
+    bool m_adaptive = false;
+    bool m_hevc = false;
+    DirectRate m_rate;
+    QPointer<QProcess> m_echo;
+    QElapsedTimer m_ping;
+    QTimer m_reconnect;
+    QString m_reconnectId;
+    int m_attempts = 0;
     bool m_softwareDecoding = false;
     bool m_phoneActive = false;
     bool m_switching = false;

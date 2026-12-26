@@ -8,7 +8,7 @@
 namespace clearphone::native {
 
 // scrcpy 5.1, after the four-byte stream codec id. Session records have
-// no payload. Config records must be prepended to the next H.264 access unit.
+// no payload. Config records must be prepended to the next H.264 or HEVC access unit.
 struct Header {
     bool session, config, key;
     quint32 width, height, length;
@@ -47,20 +47,27 @@ inline QByteArray pointerMessage(QSize frame, QSize area, QPoint point, int acti
     if (rect.isEmpty() || ((!action || wheel) && !rect.contains(point)))
         return {};
     point -= rect.topLeft();
-    QByteArray data;
-    QDataStream stream(&data, QIODevice::WriteOnly);
-    if (wheel)
-        stream << quint8(3);
-    else
-        stream << quint8(2) << quint8(action) << qint64(-2);
-    stream << qint32(qBound(0, point.x() * frame.width() / rect.width(), frame.width() - 1))
-           << qint32(qBound(0, point.y() * frame.height() / rect.height(), frame.height() - 1))
-           << quint16(frame.width()) << quint16(frame.height());
+    // Fixed-size network-order packets on the window thread. Avoid a
+    // growing stream and intermediate QBuffer on every drag message.
+    QByteArray data(wheel ? 21 : 32, char(0));
+    auto *out = data.data();
+    if (wheel) {
+        *out++ = 3;
+    } else {
+        *out++ = 2;
+        *out++ = char(action);
+        qToBigEndian<qint64>(-2, out);
+        out += 8;
+    }
+    qToBigEndian<qint32>(qBound(0, point.x() * frame.width() / rect.width(), frame.width() - 1), out);
+    qToBigEndian<qint32>(qBound(0, point.y() * frame.height() / rect.height(), frame.height() - 1), out + 4);
+    qToBigEndian<quint16>(frame.width(), out + 8);
+    qToBigEndian<quint16>(frame.height(), out + 10);
     if (wheel) {
         const auto delta = qBound(-32768, wheel * 2048 / 120, 32767);
-        stream << qint16(horizontal ? delta : 0) << qint16(horizontal ? 0 : delta) << quint32(0);
-    } else {
-        stream << quint16(action == 1 ? 0 : 65535) << quint32(0) << quint32(0);
+        qToBigEndian<qint16>(delta, out + (horizontal ? 12 : 14));
+    } else if (action != 1) {
+        qToBigEndian<quint16>(65535, out + 12);
     }
     return data;
 }

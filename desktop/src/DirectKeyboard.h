@@ -5,6 +5,8 @@
 #include <QTimer>
 #include <QQueue>
 
+class ClearPhoneTests;
+
 namespace clearphone {
 
 // One control-only scrcpy connection per viewer. No second audio/video capture.
@@ -21,6 +23,7 @@ public:
     void text(const QString &text, bool paste = false);
     void key(int key, int modifiers);
     void cancel();
+    bool pending() const { return m_pace.isActive() || !m_queue.isEmpty() || m_socket.bytesToWrite() > 0; }
     bool ready() const { return m_state == Ready; }
     bool hasFailed() const { return m_state == Failed; }
 
@@ -29,6 +32,7 @@ signals:
     void failed();
 
 private:
+    friend class ::ClearPhoneTests;
     void connectSocket();
     void readStatus();
     void fail();

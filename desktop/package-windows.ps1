@@ -2,7 +2,7 @@ param(
     [string]$QtDir = 'C:\Qt\6.8.3\msvc2022_64',
     [string]$BuildDir = (Join-Path $PSScriptRoot 'build'),
     [string]$OutputDir = (Join-Path (Split-Path $PSScriptRoot -Parent) 'dist'),
-    [string]$Version = '0.14.3',
+    [string]$Version = '0.15.0',
     [string]$AndroidApk = '',
     [string]$CMake = '',
     [switch]$SkipBuild,
@@ -133,7 +133,7 @@ foreach ($file in 'README.md', 'README.en.md', 'LICENSE') {
 $licenseDir = Join-Path $resolvedStage 'licenses'
 $docsDir = Join-Path $resolvedStage 'docs'
 New-Item -ItemType Directory -Path $docsDir -Force | Out-Null
-foreach ($file in 'direct-core.md', 'direct-core.en.md', 'direct-core.csv', 'direct-core-package.csv') {
+foreach ($file in 'direct-core.md', 'direct-core.en.md', 'direct-core.csv', 'direct-core-package.csv', 'direct-core-0.15.csv') {
     Copy-Item -LiteralPath (Join-Path $repoRoot "docs\$file") -Destination $docsDir
 }
 New-Item -ItemType Directory -Path $licenseDir -Force | Out-Null

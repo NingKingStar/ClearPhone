@@ -90,6 +90,8 @@ AppController::AppController(QObject *parent)
     const QString directAudio =
         settings.value(QStringLiteral("direct/audio"), QStringLiteral("phone")).toString();
     m_direct.setAudioPreference(directAudio);
+    m_direct.setAdaptive(settings.value("direct/adaptive", false).toBool());
+    m_direct.setHevc(settings.value("direct/hevc", false).toBool());
     m_direct.setSoftwareDecoding(settings.value(QStringLiteral("direct/softwareDecoding"), false).toBool());
     m_direct.setDualScreen(m_dualScreen);
     m_mirror.setQualitySetting(quality);
@@ -101,6 +103,10 @@ AppController::AppController(QObject *parent)
     });
     connect(&m_direct, &DirectController::message, this, [this](const QString &text) {
         setNotice(text);
+    });
+    connect(&m_mirror, &MirrorSession::stateChanged, this, [this] {
+        if (m_mirror.state() != "disconnected")
+            m_direct.cancelReconnect();
     });
     connect(&m_mirror, &MirrorSession::notice, this, [this](const QString &text) {
         setNotice(text);
@@ -124,7 +130,7 @@ AppController::~AppController()
 QString AppController::version() const
 {
     return QCoreApplication::applicationVersion().isEmpty()
-        ? QStringLiteral("0.14.3")
+        ? QStringLiteral("0.15.0")
         : QCoreApplication::applicationVersion();
 }
 
@@ -259,6 +265,24 @@ void AppController::setDirectFps(int fps)
     QSettings settings(dataFile(QStringLiteral("settings.ini")), QSettings::IniFormat);
     settings.setValue(QStringLiteral("direct/fps"), fps);
     m_direct.setVideoPreferences(settings.contains("direct/quality") ? m_directQuality : QString(), fps);
+    emit directSettingsChanged();
+}
+
+void AppController::setDirectAdaptive(bool enabled)
+{
+    if (directAdaptive() == enabled || !m_direct.setAdaptive(enabled))
+        return;
+    QSettings settings(dataFile(QStringLiteral("settings.ini")), QSettings::IniFormat);
+    settings.setValue("direct/adaptive", enabled);
+    emit directSettingsChanged();
+}
+
+void AppController::setDirectHevc(bool enabled)
+{
+    if (directHevc() == enabled || !m_direct.setHevc(enabled))
+        return;
+    QSettings settings(dataFile(QStringLiteral("settings.ini")), QSettings::IniFormat);
+    settings.setValue("direct/hevc", enabled);
     emit directSettingsChanged();
 }
 

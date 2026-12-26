@@ -9,6 +9,7 @@
 #include <QRandomGenerator>
 #include <QTcpSocket>
 #include <QThread>
+#include <utility>
 #include <windows.h>
 #include <windowsx.h>
 
@@ -74,8 +75,20 @@ struct Window {
     bool ctrl = false, shift = false;
     Video *video = nullptr;
 
+    QSize client;
+    QByteArray pendingMove;
+
+    void flushMove()
+    {
+        if (!pendingMove.isEmpty()) {
+            const auto last = std::exchange(pendingMove, QByteArray());
+            send(last);
+        }
+    }
+
     void send(const QByteArray &data)
     {
+        flushMove();
         if (data.isEmpty())
             return;
         if (control.bytesToWrite() > 65536 || control.write(data) != data.size())
@@ -87,14 +100,19 @@ struct Window {
     LRESULT dispatch(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
     {
         auto pointer = [&](int action, int wheel = 0) {
-            RECT bounds{};
-            GetClientRect(hwnd, &bounds);
+            if (client.isEmpty())
+                return false;
             POINT point{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
             if (wheel)
                 ScreenToClient(hwnd, &point);
-            auto bytes = pointerMessage(frame, {bounds.right, bounds.bottom}, {point.x, point.y},
+            auto bytes = pointerMessage(frame, client, {point.x, point.y},
                                         action, wheel, msg == WM_MOUSEHWHEEL);
-            send(bytes);
+            // Only supersede unsent motion when the socket is backed up.
+            // All boundaries (including capture loss) flush the last move.
+            if (action == 2 && control.bytesToWrite() >= 256)
+                pendingMove = bytes;
+            else
+                send(bytes);
             return !bytes.isEmpty();
         };
         switch (msg) {
@@ -103,8 +121,14 @@ struct Window {
             return 0;
         case WM_ERASEBKGND:
             return 1;
-        case WM_SHOWWINDOW:
         case WM_SIZE:
+            if (LOWORD(l) && HIWORD(l))
+                client = QSize(LOWORD(l), HIWORD(l));
+            [[fallthrough]];
+        case WM_SHOWWINDOW:
+            if (msg == WM_SHOWWINDOW && !w && dragging)
+                SendMessageW(hwnd, WM_CANCELMODE, 0, 0);
+            [[fallthrough]];
         case WM_APP + 71:
             if (video)
                 QMetaObject::invokeMethod(video, &Video::refresh, Qt::QueuedConnection);
@@ -124,10 +148,11 @@ struct Window {
                 pointer(2);
             return 0;
         case WM_LBUTTONUP:
+        case WM_CANCELMODE:
         case WM_CAPTURECHANGED:
             if (dragging) {
                 dragging = false;
-                if (msg == WM_CAPTURECHANGED) {
+                if (msg != WM_LBUTTONUP) {
                     POINT pt{};
                     GetCursorPos(&pt);
                     ScreenToClient(hwnd, &pt);
@@ -196,6 +221,7 @@ int main(int argc, char **argv)
     const int size = option(args, "--max-size=").toInt();
     const auto rateOption = option(args, "--video-bit-rate=");
     const int bitRate = rateOption.isEmpty() ? 8000000 : rateOption.toInt();
+    const bool hevc = args.contains("--video-codec=h265");
     const bool audio = args.contains("--require-audio");
     if (!port || args.value(1) != "-s" || serial.isEmpty() || adb.isEmpty() || jar.isEmpty()
         || fps <= 0 || fps > 120 || size < 0 || size > 16384 || bitRate <= 0)
@@ -215,7 +241,7 @@ int main(int argc, char **argv)
         return 3;
     server.start(adb, {"-s", serial, "shell", "-T", "CLASSPATH=" + remote, "app_process",
                        "/", "com.genymobile.scrcpy.Server", "5.1", "scid=" + id,
-                       "tunnel_forward=true", "send_device_meta=false", "video_codec=h264",
+                       "tunnel_forward=true", "send_device_meta=false", hevc ? "video_codec=h265" : "video_codec=h264",
                        "audio_source=output", "audio_codec=opus", audio ? "audio=true" : "audio=false",
                        "control=true", "clipboard_autosync=false", "downsize_on_error=false",
                        "power_on=false", "max_fps=" + QString::number(fps),
@@ -242,8 +268,15 @@ int main(int argc, char **argv)
     if (!hwnd)
         return 3;
     QThread worker;
-    auto *video = new Video(quintptr(hwnd), stream.release(), args.contains("--hwdec=disabled"));
+    auto *video = new Video(quintptr(hwnd), stream.release(), args.contains("--hwdec=disabled"), hevc);
     window.video = video;
+    QObject::connect(&window.control, &QTcpSocket::bytesWritten, &app, [&] {
+        if (window.control.bytesToWrite() < 256)
+            window.flushMove();
+    });
+    QObject::connect(video, &Video::resetVideo, &app, [&] {
+        window.send(QByteArray(1, char(17))); // scrcpy 5.1 TYPE_RESET_VIDEO
+    });
     video->moveToThread(&worker);
     QObject::connect(&worker, &QThread::started, video, [video, printFps = args.contains("--print-fps")] {
         video->start(printFps);
