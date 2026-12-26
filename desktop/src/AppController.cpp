@@ -87,6 +87,7 @@ AppController::AppController(QObject *parent)
     const QString directAudio =
         settings.value(QStringLiteral("direct/audio"), QStringLiteral("phone")).toString();
     m_direct.setAudioPreference(directAudio);
+    m_direct.setSoftwareDecoding(settings.value(QStringLiteral("direct/softwareDecoding"), false).toBool());
     m_direct.setDualScreen(m_dualScreen);
     m_mirror.setQualitySetting(quality);
     m_mirror.setFpsLimit(fps);
@@ -120,7 +121,7 @@ AppController::~AppController()
 QString AppController::version() const
 {
     return QCoreApplication::applicationVersion().isEmpty()
-        ? QStringLiteral("0.13.8")
+        ? QStringLiteral("0.13.9")
         : QCoreApplication::applicationVersion();
 }
 
@@ -253,6 +254,16 @@ void AppController::setDirectFps(int fps)
     m_directFps = fps;
     QSettings settings(dataFile(QStringLiteral("settings.ini")), QSettings::IniFormat);
     settings.setValue(QStringLiteral("direct/fps"), fps);
+    emit directSettingsChanged();
+}
+
+void AppController::setDirectSoftwareDecoding(bool enabled)
+{
+    if (directSoftwareDecoding() == enabled)
+        return;
+    m_direct.setSoftwareDecoding(enabled);
+    QSettings settings(dataFile(QStringLiteral("settings.ini")), QSettings::IniFormat);
+    settings.setValue(QStringLiteral("direct/softwareDecoding"), enabled);
     emit directSettingsChanged();
 }
 

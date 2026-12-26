@@ -1041,6 +1041,11 @@ bool DirectController::start(const QVariantMap &options)
     return started;
 }
 
+QString DirectController::decoderArgument() const
+{
+    return m_softwareDecoding ? QStringLiteral("--hwdec=disabled") : QStringLiteral("--hwdec=auto");
+}
+
 bool DirectController::startInternal(const QVariantMap &options, bool resuming)
 {
     if (!m_available) {
@@ -1161,6 +1166,7 @@ bool DirectController::startInternal(const QVariantMap &options, bool resuming)
               << QStringLiteral("--window-title=") + m_scrcpyTitle
               << QStringLiteral("--shortcut-mod=rctrl")
               << QStringLiteral("--render-fit=letterbox")
+              << decoderArgument()
               << QStringLiteral("--max-fps=") + QString::number(fps)
               << QStringLiteral("--print-fps")
               << QStringLiteral("--verbosity=info");

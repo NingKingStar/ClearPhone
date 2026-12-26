@@ -399,13 +399,6 @@ ApplicationWindow {
                                 height: 6
                                 radius: 3
                                 color: root.statusColor
-
-                                SequentialAnimation on opacity {
-                                    running: root.activeState && !root.pausedState
-                                    loops: Animation.Infinite
-                                    NumberAnimation { from: 1; to: 0.42; duration: 1300; easing.type: Easing.InOutQuad }
-                                    NumberAnimation { from: 0.42; to: 1; duration: 1300; easing.type: Easing.InOutQuad }
-                                }
                             }
 
                             Text {

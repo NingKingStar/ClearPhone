@@ -1084,6 +1084,30 @@ Item {
 
                             Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: "#1312151C" }
 
+                            RowLayout {
+                                Layout.fillWidth: true
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 2
+                                    Text { text: "降低显卡占用"; color: "#12151C"; font.pixelSize: 13; font.weight: Font.DemiBold }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: "开启后下次连接用 CPU 解码，处理器负载会增加"
+                                        color: "#848B99"
+                                        font.pixelSize: 11
+                                        wrapMode: Text.WordWrap
+                                    }
+                                }
+                                CpToggle {
+                                    objectName: "directSoftwareDecodingToggle"
+                                    Accessible.name: "降低显卡占用"
+                                    checked: app.directSoftwareDecoding
+                                    onToggled: app.directSoftwareDecoding = checked
+                                }
+                            }
+
+                            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: "#1312151C" }
+
                             ColumnLayout {
                                 Layout.fillWidth: true
                                 spacing: 8

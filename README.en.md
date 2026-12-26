@@ -1,8 +1,8 @@
 # ClearPhone
 
-[Download for Windows x64](https://github.com/NingKingStar/ClearPhone/releases/download/v0.13.8/ClearPhone-Windows-x64-0.13.8.zip) · [中文](README.md) · [All releases](https://github.com/NingKingStar/ClearPhone/releases) · [Download Android 0.12.1 preview APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Android-0.12.1-preview.apk)
+[Download for Windows x64](https://github.com/NingKingStar/ClearPhone/releases/download/v0.13.9/ClearPhone-Windows-x64-0.13.9.zip) · [中文](README.md) · [All releases](https://github.com/NingKingStar/ClearPhone/releases) · [Download Android 0.12.1 preview APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Android-0.12.1-preview.apk)
 
-View and control your own Android phone on Windows. ClearPhone 0.13.8 uses **Qt 6.8 Quick and C++20** and no longer depends on Node.js, Edge, Chrome, or .NET/C#. During direct control, only the viewer appears on the taskbar. Ending the session restores the original setup page. This release includes the Windows portable build and Android 0.12.4 source. The local APK signature differs from the published 0.12.1 signature, so no new APK is distributed. Existing Android installations can continue to be used. Android 0.12.4 introduces the shared Liquid Platinum redesign, remains compatible with the existing LAN pairing and mirroring protocol, and falls back to software encoding at the same quality when a hardware H.264 encoder is unavailable.
+View and control your own Android phone on Windows. ClearPhone 0.13.9 uses **Qt 6.8 Quick and C++20** and no longer depends on Node.js, Edge, Chrome, or .NET/C#. During direct control, only the viewer appears on the taskbar. Ending the session restores the original setup page. This release includes the Windows portable build and Android 0.12.4 source. The local APK signature differs from the published 0.12.1 signature, so no new APK is distributed. Existing Android installations can continue to be used. Android 0.12.4 introduces the shared Liquid Platinum redesign, remains compatible with the existing LAN pairing and mirroring protocol, and falls back to software encoding at the same quality when a hardware H.264 encoder is unavailable.
 
 The desktop app keeps two main workflows:
 
@@ -10,6 +10,8 @@ The desktop app keeps two main workflows:
 - **LAN mirroring**: does not require ADB. It supports nearby discovery, QR or pairing codes, pasting a phone CP02 pairing code, trusted devices, touch input, synchronized audio, lock recovery, and a 90-second connection retry window.
 
 The desktop and Android apps share the **Liquid Platinum** visual and interaction system: a silver-mist device stage, white hairline parameter panels, and anodized obsidian primary actions; the video viewer and scanner use a low-reflection dark stage. Simulated keys sit flush directly below the phone picture with the exact same width, with no gap and without covering it. The Android home screen separates nearby computers, touch and accessibility permissions, and fallback connection entries, while quality, frame rate, audio, and diagnostics live in bottom sheets. The 34-pixel-high navigation bar uses logical pixels and shows icons with labels on hover.
+
+Enable “降低显卡占用” (Reduce GPU usage) in Direct control to decode video on the CPU starting with the next USB or wireless debugging connection. The GPU still renders the picture. This computer remembers the setting for automatic connections and retries. Resolution and frame rate limits stay unchanged. If playback stutters at high resolutions or frame rates, turn the switch off and reconnect to restore automatic decoding.
 
 ## Quick start
 
@@ -113,7 +115,7 @@ powershell -ExecutionPolicy Bypass -File .\desktop\package-windows.ps1
 The script builds Release, runs `windeployqt` to collect Qt runtime libraries and QML plugins, copies the four FFmpeg DLLs, scrcpy, documentation, and licenses, performs a startup check on the staged files, and then produces:
 
 ```text
-dist\ClearPhone-Windows-x64-0.13.8.zip
+dist\ClearPhone-Windows-x64-0.13.9.zip
 dist\SHA256SUMS.txt
 ```
 

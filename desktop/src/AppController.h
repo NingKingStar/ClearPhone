@@ -22,6 +22,8 @@ class AppController : public QObject {
                    NOTIFY directSettingsChanged)
     Q_PROPERTY(int directFps READ directFps WRITE setDirectFps
                    NOTIFY directSettingsChanged)
+    Q_PROPERTY(bool directSoftwareDecoding READ directSoftwareDecoding WRITE setDirectSoftwareDecoding
+                   NOTIFY directSettingsChanged)
     Q_PROPERTY(QString directAudio READ directAudio WRITE setDirectAudio
                    NOTIFY directSettingsChanged)
     Q_PROPERTY(QString version READ version CONSTANT)
@@ -42,6 +44,8 @@ public:
     void setDirectQuality(const QString &quality);
     int directFps() const { return m_directFps; }
     void setDirectFps(int fps);
+    bool directSoftwareDecoding() const { return m_direct.softwareDecoding(); }
+    void setDirectSoftwareDecoding(bool enabled);
     QString directAudio() const { return m_direct.audioPreference(); }
     void setDirectAudio(const QString &audio);
     QString version() const;

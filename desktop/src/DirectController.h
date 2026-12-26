@@ -91,6 +91,8 @@ public:
     Q_INVOKABLE void sendNav(const QString &action);
     Q_INVOKABLE void copyText(const QString &text);
     void setDualScreen(bool dualScreen) { m_dualScreen = dualScreen; }
+    bool softwareDecoding() const { return m_softwareDecoding; }
+    void setSoftwareDecoding(bool enabled) { m_softwareDecoding = enabled; }
     void close();
 
 signals:
@@ -130,6 +132,7 @@ private:
     bool selectedEndpoint(const QString &raw, QString *ip, quint16 *port,
                           QString *error) const;
     bool startInternal(const QVariantMap &options, bool resuming = false);
+    QString decoderArgument() const;
     void parseScrcpyLine(const QByteArray &line);
     void checkPlayback();
     void failAudio();
@@ -180,6 +183,7 @@ private:
     bool m_stopping = false;
     bool m_autoBlocked = false;
     bool m_dualScreen = false;
+    bool m_softwareDecoding = false;
     bool m_phoneActive = false;
     bool m_switching = false;
     bool m_displayGuardArmed = false;

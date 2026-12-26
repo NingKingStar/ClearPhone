@@ -1,8 +1,8 @@
 # ClearPhone 轻投屏
 
-[下载 Windows x64 便携包](https://github.com/NingKingStar/ClearPhone/releases/download/v0.13.8/ClearPhone-Windows-x64-0.13.8.zip) · [English](README.en.md) · [全部版本](https://github.com/NingKingStar/ClearPhone/releases) · [下载 Android 0.12.1 预览 APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Android-0.12.1-preview.apk)
+[下载 Windows x64 便携包](https://github.com/NingKingStar/ClearPhone/releases/download/v0.13.9/ClearPhone-Windows-x64-0.13.9.zip) · [English](README.en.md) · [全部版本](https://github.com/NingKingStar/ClearPhone/releases) · [下载 Android 0.12.1 预览 APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Android-0.12.1-preview.apk)
 
-在 Windows 上查看并操作自己的 Android 手机。ClearPhone 0.13.8 使用 **Qt 6.8 Quick 与 C++20** 重写桌面端，不再依赖 Node.js、Edge、Chrome 或 .NET/C#。直控成功后任务栏只保留投屏窗口，结束直控后自动返回原设置页。本次发布 Windows 便携包和 Android 0.12.4 源码。由于本地 APK 的签名与已发布的 0.12.1 不同，本次不分发新 APK。已安装的安卓端可继续使用。Android 0.12.4 采用「浅铂金 · Liquid Platinum」双端改版界面，继续兼容原有局域网配对与投屏协议，并在没有硬件 H.264 编码器时改用同画质的软件编码。
+在 Windows 上查看并操作自己的 Android 手机。ClearPhone 0.13.9 使用 **Qt 6.8 Quick 与 C++20** 重写桌面端，不再依赖 Node.js、Edge、Chrome 或 .NET/C#。直控成功后任务栏只保留投屏窗口，结束直控后自动返回原设置页。本次发布 Windows 便携包和 Android 0.12.4 源码。由于本地 APK 的签名与已发布的 0.12.1 不同，本次不分发新 APK。已安装的安卓端可继续使用。Android 0.12.4 采用「浅铂金 · Liquid Platinum」双端改版界面，继续兼容原有局域网配对与投屏协议，并在没有硬件 H.264 编码器时改用同画质的软件编码。
 
 桌面端保留了两条主要使用路径：
 
@@ -10,6 +10,8 @@
 - **局域网投屏**：不要求开启 ADB。支持附近发现、二维码或配对码、粘贴手机 CP02 配对码、可信设备、触控、同步声音、锁屏恢复和 90 秒断线重连。
 
 电脑端和 Android 端统一采用「浅铂金 · Liquid Platinum」视觉与交互：银雾灰设备陈列台、白色发丝线参数面板和阳极氧化黑曜石主按钮；视频观看器与扫码取景使用低反光暗色舞台。模拟按键紧贴手机画面正下方并与其左右等宽对齐，不留间隙、不遮挡画面。Android 首页将附近电脑、触控与无障碍权限、备用连接入口分层呈现，画质、帧率、声音和诊断集中在底部弹层。底栏高度为 34 个逻辑像素，仅显示图标，悬停可查看按键名称。
+
+在「手机直控」中开启「降低显卡占用」，下次通过 USB 或无线调试连接时将由 CPU 解码视频，显卡仍负责显示。设置保存在这台电脑上，对自动连接和重连同样生效。画质和帧率上限保持不变。若高分辨率或高帧率下出现卡顿，可关闭开关并重新连接，恢复默认的自动解码。
 
 ## 快速开始
 
@@ -113,7 +115,7 @@ powershell -ExecutionPolicy Bypass -File .\desktop\package-windows.ps1
 脚本会构建 Release 程序，调用 `windeployqt` 收集 Qt 运行库和 QML 插件，复制四个 FFmpeg DLL、scrcpy、文档和许可，先对暂存目录执行启动检查，再生成：
 
 ```text
-dist\ClearPhone-Windows-x64-0.13.8.zip
+dist\ClearPhone-Windows-x64-0.13.9.zip
 dist\SHA256SUMS.txt
 ```
 

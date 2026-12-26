@@ -1313,10 +1313,15 @@ void ClearPhoneTests::videoFrameQml()
 void ClearPhoneTests::directSettingsQml()
 {
     QTemporaryDir directory;
-    const bool directoryValid = directory.isValid();
+    QVERIFY(directory.isValid());
     const QByteArray previousLocalAppData = qgetenv("LOCALAPPDATA");
-    if (directoryValid)
-        qputenv("LOCALAPPDATA", directory.path().toUtf8());
+    const auto restore = qScopeGuard([previousLocalAppData] {
+        if (previousLocalAppData.isNull())
+            qunsetenv("LOCALAPPDATA");
+        else
+            qputenv("LOCALAPPDATA", previousLocalAppData);
+    });
+    qputenv("LOCALAPPDATA", directory.path().toUtf8());
 
     QQuickView::Status qmlStatus = QQuickView::Error;
     QString qmlErrors;
@@ -1351,6 +1356,14 @@ void ClearPhoneTests::directSettingsQml()
                 setup, QStringLiteral("directAudioSegment"));
             auto *dualScreenControl = findQuickItemByObjectName(
                 setup, QStringLiteral("directDualScreenSegment"));
+            auto *decoder = findQuickItemByObjectName(
+                setup, QStringLiteral("directSoftwareDecodingToggle"));
+            QVERIFY(decoder);
+            QVERIFY(!decoder->property("checked").toBool());
+            QCOMPARE(controller.direct()->decoderArgument(), QStringLiteral("--hwdec=auto"));
+            QVERIFY(QMetaObject::invokeMethod(decoder, "click"));
+            QVERIFY(controller.directSoftwareDecoding());
+            QCOMPARE(controller.direct()->decoderArgument(), QStringLiteral("--hwdec=disabled"));
             if (setup && qualityControl && fpsControl && audioControl && dualScreenControl) {
                 QVERIFY(QMetaObject::invokeMethod(
                     qualityControl, "selected", Q_ARG(int, 4)));
@@ -1372,13 +1385,13 @@ void ClearPhoneTests::directSettingsQml()
             }
         }
     }
-    if (previousLocalAppData.isEmpty())
-        qunsetenv("LOCALAPPDATA");
-    else
-        qputenv("LOCALAPPDATA", previousLocalAppData);
-
-    QVERIFY(directoryValid);
     QVERIFY2(qmlStatus == QQuickView::Ready, qPrintable(qmlErrors));
+    {
+        AppController restored;
+        QVERIFY(restored.directSoftwareDecoding());
+        restored.setDirectSoftwareDecoding(false);
+        QCOMPARE(restored.direct()->decoderArgument(), QStringLiteral("--hwdec=auto"));
+    }
     QCOMPARE(quality, QStringLiteral("720p"));
     QCOMPARE(fps, 30);
     QCOMPARE(audio, QStringLiteral("pc"));
