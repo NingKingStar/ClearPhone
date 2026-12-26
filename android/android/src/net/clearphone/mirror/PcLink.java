@@ -39,8 +39,7 @@ final class PcLink {
     private long bytes, last, delay;
     private String encoder;
     private MediaCodec codec;
-    private AudioTrack audio;
-    private volatile long videoTime;
+    private final PcAudio audio;
     private byte[] file;
     private int offset;
     private String name;
@@ -55,6 +54,9 @@ final class PcLink {
         offer = address;
         options = settings;
         this.notice = notice;
+        audio = new PcAudio(AudioOutput::new, SystemClock::elapsedRealtime,
+                            message -> android.util.Log.i("PcAudio", message),
+                            () -> post(() -> notice.accept("电脑声音播放失败，请断开后重连")));
         prefs = a.getSharedPreferences("pc-hosts", 0);
     }
     static JSONObject json(Object... fields) {
@@ -162,6 +164,7 @@ final class PcLink {
     }
     void close() {
         closed = true;
+        audio.close();
         Socket s = socket;
         if (s != null)
             new Thread(() -> {
@@ -292,6 +295,8 @@ final class PcLink {
                     }
                     tls.setSoTimeout(6000);
                     active = true;
+                    if (options.optBoolean("audio"))
+                        audio.prepare();
                     new Thread(() -> write(out), "pc-writer").start();
                     post(() -> ui.connected(this));
                     last = SystemClock.elapsedRealtime();
@@ -314,8 +319,6 @@ final class PcLink {
         } finally {
             close();
             stopDecoder();
-            if (audio != null)
-                audio.release();
             surface.release();
             String text = reason;
             ui.runOnUiThread(() -> {
@@ -324,10 +327,29 @@ final class PcLink {
             });
         }
     }
+    static final class AudioOutput implements PcAudio.Sink {
+        private final AudioTrack track = startAudio();
+
+        @Override
+        public int write(byte[] data, int offset, int length) {
+            return track.write(data, offset, length, AudioTrack.WRITE_NON_BLOCKING);
+        }
+
+        @Override
+        public void close() {
+            try {
+                track.pause();
+                track.flush();
+            } finally {
+                track.release();
+            }
+        }
+    }
+
     static AudioTrack startAudio() {
         int min = AudioTrack.getMinBufferSize(48000, AudioFormat.CHANNEL_OUT_STEREO,
                                               AudioFormat.ENCODING_PCM_16BIT);
-        // Keep the existing jitter allowance. Only request a faster output path.
+        // Keep the original allocation for routes that need the full buffer.
         int bytes = Math.max(11520, min);
         AudioTrack track = null;
         try {
@@ -345,6 +367,12 @@ final class PcLink {
                         .setTransferMode(AudioTrack.MODE_STREAM)
                         .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
                         .build();
+            // Leave room for short-write retries without stacking a full extra
+            // software queue on top of a large low-latency output buffer.
+            int target = 48 * 80;
+            if (track.getPerformanceMode() == AudioTrack.PERFORMANCE_MODE_LOW_LATENCY
+                && track.getBufferSizeInFrames() > target && track.setBufferSizeInFrames(target) < 0)
+                android.util.Log.w("PcAudio", "Using device buffer size");
             track.play();
             return track;
         } catch (UnsupportedOperationException | IllegalArgumentException | IllegalStateException e) {
@@ -422,7 +450,8 @@ final class PcLink {
         case 'V':
             if (codec == null || data.length < 10)
                 throw new IOException();
-            videoTime = ByteBuffer.wrap(data, 1, 8).getLong();
+            long videoTime = ByteBuffer.wrap(data, 1, 8).getLong();
+            audio.video(videoTime);
             int slot = codec.dequeueInputBuffer(50000);
             if (slot < 0)
                 throw new IOException("解码器拥塞");
@@ -430,14 +459,11 @@ final class PcLink {
             codec.queueInputBuffer(slot, 0, data.length - 9, videoTime * 1000, 0);
             break;
         case 'A':
-            if (!options.optBoolean("audio") || data.length < 13)
+            if (!options.optBoolean("audio"))
                 return;
-            long pts = ByteBuffer.wrap(data, 1, 8).getLong();
-            if (pts + 120 < videoTime)
-                return;
-            if (audio == null)
-                audio = startAudio();
-            audio.write(data, 9, data.length - 9, AudioTrack.WRITE_NON_BLOCKING);
+            if (data.length < PcAudio.HEADER)
+                throw new IOException("声音数据头不完整");
+            audio.offer(data, ByteBuffer.wrap(data, 1, 8).getLong());
             break;
         case 'F':
             if (file == null || data.length - 1 > file.length - offset)
