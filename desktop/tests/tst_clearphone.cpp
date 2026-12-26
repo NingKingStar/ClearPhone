@@ -403,6 +403,7 @@ class ClearPhoneTests : public QObject {
 
 private slots:
     void pcControl();
+    void pcMicrophonePcm();
     void pairingCodes();
     void packetStream();
     void deviceStore();
@@ -440,6 +441,33 @@ private slots:
     void directEmulatorPolicy();
     void directRecentsOnDevice();
 };
+
+void ClearPhoneTests::pcMicrophonePcm()
+{
+    QAudioFormat format;
+    format.setSampleRate(48000);
+    format.setChannelCount(1);
+    format.setSampleFormat(QAudioFormat::Int16);
+    const auto samples = QByteArray::fromHex("008000000040ff7f");
+    QCOMPARE(pc::microphonePcm(samples, format), samples);
+    format.setChannelCount(2);
+    QCOMPARE(pc::microphonePcm(samples, format), QByteArray::fromHex("008000800000000000400040ff7fff7f"));
+    format.setSampleFormat(QAudioFormat::Float);
+    const auto floats = QByteArray::fromHex("000080bf000000000000003f00fe7f3f");
+    QByteArray stereo;
+    for (int i = 0; i < floats.size(); i += 4)
+        stereo += floats.mid(i, 4).repeated(2);
+    QCOMPARE(pc::microphonePcm(samples, format), stereo);
+    format.setChannelCount(1);
+    QCOMPARE(pc::microphonePcm(samples, format), floats);
+    QVERIFY(pc::microphonePcm(samples.left(3), format).isEmpty());
+    QVERIFY(pc::microphonePcm(QByteArray(4098, 0), format).isEmpty());
+    format.setSampleRate(44100);
+    QVERIFY(pc::microphonePcm(samples, format).isEmpty());
+    format.setSampleRate(48000);
+    format.setChannelCount(6);
+    QVERIFY(pc::microphonePcm(samples, format).isEmpty());
+}
 
 void ClearPhoneTests::pcControl()
 {

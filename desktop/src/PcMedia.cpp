@@ -3,6 +3,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QScopeGuard>
+#include <QtEndian>
 #include <windows.h>
 #include <d3d11.h>
 #include <timeapi.h>
@@ -19,6 +20,35 @@ extern "C" {
 using Microsoft::WRL::ComPtr;
 using namespace std::chrono;
 namespace pc {
+
+// The phone always sends 48 kHz signed 16-bit little-endian mono PCM.
+// Windows shared endpoints can advertise only stereo floating-point samples.
+QByteArray microphonePcm(const QByteArray &mono, const QAudioFormat &output) {
+    const int channels = output.channelCount();
+    const auto type = output.sampleFormat();
+    if (output.sampleRate() != 48000 || (channels != 1 && channels != 2) ||
+        (type != QAudioFormat::Int16 && type != QAudioFormat::Float) ||
+        mono.isEmpty() || mono.size() > 4096 || mono.size() % 2)
+        return {};
+    if (type == QAudioFormat::Int16 && channels == 1)
+        return mono;
+    const int stride = output.bytesPerSample();
+    QByteArray pcm(mono.size() / 2 * output.bytesPerFrame(), Qt::Uninitialized);
+    char *dst = pcm.data();
+    for (int i = 0; i < mono.size(); i += 2) {
+        const char *src = mono.constData() + i;
+        if (type == QAudioFormat::Float) {
+            float sample = qFromLittleEndian<qint16>(src) / 32768.0f;
+            memcpy(dst, &sample, sizeof(sample));
+        } else {
+            memcpy(dst, src, 2);
+        }
+        if (channels == 2)
+            memcpy(dst + stride, dst, stride);
+        dst += stride * channels;
+    }
+    return pcm;
+}
 
 bool unlocked() {
     HDESK desk = OpenInputDesktop(0, FALSE, DESKTOP_READOBJECTS);

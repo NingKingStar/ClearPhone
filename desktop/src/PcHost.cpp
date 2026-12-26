@@ -381,15 +381,7 @@ struct PcHost::State {
                     return end("未授权");
             } else if (stage == Active && writable) {
                 if (type == 'M' && micSink && body.size() <= 4096 && body.size() % 2 == 0) {
-                    if (mic->format().channelCount() == 2) {
-                        QByteArray stereo(body.size() * 2, Qt::Uninitialized);
-                        for (int i = 0; i < body.size(); i += 2) {
-                            memcpy(stereo.data() + 2 * i, body.constData() + i, 2);
-                            memcpy(stereo.data() + 2 * i + 2, body.constData() + i, 2);
-                        }
-                        micSink->write(stereo);
-                    } else
-                        micSink->write(body);
+                    micSink->write(pc::microphonePcm(body, mic->format()));
                 }
                 if (type == 'F' && !filename.isEmpty())
                     receive(body);
@@ -438,15 +430,21 @@ struct PcHost::State {
         input = std::make_unique<pc::Input>();
         if (writable && micDevice.currentIndex() > 0) {
             QAudioFormat f;
-            f.setChannelCount(1);
             f.setSampleRate(48000);
-            f.setSampleFormat(QAudioFormat::Int16);
-            auto output = micDevice.currentData().value<QAudioDevice>();
-            if (!output.isFormatSupported(f))
-                f.setChannelCount(2);
-            if (output.isFormatSupported(f)) {
+            const auto output = micDevice.currentData().value<QAudioDevice>();
+            for (auto type : {QAudioFormat::Int16, QAudioFormat::Float}) {
+                f.setSampleFormat(type);
+                f.setChannelCount(1);
+                if (!output.isFormatSupported(f))
+                    f.setChannelCount(2);
+                if (!output.isFormatSupported(f))
+                    continue;
                 mic = std::make_unique<QAudioSink>(output, f);
+                mic->setBufferSize(f.bytesForDuration(80000));
                 micSink = mic->start();
+                if (micSink)
+                    break;
+                mic.reset();
             }
         }
         QJsonArray names;
@@ -468,7 +466,11 @@ struct PcHost::State {
         stream();
         ui->showNormal();
         ui->raise();
-        status.setText((writable ? "正在被控  ·  " : "仅观看  ·  ") + device + "\nCtrl + Alt + F12 紧急断开");
+        const QString micNotice = writable && micDevice.currentIndex() > 0 && !micSink
+                                      ? "\n麦克风回传不可用，请检查 48 kHz 播放端点"
+                                      : "";
+        status.setText((writable ? "正在被控  ·  " : "仅观看  ·  ") + device + micNotice +
+                       "\nCtrl + Alt + F12 紧急断开");
         refresh();
     }
     void stream() {

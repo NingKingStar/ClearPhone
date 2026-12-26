@@ -1,4 +1,5 @@
 #pragma once
+#include <QAudioFormat>
 #include <QRect>
 #include <QStringList>
 #include <functional>
@@ -18,5 +19,6 @@ struct Profile {
 using Send = std::function<bool(char, QByteArray)>;
 void video(std::stop_token stop, Display screen, Profile quality, Send send);
 void audio(std::stop_token stop, bool mute, Send send);
+QByteArray microphonePcm(const QByteArray &mono, const QAudioFormat &output);
 bool unlocked();
 } // namespace pc
