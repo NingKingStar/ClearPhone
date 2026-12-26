@@ -9,9 +9,9 @@ final class PcTouch extends View {
     final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     int width = 16, height = 9, mode;
     float zoom = 1, panX, panY, lastX, lastY, span;
-    private boolean tracking, multi, moved, drag, scrolling, pinching, usingButton;
+    private boolean tracking, multi, moved, drag, scrolling, pinching, usingButton, canTapPair;
     private float startSpan, focusX, focusY, remainderX, remainderY;
-    private long started;
+    private long fingerDown;
     private static final int HOLD_MS = 380;
     int mouseSpeed, lookSpeed;
     boolean floatingStick;
@@ -104,6 +104,9 @@ final class PcTouch extends View {
     void quick(int code, boolean down) {
         if (ui.link == null || !ui.link.control || editing || ui.isInPictureInPictureMode())
             return;
+        // If the finger was placed first, target its location before the button goes down.
+        if (down && code < 0 && mode == 0 && tracking && !multi && !moved && !usingButton)
+            absolute(downX, downY);
         physical(-1000 - code, code, down, false);
         if (tracking && code < 0)
             usingButton = true;
@@ -179,7 +182,8 @@ final class PcTouch extends View {
         if (ui.link == null || ui.isInPictureInPictureMode())
             return true;
         int a = e.getActionMasked();
-        if (a == MotionEvent.ACTION_CANCEL) {
+        if (a == MotionEvent.ACTION_CANCEL ||
+            (a == MotionEvent.ACTION_UP && (e.getFlags() & MotionEvent.FLAG_CANCELED) != 0)) {
             release();
             return true;
         }
@@ -201,6 +205,8 @@ final class PcTouch extends View {
         float x = e.getX(), y = e.getY();
         if (a == MotionEvent.ACTION_DOWN) {
             multi = drag = moved = false;
+            // Split events can retain the down time of a finger on the shortcut bar.
+            fingerDown = e.getEventTime();
             usingButton = held(-1) || held(-2) || held(-3);
             downX = lastX = x;
             downY = lastY = y;
@@ -213,7 +219,7 @@ final class PcTouch extends View {
         if (multi)
             return true;
 
-        boolean held = e.getEventTime() - e.getDownTime() >= HOLD_MS;
+        boolean held = e.getEventTime() - fingerDown >= HOLD_MS;
         if (!moved && Math.hypot(x - downX, y - downY) > (usingButton ? 0 : ui.d(mode == 0 ? 5 : 2))) {
             moved = true;
             // Decide once, when leaving the tap area. A long swipe stays a move.
@@ -252,16 +258,17 @@ final class PcTouch extends View {
             if (drag)
                 physical(-100, -1, false, false);
             drag = false;
+            canTapPair = !multi && !moved && !usingButton;
             multi = true;
             scrolling = pinching = false;
             focusX = lastX = x;
             focusY = lastY = y;
             startSpan = span = Math.max(1, distance);
-            started = e.getEventTime();
         } else if (e.getPointerCount() > 2) {
             span = 0; // Wait for a new pair rather than jumping to different pointer IDs.
         } else if (span > 0 && a == MotionEvent.ACTION_POINTER_UP) {
-            if (mode == 1 && !scrolling && !pinching && !moved && !usingButton && e.getEventTime() - started < 250)
+            if (mode == 1 && canTapPair && !scrolling && !pinching && !usingButton &&
+                (e.getFlags() & MotionEvent.FLAG_CANCELED) == 0 && e.getEventTime() - fingerDown < 250)
                 click(1);
             span = 0;
         } else if (span > 0 && a == MotionEvent.ACTION_MOVE) {
@@ -507,6 +514,9 @@ final class PcTouch extends View {
     }
     private boolean mouseButton(MotionEvent e) {
         switch (e.getActionMasked()) {
+        case MotionEvent.ACTION_CANCEL:
+            release();
+            break;
         case MotionEvent.ACTION_SCROLL:
             send("op", "scroll", "k", (int)(120 * e.getAxisValue(9)));
             break;

@@ -54,6 +54,9 @@ public final class PcGestureTest extends Instrumentation {
         timed(action, 30, xy);
     }
     private void timed(int action, long elapsed, float... xy) {
+        dispatch(action, elapsed, 0, xy);
+    }
+    private void dispatch(int action, long elapsed, int flags, float... xy) {
         int n = xy.length / 2;
         MotionEvent.PointerProperties[] ids = new MotionEvent.PointerProperties[n];
         MotionEvent.PointerCoords[] coords = new MotionEvent.PointerCoords[n];
@@ -66,7 +69,7 @@ public final class PcGestureTest extends Instrumentation {
             coords[i].y = xy[2 * i + 1] * touch.getHeight();
         }
         MotionEvent e = MotionEvent.obtain(1000, 1000 + elapsed, action, n, ids, coords, 0, 0, 1, 1, 0, 0,
-                                           InputDevice.SOURCE_TOUCHSCREEN, 0);
+                                           InputDevice.SOURCE_TOUCHSCREEN, flags);
         touch.onTouchEvent(e);
         e.recycle();
     }
@@ -112,6 +115,19 @@ public final class PcGestureTest extends Instrumentation {
         event(1, .5f, .5f);
         expect();
         link.control = true;
+        touch.quick(17, true);
+        timed(0, 560, .5f, .5f);
+        timed(1, 625, .5f, .5f);
+        touch.quick(17, false);
+        expect("key17+", "move", "button0+", "button0-", "key17-");
+        event(0, .27f, .5f);
+        touch.quick(-1, true);
+        touch.quick(-1, false);
+        event(1, .27f, .5f);
+        expect("move", "button0+", "button0-");
+        event(0, .4f, .5f);
+        dispatch(1, 65, MotionEvent.FLAG_CANCELED, .4f, .5f);
+        expect("release");
         event(0, .5f, .05f);
         event(1, .5f, .05f);
         expect();
@@ -157,6 +173,24 @@ public final class PcGestureTest extends Instrumentation {
         check(touch.zoom == 1, "scroll does not turn into a pinch");
         event(0, .4f, .5f);
         event(261, .4f, .5f, .6f, .5f);
+        event(2, .4f, .6f, .6f, .6f);
+        event(262, .4f, .6f, .6f, .6f);
+        event(261, .4f, .6f, .65f, .6f);
+        event(262, .4f, .6f, .65f, .6f);
+        event(1, .4f, .6f);
+        expect("scroll");
+        event(0, .4f, .5f);
+        event(261, .4f, .5f, .6f, .5f);
+        dispatch(262, 85, MotionEvent.FLAG_CANCELED, .4f, .5f, .6f, .5f);
+        event(1, .4f, .5f);
+        expect();
+        event(0, .4f, .5f);
+        timed(261, 510, .4f, .5f, .6f, .5f);
+        timed(262, 565, .4f, .5f, .6f, .5f);
+        timed(1, 600, .4f, .5f);
+        expect();
+        event(0, .4f, .5f);
+        event(261, .4f, .5f, .6f, .5f);
         event(262, .4f, .5f, .6f, .5f);
         event(1, .4f, .5f);
         expect("button1+", "button1-");
@@ -181,6 +215,13 @@ public final class PcGestureTest extends Instrumentation {
         touch.combo(new int[] {17, 67});
         touch.quick(17, false);
         expect("key17+", "key67+", "key67-", "key17-");
+        touch.quick(-1, true);
+        MotionEvent cancelMouse = MotionEvent.obtain(1000, 1100, MotionEvent.ACTION_CANCEL, 0f, 0f, 0);
+        cancelMouse.setSource(InputDevice.SOURCE_MOUSE);
+        check(touch.motion(cancelMouse), "mouse cancellation consumed");
+        cancelMouse.recycle();
+        touch.quick(-1, false);
+        expect("button0+", "release");
         touch.release();
         expect("release");
         touch.mouseSpeed = 25;
