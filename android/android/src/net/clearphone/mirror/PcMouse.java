@@ -8,13 +8,16 @@ import android.widget.FrameLayout;
 // A child per control lets Android split fingers between the desktop, buttons and palm.
 final class PcMouse extends FrameLayout {
     static final int LEFT = 0, RIGHT = 1, WHEEL = 2, PAD = 3, MODE = 4, GRIP = 5, FOLD = 6, OPEN = 7;
+    static final int KEYS = 8, SHORTCUTS = 9, INPUT = 10;
     private static final int[][] ZONES = {
         {0, 0, 59, 79}, {99, 0, 158, 79}, {59, 0, 99, 79}, {0, 79, 158, 151},
-        {0, 151, 56, 197}, {56, 151, 104, 197}, {104, 151, 158, 197}, {0, 0, 46, 46}
+        {0, 203, 56, 249}, {56, 203, 104, 249}, {104, 203, 158, 249}, {0, 0, 46, 46},
+        {0, 151, 51, 203}, {51, 151, 107, 203}, {107, 151, 158, 203}
     };
     private static final String[] LABELS = {
         "左键，按住滑动可拖拽", "右键，按住滑动可拖拽", "滚轮，上下滑动或轻点中键", "触控区，滑动移动指针，轻点左击",
-        "切换触控和相对鼠标", "移动虚拟鼠标", "收起虚拟鼠标", "展开虚拟鼠标，拖动可换边"
+        "切换触控和相对鼠标", "移动虚拟鼠标，轻点打开设置", "收起虚拟鼠标", "展开虚拟鼠标，拖动可换边",
+        "按键，打开虚拟键盘", "快捷键，打开组合键面板", "输入，发送文字到电脑"
     };
     private final PcActivity ui;
     private final SharedPreferences prefs;
@@ -61,7 +64,7 @@ final class PcMouse extends FrameLayout {
     }
     private boolean usable() {
         return ui.link != null && ui.link.control && ui.touch.mode != 2 && !ui.touch.editing &&
-               !ui.isInPictureInPictureMode() && ui.menu.getVisibility() != VISIBLE;
+               !ui.isInPictureInPictureMode() && ui.menu.getVisibility() != VISIBLE && !ui.deckOpen();
     }
     void show(boolean open) {
         if (getVisibility() == VISIBLE && (open != expanded || !usable()))
@@ -99,7 +102,8 @@ final class PcMouse extends FrameLayout {
     }
     private void dimLater() {
         removeCallbacks(fade);
-        postDelayed(fade, 2200);
+        if (getVisibility() == VISIBLE)
+            postDelayed(fade, 2200);
     }
     private static float limit(float v, float min, float max) {
         return Math.max(min, Math.min(max, v));
@@ -128,7 +132,7 @@ final class PcMouse extends FrameLayout {
         }
         if (ui.quickBar != null && ui.quickBar.getVisibility() == VISIBLE)
             floor -= ui.d(66);
-        int dw = expanded ? 158 : 46, dh = expanded ? 197 : 46;
+        int dw = expanded ? PcMouseSkin.WIDTH : 46, dh = expanded ? PcMouseSkin.HEIGHT : 46;
         float preferred = getResources().getDisplayMetrics().density * (expanded ? scalePercent * .01f : 1f);
         unit = Math.max(.1f, Math.min(preferred, Math.min((edge - left) / (float)dw, (floor - top) / (float)dh)));
         int width = Math.round(dw * unit), height = Math.round(dh * unit);
@@ -167,11 +171,20 @@ final class PcMouse extends FrameLayout {
                 px = right;
             // The menu handle must remain reachable even if it moves after the mouse.
             View h = ui.handle;
-            if (h != null && h.getVisibility() == VISIBLE &&
-                px + getLayoutParams().width > h.getX() - ui.d(6) &&
-                py < h.getY() + h.getHeight() + ui.d(6) &&
-                py + getLayoutParams().height > h.getY() - ui.d(6))
-                px = Math.max(left, h.getX() - getLayoutParams().width - ui.d(6));
+            if (h != null && h.getVisibility() == VISIBLE && h.getWidth() > 0) {
+                int gap = ui.d(6);
+                float beside = h.getX() - getLayoutParams().width - gap;
+                float above = h.getY() - getLayoutParams().height - gap;
+                float below = h.getY() + h.getHeight() + gap;
+                if (px > beside && py > above && py < below) {
+                    // Keep the snapped edge when a small vertical nudge clears the handle.
+                    float nearest = above >= top && (below > bottom || py - above < below - py) ? above : below;
+                    if (nearest <= bottom && (beside < left || Math.abs(py - nearest) < px - beside))
+                        py = nearest;
+                    else
+                        px = Math.max(left, beside);
+                }
+            }
         }
         setX(px);
         setY(py);
@@ -241,6 +254,13 @@ final class PcMouse extends FrameLayout {
             case GRIP:
                 ui.touch.release();
                 ui.inputSettings();
+                break;
+            case KEYS:
+            case SHORTCUTS:
+                ui.openKeys(kind == SHORTCUTS);
+                break;
+            case INPUT:
+                ui.textInput();
                 break;
             default:
                 ui.touch.click(kind == RIGHT ? 1 : kind == WHEEL ? 2 : 0);

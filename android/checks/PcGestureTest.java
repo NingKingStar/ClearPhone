@@ -6,6 +6,7 @@ import android.graphics.PointF;
 import android.graphics.Rect;
 import android.os.Bundle;
 import android.view.*;
+import android.widget.TextView;
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
@@ -116,7 +117,7 @@ public final class PcGestureTest extends Instrumentation {
     private PointF center(View view) {
         Rect bounds = new Rect(), stage = new Rect();
         check(view.isShown() && view.getGlobalVisibleRect(bounds) && ui.stage.getGlobalVisibleRect(stage),
-              "missing mouse control " + view);
+              "missing visible control " + view);
         return new PointF(bounds.exactCenterX() - stage.left, bounds.exactCenterY() - stage.top);
     }
     private PointF part(int id) {
@@ -152,7 +153,7 @@ public final class PcGestureTest extends Instrumentation {
     private void expectNoInput() throws Exception {
         List<String> actual = ops();
         actual.removeAll(Collections.singleton("release"));
-        check(actual.isEmpty(), "mouse control sent desktop input " + actual);
+        check(actual.isEmpty(), "overlay sent desktop input " + actual);
     }
     private int takeDelta() throws Exception {
         byte[] b = queue.remove();
@@ -266,6 +267,242 @@ public final class PcGestureTest extends Instrumentation {
         ui.mouse.show(true);
         check(ui.mouse.getVisibility() == View.GONE, "view-only hides floating mouse");
         ui.mouse.part(PcMouse.LEFT).performClick();
+        expect();
+        ui.link.control = true;
+    }
+    private View findLabel(View root, String label) {
+        if (!root.isShown())
+            return null;
+        if (label.equals(root.getContentDescription()) ||
+            (root instanceof TextView && label.contentEquals(((TextView)root).getText())))
+            return root;
+        if (root instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup)root;
+            for (int i = 0; i < group.getChildCount(); ++i) {
+                View match = findLabel(group.getChildAt(i), label);
+                if (match != null)
+                    return match;
+            }
+        }
+        return null;
+    }
+    // The suite runs within one main-thread callback. Ordinary OnClickListeners
+    // would otherwise be posted until after the test. Held keys use stageEvent.
+    private void clickLabel(View root, String label) {
+        View item = findLabel(root, label);
+        check(item != null, "missing command " + label);
+        while (item != root && !item.isClickable())
+            item = (View)item.getParent();
+        check(item != root && item.isEnabled() && item.performClick(), "inactive command " + label);
+        layoutStage();
+    }
+    private PointF keyCenter(String label) {
+        View key = findLabel(ui.deck, "电脑按键 " + label);
+        check(key != null, "missing PC key " + label);
+        return center(key);
+    }
+    private void tapKey(String label, int code) throws Exception {
+        PointF point = keyCenter(label);
+        stageEvent(ACTION_DOWN, point);
+        expect("key" + code + "+");
+        stageEvent(ACTION_UP, point);
+        expect("key" + code + "-");
+    }
+    private void liftAfterDismissal(PointF point) throws Exception {
+        // A removed key can lose its touch target. Lifting that finger must
+        // never turn into a second key-up or a click on the desktop below it.
+        MotionEvent up = fingers(ACTION_UP, elapsed + 24, 0, point.x, point.y);
+        try {
+            ui.stage.dispatchTouchEvent(up);
+        } finally {
+            up.recycle();
+        }
+        expectNoInput();
+    }
+    private void openMenu() throws Exception {
+        PointF handle = center(ui.handle);
+        stageEvent(ACTION_DOWN, handle);
+        stageEvent(ACTION_UP, handle);
+        layoutStage();
+        check(ui.menu.isShown() && !ui.deckOpen(), "open control menu");
+        expectNoInput();
+    }
+    private void checkPanelBounds(View view) {
+        if (view instanceof TextView) {
+            TextView text = (TextView)view;
+            android.text.Layout layout = text.getLayout();
+            int width = text.getWidth() - text.getCompoundPaddingLeft() - text.getCompoundPaddingRight();
+            check(layout != null && layout.getLineCount() == 1 &&
+                      layout.getLineEnd(0) == text.length() && layout.getEllipsisCount(0) == 0 &&
+                      layout.getLineLeft(0) >= -1 && layout.getLineRight(0) <= width + 1,
+                  "key label outside button " + text.getText());
+        }
+        if (!(view instanceof ViewGroup))
+            return;
+        ViewGroup parent = (ViewGroup)view;
+        for (int i = 0; i < parent.getChildCount(); ++i) {
+            View child = parent.getChildAt(i);
+            check(child.getLeft() >= 0 && child.getRight() <= view.getWidth() && child.getWidth() > 0 &&
+                      child.getTop() >= 0 && child.getBottom() <= view.getHeight() && child.getHeight() > 0,
+                  "keyboard overflow " + child.getContentDescription());
+            checkPanelBounds(child);
+        }
+    }
+    private void checkPanelSizes() {
+        for (String page : new String[] {"常用键", "字母", "F 键", "快捷键"}) {
+            clickLabel(ui.deck, page);
+            for (int w : new int[] {320, 760}) {
+                int h = w == 320 ? 568 : 320;
+                View panel = ui.deck;
+                panel.measure(View.MeasureSpec.makeMeasureSpec(ui.d(w - 16), View.MeasureSpec.EXACTLY),
+                              View.MeasureSpec.makeMeasureSpec(ui.d(h - 20), View.MeasureSpec.AT_MOST));
+                panel.layout(0, 0, panel.getMeasuredWidth(), panel.getMeasuredHeight());
+                check(panel.getWidth() <= ui.d(w - 16) && panel.getHeight() <= ui.d(h - 20), "panel bounds");
+                checkPanelBounds(panel);
+            }
+        }
+        ui.deck.requestLayout();
+        layoutStage();
+    }
+    private boolean scrollAt(PointF p) {
+        MotionEvent scroll = fingers(ACTION_SCROLL, 0, 0, p.x, p.y);
+        scroll.setSource(InputDevice.SOURCE_MOUSE);
+        try {
+            return touch.motion(scroll);
+        } finally {
+            scroll.recycle();
+        }
+    }
+    private void exerciseKeyMenus() throws Exception {
+        ui.link.screens = new String[] {"Test display"};
+        ui.connected(ui.link);
+        ui.quickBar.setVisibility(View.VISIBLE);
+        ui.mouse.show(true);
+        layoutStage();
+        PointF edge = center(ui.quickBar);
+        edge.x = ui.quickBar.getX() + ui.d(1);
+        stageEvent(ACTION_DOWN, edge);
+        stageEvent(ACTION_UP, edge);
+        expectNoInput();
+        tapPart(PcMouse.KEYS);
+        layoutStage();
+        check(ui.deckOpen() && !ui.mouse.isShown() && !ui.quickBar.isShown(), "mouse opens keyboard");
+        expectNoInput();
+
+        PointF ctrl = keyCenter("Ctrl"), tab = keyCenter("Tab");
+        check(!scrollAt(ctrl), "mouse wheel over local keys leaked to host");
+        expectNoInput();
+        stageEvent(ACTION_DOWN, ctrl);
+        touch.quick(17, false);
+        stageEvent(SECOND_DOWN, ctrl, tab);
+        expect("key17+", "key9+");
+        stageEvent(SECOND_UP, ctrl, tab);
+        expect("key9-");
+        stageEvent(ACTION_UP, ctrl);
+        expect("key17-");
+        stageEvent(ACTION_DOWN, tab);
+        expect("key9+");
+        stageEvent(ACTION_CANCEL, tab);
+        expectReleased("key9-");
+
+        stageEvent(ACTION_DOWN, ctrl);
+        expect("key17+");
+        clickLabel(ui.deck, "字母");
+        expectReleased("key17-");
+        liftAfterDismissal(ctrl);
+        tapKey("A", 65);
+        clickLabel(ui.deck, "F 键");
+        expectNoInput();
+        tapKey("F1", 112);
+        int oldTop = ui.deck.getTop();
+        PointF f12 = keyCenter("F12");
+        stageEvent(ACTION_DOWN, f12);
+        expect("key123+");
+        clickLabel(ui.deck, "上下移动按键面板");
+        expectReleased("key123-");
+        liftAfterDismissal(f12);
+        if (ui.stage.getHeight() > ui.deck.getHeight() + ui.d(80))
+            check(ui.deck.getTop() != oldTop, "move keyboard to opposite edge");
+        clickLabel(ui.deck, "上下移动按键面板");
+        clickLabel(ui.deck, "常用键");
+        expectNoInput();
+        tapKey("↑", 38);
+        PointF esc = keyCenter("Esc");
+        stageEvent(ACTION_DOWN, esc);
+        expect("key27+");
+        ui.onBackPressed();
+        layoutStage();
+        expectReleased("key27-");
+        liftAfterDismissal(esc);
+        check(!ui.deckOpen() && ui.mouse.isShown() && ui.mouse.expanded, "Back restores floating mouse");
+
+        tapPart(PcMouse.SHORTCUTS);
+        layoutStage();
+        check(ui.deckOpen() && !ui.mouse.isShown(), "mouse opens shortcuts");
+        expectNoInput();
+        PointF paste = center(findLabel(ui.deck, "粘贴 Ctrl+V"));
+        stageEvent(ACTION_DOWN, paste);
+        clickLabel(ui.deck, "上下移动按键面板");
+        liftAfterDismissal(paste);
+        clickLabel(ui.deck, "上下移动按键面板");
+        expectNoInput();
+        PointF copy = center(findLabel(ui.deck, "复制 Ctrl+C"));
+        stageEvent(ACTION_DOWN, copy);
+        stageEvent(ACTION_UP, copy);
+        expect("key17+", "key67+", "key67-", "key17-");
+        clickLabel(ui.deck, "切换窗口 Alt+Tab");
+        expect("key18+", "key9+", "key9-", "key18-");
+        clickLabel(ui.deck, "恢复标签页 Ctrl+Shift+T");
+        expect("key17+", "key16+", "key84+", "key84-", "key16-", "key17-");
+        check(ui.deckOpen(), "keep shortcuts open for repeated use");
+        checkPanelSizes();
+        expectNoInput();
+        View previous = findLabel(ui.deck, "复制 Ctrl+C");
+        clickLabel(ui.deck, "收起按键面板");
+        check(!ui.deckOpen(), "close keyboard by its own control");
+        previous.performClick();
+        expectNoInput();
+
+        openMenu();
+        check(!touch.key(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER)) &&
+                  !scrollAt(center(ui.menu)), "menu leaked external keyboard or wheel input");
+        expectNoInput();
+        checkPanelBounds(ui.bar);
+        for (String group : new String[] {"操控", "游戏", "工具"}) {
+            clickLabel(ui.menu, group);
+            checkPanelBounds(ui.bar);
+            ui.onBackPressed();
+            layoutStage();
+        }
+        clickLabel(ui.menu, "画面");
+        check(findLabel(ui.menu, "性能统计") != null, "display commands");
+        ui.onBackPressed();
+        layoutStage();
+        check(ui.menu.isShown() && findLabel(ui.menu, "断开") != null, "Back returns to root menu");
+        clickLabel(ui.menu, "电脑按键");
+        check(ui.deckOpen() && !ui.menu.isShown(), "menu opens keyboard");
+        expectNoInput();
+        tapKey("Tab", 9);
+        clickLabel(ui.deck, "快捷键");
+        check(findLabel(ui.deck, "复制 Ctrl+C") != null, "keyboard to shortcuts");
+        ui.onBackPressed();
+        layoutStage();
+        openMenu();
+        clickLabel(ui.menu, "快捷键");
+        check(ui.deckOpen() && findLabel(ui.deck, "复制 Ctrl+C") != null, "menu opens shortcuts");
+        ui.onBackPressed();
+        layoutStage();
+        expectNoInput();
+
+        ui.link.control = false;
+        ui.connected(ui.link);
+        ui.openKeys(false);
+        ui.openKeys(true);
+        check(!ui.deckOpen() && !ui.mouse.isShown(), "view-only blocks both keyboard entries");
+        openMenu();
+        for (String name : new String[] {"电脑按键", "快捷键", "游戏"})
+            check(findLabel(ui.menu, name) == null, "view-only exposes " + name);
+        ui.onBackPressed();
         expect();
         ui.link.control = true;
     }
@@ -467,6 +704,7 @@ public final class PcGestureTest extends Instrumentation {
         check(Math.abs(touch.mappingPoints.get("LMB").x - .8f) < .01, "discard layout");
         expect("release", "release");
         exerciseMouse();
+        exerciseKeyMenus();
         link.upload(new byte[32769]);
         check(queue.size() == 3 && link.nextPacket()[4] == 'J' && link.nextPacket().length == 32773 &&
                   link.nextPacket().length == 6, "chunk framing");

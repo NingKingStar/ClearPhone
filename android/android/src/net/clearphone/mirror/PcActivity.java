@@ -28,6 +28,10 @@ public final class PcActivity extends Activity {
     PcTouch touch;
     PcMouse mouse;
     ScrollView menu;
+    View shade;
+    PcControls controls;
+    PcKeyPanel deck;
+    boolean restoreBar;
     TextView status, stats;
     LinearLayout nearby, bar, editBar, quickBar;
     Button handle;
@@ -146,26 +150,23 @@ public final class PcActivity extends Activity {
         stats.setBackgroundColor(0x84000000);
         stage.addView(stats, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
         bar = column();
-        bar.setBackground(round(this, SHELL, 16, HAIR));
-        bar.setPadding(d(4), d(4), d(4), d(4));
+        bar.setPadding(d(8), d(7), d(8), d(7));
+        controls = new PcControls(this);
+        shade = new View(this);
+        shade.setVisibility(View.GONE);
+        shade.setElevation(d(7));
+        shade.setOnClickListener(v -> controls.dismiss());
+        stage.addView(shade);
         menu = new ScrollView(this);
+        menu.setElevation(d(8));
+        menu.setBackground(round(this, SHELL, 20, HAIR_STRONG));
         menu.addView(bar);
         menu.setVisibility(View.GONE);
         FrameLayout.LayoutParams bp =
-            new FrameLayout.LayoutParams(d(168), -2, Gravity.END | Gravity.CENTER_VERTICAL);
-        bp.setMargins(0, d(18), d(62), d(18));
+            new FrameLayout.LayoutParams(d(294), -2, Gravity.END | Gravity.CENTER_VERTICAL);
+        bp.setMargins(d(8), d(12), d(62), d(12));
         stage.addView(menu, bp);
-        handle = button("☰", () -> {
-            touch.release();
-            menu.scrollTo(0, 0);
-            if (menu.isShown()) {
-                menu.setVisibility(View.GONE);
-                mouse.show(mouse.expanded);
-            } else {
-                mouse.hide();
-                menu.setVisibility(View.VISIBLE);
-            }
-        });
+        handle = button("☰", controls::toggle);
         handle.setBackground(PlatinumUi.circle(this, 0xeb21252f, 0x60ffffff));
         handle.setTextColor(Color.WHITE);
         handle.setPadding(0, 0, 0, 0);
@@ -213,6 +214,11 @@ public final class PcActivity extends Activity {
         quickKey("Ctrl", 17);
         quickKey("Shift", 16);
         quickKey("Alt", 18);
+        deck = new PcKeyPanel(this);
+        FrameLayout.LayoutParams keys =
+            new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        keys.setMargins(d(8), d(10), d(8), d(10));
+        stage.addView(deck, keys);
         editBar = overlay(Gravity.TOP);
         editBar.addView(button("取消", () -> finishLayout(false)));
         editBar.addView(button("保存布局", () -> finishLayout(true)));
@@ -220,6 +226,11 @@ public final class PcActivity extends Activity {
         stage.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             if (or > ol && ob > ot && (r - l != or - ol || b - t != ob - ot))
                 touch.release();
+            int width = Math.min(d(294), Math.max(1, r - l - bp.leftMargin - bp.rightMargin));
+            if (bp.width != width) {
+                bp.width = width;
+                menu.setLayoutParams(bp);
+            }
             handle.setTranslationY(PcTouch.clamp(handle.getTranslationY(), handleLimit()));
             touch.layoutVideo();
             mouse.place();
@@ -231,6 +242,7 @@ public final class PcActivity extends Activity {
     }
     LinearLayout overlay(int gravity) {
         LinearLayout row = new LinearLayout(this);
+        row.setClickable(true);
         row.setBackground(round(this, SHELL, 16, HAIR));
         row.setPadding(d(3), d(3), d(3), d(3));
         row.setVisibility(View.GONE);
@@ -247,6 +259,8 @@ public final class PcActivity extends Activity {
         b.setOnTouchListener((v, e) -> {
             int a = e.getActionMasked();
             if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                if (a != MotionEvent.ACTION_DOWN && !v.isPressed())
+                    return true;
                 v.setPressed(a == MotionEvent.ACTION_DOWN);
                 touch.quick(code, a == MotionEvent.ACTION_DOWN);
             }
@@ -338,10 +352,10 @@ public final class PcActivity extends Activity {
         immersive();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         message("正在验证电脑…");
-        bar.removeAllViews();
+        controls.reset(null);
         add(bar, button("取消连接", () -> stop("已取消")));
         stats.setVisibility(View.VISIBLE);
-        ((View)bar.getParent()).setVisibility(View.GONE);
+        hideMenu();
         JSONObject options =
             PcLink.json("height", height.getSelectedItem(), "fps", fps.getSelectedItem(), "rate",
                         rate.getSelectedItem(), "audio", audio.isChecked(), "mute", mute.isChecked(),
@@ -378,112 +392,112 @@ public final class PcActivity extends Activity {
             s.release();
         }
     }
-    void action(String title, Runnable run) {
-        add(bar, button(title, () -> {
-                ((View)bar.getParent()).setVisibility(View.GONE);
-                touch.release();
-                if (link != null) {
-                    run.run();
-                    mouse.show(mouse.expanded);
-                }
-            }));
+    void hideMenu() {
+        menu.setVisibility(View.GONE);
+        shade.setVisibility(View.GONE);
+    }
+    boolean deckOpen() {
+        return deck != null && deck.getVisibility() == View.VISIBLE;
+    }
+    boolean canType() {
+        return link != null && link.control && !touch.editing && !isInPictureInPictureMode();
+    }
+    void openKeys(boolean shortcuts) {
+        if (!canType())
+            return;
+        hideMenu();
+        mouse.hide();
+        if (!deckOpen())
+            restoreBar = quickBar.isShown();
+        quickBar.setVisibility(View.GONE);
+        handle.setVisibility(View.GONE);
+        deck.show(shortcuts);
+    }
+    void closeKeys() {
+        touch.release();
+        deck.hide();
+        handle.setVisibility(View.VISIBLE);
+        quickBar.setVisibility(restoreBar && canType() ? View.VISIBLE : View.GONE);
+        mouse.show(mouse.expanded);
+    }
+    void textInput() {
+        if (!canType())
+            return;
+        touch.release();
+        PcLink pc = link;
+        EditText edit = new EditText(this);
+        edit.setFilters(new android.text.InputFilter[] { new android.text.InputFilter.LengthFilter(1024) });
+        AlertDialog dialog = new AlertDialog.Builder(this)
+            .setTitle("输入到电脑")
+            .setView(edit)
+            .setNegativeButton("取消", null)
+            .setPositiveButton("发送", (d, i) -> {
+                if (link == pc && canType() && edit.length() > 0)
+                    pc.send("op", "text", "text", edit.getText().toString());
+            }).create();
+        edit.requestFocus();
+        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        dialog.show();
     }
     void connected(PcLink pc) {
-        bar.removeAllViews();
-        action("断开", () -> stop("已主动断开"));
-        mouse.show(false);
-        if (pc.control) {
-            action("直接触控", () -> {
-                touch.mode(0);
-                mouse.show(false);
-            });
-            action("相对鼠标", () -> {
-                touch.mode(1);
-                mouse.show(true);
-            });
-            action("展开虚拟鼠标", () -> {
-                if (touch.mode == 2)
-                    touch.mode(1);
-                mouse.show(true);
-            });
-            action("游戏视角", () -> {
-                quickBar.setVisibility(View.GONE);
-                touch.mode(2);
-            });
-            action("快捷键栏", () -> quickBar.setVisibility(quickBar.isShown() ? View.GONE : View.VISIBLE));
-            action("操控设置", this::inputSettings);
-            action("拖动游戏按键", () -> {
-                quickBar.setVisibility(View.GONE);
-                handle.setVisibility(View.GONE);
-                touch.beginEdit();
-                editBar.setVisibility(View.VISIBLE);
-                toast("拖动圆形按键，完成后保存布局");
-            });
-            action("编辑键位", this::mapping);
-            action("捕获游戏鼠标", () -> {
-                touch.mode(2);
-                touch.requestFocusFromTouch();
-                touch.requestPointerCapture();
-                toast("外接鼠标控制视角，触摸菜单或按返回退出捕获");
-            });
-        }
-        action("切换屏幕",
-               ()
-                   -> new AlertDialog.Builder(this)
-                          .setItems(pc.screens, (d, i) -> {
-                              touch.reset();
-                              pc.send("op", "screen", "k", i);
-                          })
-                          .show());
-        action("性能统计", () -> stats.setVisibility(stats.isShown() ? View.GONE : View.VISIBLE));
-        action("重置缩放", touch::reset);
-        action("小窗观看", () -> {
-            try {
-                if (!getPackageManager().hasSystemFeature("android.software.picture_in_picture") ||
-                    !enterPictureInPictureMode(new PictureInPictureParams.Builder().build()))
-                    toast("无法进入小窗，请检查系统小窗权限");
-            } catch (IllegalStateException | SecurityException e) {
-                toast("无法进入小窗，请检查系统小窗权限");
-            }
-        });
-        if (!pc.control) {
-            toast("仅观看");
+        if (pc != link)
             return;
-        }
-        if (pc.pad)
+        controls.reset(pc);
+        mouse.show(false);
+        if (!pc.control)
+            toast("仅观看");
+        else if (pc.pad)
             toast("虚拟手柄已连接");
-        action("中文输入", () -> {
-            EditText edit = new EditText(this);
-            new AlertDialog.Builder(this)
-                .setTitle("输入到电脑")
-                .setView(edit)
-                .setPositiveButton("发送", (d, i) -> pc.send("op", "text", "text", edit.getText().toString()))
-                .show();
-        });
-        action("组合键",
-               ()
-                   -> new AlertDialog.Builder(this)
-                          .setItems(
-                              new String[] {"Ctrl+C", "Ctrl+V", "Ctrl+Z", "Alt+Tab", "Win+D", "Esc", "Enter",
-                                            "退格"},
-                              (d, i)
-                                  -> touch.combo(new int[][] {
-                                      {17, 67}, {17, 86}, {17, 90}, {18, 9}, {91, 68}, {27}, {13}, {8}}[i]))
-                          .show());
-        action("鼠标右键", () -> touch.click(1));
-        action("滚轮 ↑", () -> pc.send("op", "scroll", "k", 120));
-        action("滚轮 ↓", () -> pc.send("op", "scroll", "k", -120));
-        action("发送文件", () -> choose(2, false, ""));
-        if (pc.clip)
-            action("剪贴板开关", () -> {
-                syncing = !syncing;
-                pc.send("op", "sync", "enabled", syncing);
-                toast(syncing ? "已开启同步" : "已关闭同步");
-                if (syncing)
-                    clipListener.onPrimaryClipChanged();
-            });
-        if (pc.mic)
-            action("麦克风开关", this::toggleMic);
+    }
+    void mode(int mode) {
+        if (mode == 2)
+            quickBar.setVisibility(View.GONE);
+        touch.mode(mode);
+        if (mode != 2)
+            mouse.show(mode == 1);
+    }
+    void expandMouse() {
+        if (touch.mode == 2)
+            touch.mode(1);
+        mouse.show(true);
+    }
+    void editKeys() {
+        quickBar.setVisibility(View.GONE);
+        handle.setVisibility(View.GONE);
+        touch.beginEdit();
+        editBar.setVisibility(View.VISIBLE);
+        toast("拖动圆形按键，完成后保存布局");
+    }
+    void capture() {
+        mode(2);
+        touch.requestFocusFromTouch();
+        touch.requestPointerCapture();
+        toast("外接鼠标控制视角，触摸菜单或按返回退出捕获");
+    }
+    void screens(PcLink pc) {
+        new AlertDialog.Builder(this).setItems(pc.screens, (d, i) -> {
+            if (link == pc) {
+                touch.release();
+                touch.reset();
+                pc.send("op", "screen", "k", i);
+            }
+        }).show();
+    }
+    void smallWindow() {
+        try {
+            if (!getPackageManager().hasSystemFeature("android.software.picture_in_picture") ||
+                !enterPictureInPictureMode(new PictureInPictureParams.Builder().build()))
+                toast("无法进入小窗，请检查系统小窗权限");
+        } catch (IllegalStateException | SecurityException e) {
+            toast("无法进入小窗，请检查系统小窗权限");
+        }
+    }
+    void syncClipboard() {
+        syncing = !syncing;
+        link.send("op", "sync", "enabled", syncing);
+        toast(syncing ? "已开启同步" : "已关闭同步");
+        if (syncing)
+            clipListener.onPrimaryClipChanged();
     }
     void disconnected(String reason, boolean retry) {
         String code = link.offer;
@@ -515,6 +529,9 @@ public final class PcActivity extends Activity {
         recording = false;
         syncing = false;
         finishLayout(false);
+        hideMenu();
+        controls.reset(null);
+        deck.hide();
         mouse.hide();
         quickBar.setVisibility(View.GONE);
         touch.mode(0);
@@ -614,6 +631,7 @@ public final class PcActivity extends Activity {
         SeekBar look = sensitivity(fields, "游戏视角", touch.lookSpeed, 25, 250);
         CheckBox floating = box(fields, "浮动摇杆 · 左侧落指处作为中心", touch.floatingStick);
         fields.addView(label("虚拟鼠标 · 按住左右键滑动就能拖拽。上下滑动滚轮，轻点是中键。拖动下方握把换位置，轻点握把打开设置。左下角切换触控和鼠标，右下角收起。", 14));
+        fields.addView(label("电脑按键 · 多指同时按下可组合按键，快捷键页可连续点选。用 ⇅ 将面板移到屏幕另一端，× 收起。", 14));
         fields.addView(label("画面 · 轻点左击，长按松开右击。相对鼠标下先停住再滑动可拖拽，双指竖滑滚动。", 14));
         ScrollView scroll = new ScrollView(this);
         scroll.addView(fields);
@@ -728,7 +746,8 @@ public final class PcActivity extends Activity {
         super.onPictureInPictureModeChanged(small, config);
         finishLayout(false);
         quickBar.setVisibility(View.GONE);
-        ((View)bar.getParent()).setVisibility(View.GONE);
+        hideMenu();
+        deck.hide();
         handle.setVisibility(small ? View.GONE : View.VISIBLE);
         touch.release();
         if (small)
@@ -746,8 +765,10 @@ public final class PcActivity extends Activity {
             touch.release();
         else if (touch.editing)
             finishLayout(false);
+        else if (deckOpen())
+            closeKeys();
         else if (menu.isShown())
-            handle.performClick();
+            controls.back();
         else if (stage.isShown()) {
             stop("已断开");
             scan();
@@ -759,6 +780,14 @@ public final class PcActivity extends Activity {
         if (link != null && link.control && touch.key(e))
             return true;
         return super.dispatchKeyEvent(e);
+    }
+    private final Rect overlayRect = new Rect();
+    private boolean hit(View view, MotionEvent e) {
+        return view != null && view.isShown() && view.getGlobalVisibleRect(overlayRect) &&
+               overlayRect.contains((int)e.getRawX(), (int)e.getRawY());
+    }
+    boolean overControls(MotionEvent e) {
+        return hit(handle, e) || hit(mouse, e) || hit(quickBar, e) || hit(deck, e) || hit(editBar, e);
     }
     @Override
     public boolean dispatchGenericMotionEvent(MotionEvent e) {

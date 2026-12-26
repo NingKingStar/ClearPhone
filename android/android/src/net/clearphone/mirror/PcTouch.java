@@ -114,6 +114,9 @@ final class PcTouch extends View {
     void quick(int code, boolean down) {
         auxiliary(-1000 - code, code, down);
     }
+    void panelKey(int code, boolean down) {
+        auxiliary(-3000 - code, code, down);
+    }
     void mouseKey(int part, int code, boolean down) {
         auxiliary(-2000 - part, code, down);
     }
@@ -142,6 +145,8 @@ final class PcTouch extends View {
         pressed.clear();
         directions.clear();
         physicalKeys.clear();
+        if (ui.deck != null)
+            ui.deck.clearHeld();
         if (ui.mouse != null)
             ui.mouse.clearTouches();
         for (int i = 0; ui.quickBar != null && i < ui.quickBar.getChildCount(); i++)
@@ -544,7 +549,7 @@ final class PcTouch extends View {
             releasePointerCapture();
     }
     boolean motion(MotionEvent e) {
-        if (editing || ui.isInPictureInPictureMode())
+        if (editing || ui.isInPictureInPictureMode() || ui.menu.isShown())
             return false;
         if (e.isFromSource(InputDevice.SOURCE_JOYSTICK)) {
             if (!ui.link.pad)
@@ -561,6 +566,13 @@ final class PcTouch extends View {
             return true;
         }
         if (!e.isFromSource(InputDevice.SOURCE_MOUSE))
+            return false;
+        // Android dispatches mouse buttons and scrolling separately from touch.
+        // A desktop press must still receive its release after crossing a panel.
+        int action = e.getActionMasked();
+        if (action != MotionEvent.ACTION_CANCEL &&
+            !(action == MotionEvent.ACTION_BUTTON_RELEASE && physicalKeys.containsKey(-e.getActionButton())) &&
+            ui.overControls(e))
             return false;
         if (!mouseButton(e))
             absolute(e.getX(), e.getY());
@@ -588,7 +600,7 @@ final class PcTouch extends View {
         return true;
     }
     boolean key(KeyEvent event) {
-        if (editing || ui.isInPictureInPictureMode())
+        if (editing || ui.isInPictureInPictureMode() || ui.menu.isShown())
             return false;
         int k = event.getKeyCode();
         boolean down = event.getAction() == 0;

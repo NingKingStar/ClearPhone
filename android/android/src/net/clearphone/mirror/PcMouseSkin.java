@@ -3,15 +3,17 @@ package net.clearphone.mirror;
 import android.graphics.*;
 import static net.clearphone.mirror.PlatinumUi.*;
 
-// All dimensions below are in the mouse's own 158 × 197 design space.
+// Coordinates match the hit areas in PcMouse, independent of the user's scale.
 final class PcMouseSkin {
+    static final int WIDTH = 158, HEIGHT = 249;
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
     private final RectF bounds = new RectF();
-    private final Shader body = gradient(0, 197, 0xfffdfefe, 0xffe2e6ed);
+    private final Shader body = gradient(0, HEIGHT, 0xfffdfefe, 0xffe2e6ed);
     private final Shader button = gradient(5, 76, 0xffffffff, 0xffedf0f5);
     private final Shader track = gradient(80, 150, 0xffdce2eb, 0xfff0f3f8);
     private final Shader wheel = gradient(21, 59, 0xff535d6c, 0xff19202a);
+    private final Shader tools = gradient(154, 200, SURFACE, LIGHT);
     private final Typeface medium = Typeface.create("sans-serif-medium", Typeface.NORMAL);
     private static Shader gradient(float top, float bottom, int a, int b) {
         return new LinearGradient(0, top, 0, bottom, a, b, Shader.TileMode.CLAMP);
@@ -59,6 +61,73 @@ final class PcMouseSkin {
     private static boolean on(int flags, int id) {
         return (flags & (1 << id)) != 0;
     }
+    private void tool(Canvas c, int kind, boolean pressed, float x, String title) {
+        c.save();
+        c.translate(x, 168);
+        int ink = pressed ? SURFACE : MUTED;
+        if (kind == PcMouse.KEYS) {
+            brush(ink, 1.5f);
+            c.drawRoundRect(-10, -7, 10, 7, 3, 3, p);
+            c.drawLine(-4, 3.5f, 4, 3.5f, p);
+            brush(ink, 0);
+            for (int col = -2; col <= 2; col++) {
+                c.drawCircle(col * 3.3f, -3.5f, .85f, p);
+                c.drawCircle(col * 3.3f, 0, .85f, p);
+            }
+        } else if (kind == PcMouse.SHORTCUTS) {
+            brush(pressed ? SURFACE : COPPER, 0);
+            path.rewind();
+            path.moveTo(4, -9);
+            path.lineTo(-6.5f, 1.5f);
+            path.lineTo(-1, 1.5f);
+            path.lineTo(-4, 9);
+            path.lineTo(6.5f, -1.5f);
+            path.lineTo(1, -1.5f);
+            path.close();
+            c.drawPath(path, p);
+        } else {
+            brush(ink, 1.8f);
+            c.drawLine(-9, -6, 3, -6, p);
+            c.drawLine(-3, -6, -3, 6, p);
+            c.drawLine(-5.5f, 6, -.5f, 6, p);
+            brush(ink, 1.4f);
+            c.drawLine(8, -7, 8, 7, p);
+            c.drawLine(6, -7, 10, -7, p);
+            c.drawLine(6, 7, 10, 7, p);
+        }
+        label(c, title, 0, 19, 12, pressed ? SURFACE : GRAPHITE_TOP);
+        c.restore();
+    }
+    private void toolRow(Canvas c, int flags) {
+        boolean keys = on(flags, PcMouse.KEYS), shortcuts = on(flags, PcMouse.SHORTCUTS);
+        boolean input = on(flags, PcMouse.INPUT);
+        box(c, 5, 155, 148, 46, 14, HAIR);
+        bounds.set(5, 154, 153, 200);
+        brush(SURFACE, 0);
+        p.setShader(tools);
+        c.drawRoundRect(bounds, 14, 14, p);
+        p.setShader(null);
+        brush(HAIR_STRONG, 1);
+        c.drawLine(51, 164, 51, 190, p);
+        c.drawLine(107, 164, 107, 190, p);
+        if (keys || shortcuts || input) {
+            c.save();
+            path.rewind();
+            path.addRoundRect(bounds, 14, 14, Path.Direction.CW);
+            c.clipPath(path);
+            brush(GRAPHITE_TOP, 0);
+            if (keys)
+                c.drawRect(5, 154, 51, 200, p);
+            if (shortcuts)
+                c.drawRect(51, 154, 107, 200, p);
+            if (input)
+                c.drawRect(107, 154, 153, 200, p);
+            c.restore();
+        }
+        tool(c, PcMouse.KEYS, keys, 28, "按键");
+        tool(c, PcMouse.SHORTCUTS, shortcuts, 79, "快捷键");
+        tool(c, PcMouse.INPUT, input, 130, "输入");
+    }
     void draw(Canvas c, float unit, boolean expanded, int flags, int mode, float offset) {
         c.save();
         c.scale(unit, unit);
@@ -76,7 +145,7 @@ final class PcMouseSkin {
             return;
         }
 
-        bounds.set(.5f, .5f, 157.5f, 196.5f);
+        bounds.set(.5f, .5f, WIDTH - .5f, HEIGHT - .5f);
         path.rewind();
         path.addRoundRect(bounds, 39, 39, Path.Direction.CW);
         brush(SURFACE, 0);
@@ -143,6 +212,8 @@ final class PcMouseSkin {
         c.drawCircle(0, 0, 2.3f, p);
         c.restore();
         label(c, "移动指针", 79, 131, 12, ink);
+        toolRow(c, flags);
+        c.translate(0, 52);
         boolean switchMode = on(flags, PcMouse.MODE);
         box(c, 12, 159, 46, 27, 14, switchMode ? GRAPHITE_TOP : SURFACE);
         label(c, mode == 1 ? "鼠标" : "触控", 35, 172.5f, 12, switchMode ? SURFACE : GRAPHITE);
