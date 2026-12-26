@@ -572,12 +572,20 @@ struct PcHost::State {
         if (op == "bye")
             return end("手机已断开，等待连接");
         if (op == "screen") {
-            int i = j["k"].toInt(-1);
-            if (i >= 0 && i < screens.size() && i != target.screen) {
-                setCurtain(false);
+            const int i = j["k"].toInt(-1);
+            const auto decision = target.screenRequest(i, screens.size(), curtain || privacy.isChecked(),
+                [this](int index) { return pc::displays().contains(screens.at(index)); });
+            switch (decision) {
+            case pc::ScreenDecision::Unchanged:
+                return;
+            case pc::ScreenDecision::Private:
+                return json({{"op", "screenBlocked"}, {"reason", "privacy"}});
+            case pc::ScreenDecision::Unavailable:
+                return json({{"op", "screenBlocked"}, {"reason", "unavailable"}});
+            case pc::ScreenDecision::Switch:
                 stream({i, target.rate});
+                return;
             }
-            return;
         }
         if (!writable)
             return;
@@ -637,10 +645,23 @@ struct PcHost::State {
         json({{"op", "file"}, {"name", QFileInfo(path).fileName()}, {"size", int(remaining)}});
     }
     void setCurtain(bool show) {
-        curtain.reset();
-        privacy.setChecked(false);
-        if (!show || stage != Active || !emergency)
+        if (!show) {
+            curtain.reset();
+            privacy.setChecked(false);
             return;
+        }
+        if (curtain) {
+            privacy.setChecked(true);
+            return;
+        }
+        auto failed = [this] {
+            curtain.reset();
+            privacy.setChecked(false);
+            status.setText((writable ? "正在被控" : "仅观看") +
+                           QStringLiteral(" · 隐私屏未开启，请检查显示设置 · Ctrl + Alt + F12 紧急断开"));
+        };
+        if (stage != Active || !emergency || !pc::displays().contains(screens.at(target.screen)))
+            return failed();
         curtain = std::make_unique<QWidget>(nullptr,
                                             Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint |
                                                 Qt::WindowTransparentForInput | Qt::WindowDoesNotAcceptFocus);
@@ -651,13 +672,15 @@ struct PcHost::State {
         curtain->setStyleSheet("background:black");
         curtain->setAttribute(Qt::WA_ShowWithoutActivating);
         auto hwnd = HWND(curtain->winId());
-        if (!SetWindowDisplayAffinity(hwnd, 0x11)) {
-            curtain.reset();
-            return;
-        }
+        if (!SetWindowDisplayAffinity(hwnd, 0x11))
+            return failed();
         auto r = screens[target.screen].rect;
         curtain->show();
-        SetWindowPos(hwnd, HWND_TOPMOST, r.x(), r.y(), r.width(), r.height(), SWP_NOACTIVATE);
+        RECT bounds{};
+        if (!SetWindowPos(hwnd, HWND_TOPMOST, r.x(), r.y(), r.width(), r.height(), SWP_NOACTIVATE) ||
+            !GetWindowRect(hwnd, &bounds) || bounds.left != r.x() || bounds.top != r.y() ||
+            bounds.right != r.x() + r.width() || bounds.bottom != r.y() + r.height())
+            return failed();
         privacy.setChecked(true);
     }
 };

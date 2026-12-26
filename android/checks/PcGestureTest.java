@@ -863,10 +863,106 @@ public final class PcGestureTest extends Instrumentation {
             check(dial.begin(resumed) && dial.finish(resumed, resumed), "retry on same control");
         }
     }
+    private void exerciseScreenRefusal(PcLink link, List<String> notices) throws Exception {
+        link.remembered = true;
+        for (boolean control : new boolean[]{false, true}) {
+            link.control = control;
+            for (String reason : new String[]{"privacy", "unavailable", "unknown"}) {
+                JSONObject reply = PcLink.json("op", "screenBlocked", "reason", reason);
+                link.dispatch(("J" + reply).getBytes(StandardCharsets.UTF_8));
+                String expected = reason.equals("privacy") ? "隐私屏" : "目标屏幕不可用";
+                check(notices.size() == 1 && notices.get(0).contains(expected), "screen refusal notice");
+                notices.clear();
+                check(ui.link == link && link.control == control && link.remembered, "keep granted session");
+                check(queue.isEmpty(), "screen refusal must not retry");
+                link.send("op", "ping");
+                check(queue.size() == 1, "screen refusal must not disconnect");
+                queue.remove();
+            }
+        }
+        link.control = false;
+        link.remembered = false;
+    }
+    private void checkResizedTap(float x, float y, double u, double v) throws Exception {
+        event(ACTION_DOWN, x, y);
+        event(ACTION_UP, x, y);
+        byte[] b = queue.remove();
+        JSONObject move = new JSONObject(new String(b, 5, b.length - 5, StandardCharsets.UTF_8));
+        check(move.getString("op").equals("move") && !move.optBoolean("relative") &&
+              move.getInt("forButton") == 0 && Math.abs(move.getDouble("x") - u) < .001 &&
+              Math.abs(move.getDouble("y") - v) < .001, "absolute target after aspect change");
+        expect("button0+", "button0-");
+    }
+    // Simulate decoder size changes and touches on the real Activity layout, without decoding any video.
+    private void exerciseAspectChanges(PcLink link) throws Exception {
+        int w = ui.stage.getWidth(), h = ui.stage.getHeight(), oldW = touch.width, oldH = touch.height;
+        String mapping = touch.mapping;
+        layoutStage(800, 800);
+        ui.size(1920, 1080, 60);
+        // Force the second measure pass normally scheduled by the stage layout listener.
+        ui.stage.forceLayout();
+        layoutStage();
+        check(ui.video.getWidth() == 800 && ui.video.getHeight() == 450,
+              "fit 16:9, got " + ui.video.getWidth() + "x" + ui.video.getHeight() +
+                  ", touch " + touch.getWidth() + "x" + touch.getHeight());
+        link.control = true;
+        event(ACTION_DOWN, .4f, .5f);
+        event(SECOND_DOWN, .4f, .5f, .6f, .5f);
+        event(ACTION_MOVE, .3f, .55f, .8f, .55f);
+        event(SECOND_UP, .3f, .55f, .8f, .55f);
+        event(ACTION_UP, .3f, .55f);
+        check(touch.zoom > 2 && touch.panX > 0 && touch.panY > 0, "zoom and pan before resize");
+        event(ACTION_DOWN, .5f, .5f);
+        event(ACTION_MOVE, .65f, .5f);
+        expect("move", "button0+", "move");
+        check(touch.mouseHeld(), "drag held before resize");
+        ui.size(1080, 1920, 60);
+        layoutStage();
+        check(ui.video.getWidth() == 450 && ui.video.getHeight() == 800 && ui.video.getLeft() == 175,
+              "fit portrait with side bars");
+        check(!touch.mouseHeld() && touch.zoom == 1 && touch.panX == 0 && touch.panY == 0 &&
+              ui.video.getScaleX() == 1 && ui.video.getScaleY() == 1 &&
+              ui.video.getTranslationX() == 0 && ui.video.getTranslationY() == 0, "clear drag and transform");
+        event(ACTION_MOVE, .7f, .5f);
+        event(ACTION_UP, .7f, .5f);
+        expect("release");
+        for (float x : new float[] {.1f, .9f}) {
+            event(ACTION_DOWN, x, .5f);
+            event(ACTION_UP, x, .5f);
+        }
+        expect();
+        checkResizedTap(287.5f / 800, .75f, .25, .75);
+
+        check(touch.load("Q 75 50"), "temporary binding");
+        touch.mode(2);
+        event(ACTION_DOWN, .75f, .5f);
+        expect("release", "key81+");
+        ui.size(1600, 1200, 60);
+        layoutStage();
+        check(touch.pressed.isEmpty() && ui.video.getWidth() == 800 && ui.video.getHeight() == 600 &&
+              ui.video.getTop() == 100, "clear held binding and fit 4:3");
+        event(ACTION_UP, .75f, .5f);
+        expect("release");
+        touch.mode(0);
+        expect("release");
+        for (float y : new float[] {.05f, .95f}) {
+            event(ACTION_DOWN, .5f, y);
+            event(ACTION_UP, .5f, y);
+        }
+        expect();
+        checkResizedTap(.75f, 250f / 800, .75, .25);
+        link.control = false;
+        check(touch.load(mapping), "restore bindings");
+        ui.size(oldW, oldH, 60);
+        layoutStage(w, h);
+        layoutStage();
+        expect();
+    }
     @SuppressWarnings("unchecked")
     private void exercise() throws Exception {
         exerciseVideoRecovery();
-        PcLink link = new PcLink(ui, null, "", new JSONObject());
+        List<String> notices = new ArrayList<>();
+        PcLink link = new PcLink(ui, null, "", new JSONObject(), notices::add);
         Field active = PcLink.class.getDeclaredField("active");
         active.setAccessible(true);
         active.set(link, true);
@@ -880,7 +976,9 @@ public final class PcGestureTest extends Instrumentation {
         check(!ui.adaptive.isChecked() && ui.control.isChecked() == ui.getPreferences(0).getBoolean("pcControl", true),
               "fixed bitrate and most recent mode");
         check(!link.control, "requesting control never grants control");
+        exerciseScreenRefusal(link, notices);
         check(touch.getWidth() > 0 && touch.getHeight() > 0, "layout");
+        exerciseAspectChanges(link);
         ui.video.layout(0, 0, touch.getWidth(), touch.getHeight() / 2);
         event(0, .5f, .5f);
         event(1, .5f, .5f);

@@ -415,6 +415,7 @@ class ClearPhoneTests : public QObject {
 private slots:
     void pcControl();
     void pcRememberedAccess();
+    void pcPrivacyScreen();
     void pcPointer();
     void pcMicrophonePcm();
     void pairingCodes();
@@ -568,6 +569,43 @@ void ClearPhoneTests::pcPointer()
     QVERIFY(apply(release));
     QVERIFY(apply(release));
     QCOMPARE(probe.calls, QList<int>({1, -1, -1}));
+}
+
+void ClearPhoneTests::pcPrivacyScreen()
+{
+    using Decision = pc::ScreenDecision;
+    const pc::StreamTarget current{0, 16};
+    const pc::Display left{"Left", QRect(-1920, 0, 1920, 1080), 1, 0};
+    const pc::Display right{"Right", QRect(0, 0, 2560, 1440), 0, 0};
+    const QList<pc::Display> initial{right, left};
+    auto live = initial;
+    int queries = 0;
+    const auto decide = [&](int requested, bool privacy) {
+        return current.screenRequest(requested, initial.size(), privacy, [&](int index) {
+            ++queries;
+            return live.contains(initial.at(index));
+        });
+    };
+    QCOMPARE(decide(0, true), Decision::Unchanged);
+    QCOMPARE(decide(1, true), Decision::Private);
+    QCOMPARE(decide(-1, true), Decision::Unavailable);
+    QCOMPARE(decide(2, true), Decision::Unavailable);
+    QCOMPARE(queries, 0);
+    QCOMPARE(decide(1, false), Decision::Switch);
+    live.removeLast();
+    QCOMPARE(decide(1, true), Decision::Private);
+    QCOMPARE(queries, 1);
+    QCOMPARE(decide(1, false), Decision::Unavailable);
+    live.append(left);
+    live[1].rect.moveTo(-1920, 80);
+    QCOMPARE(decide(1, false), Decision::Unavailable);
+    live[1].rect = QRect(-1080, 0, 1080, 1920);
+    QCOMPARE(decide(1, false), Decision::Unavailable);
+    live[1] = left;
+    live[1].output = 1;
+    QCOMPARE(decide(1, false), Decision::Unavailable);
+    QCOMPARE(current.screen, 0);
+    QCOMPARE(current.rate, 16);
 }
 
 void ClearPhoneTests::pcRememberedAccess()

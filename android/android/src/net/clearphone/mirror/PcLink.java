@@ -13,6 +13,7 @@ import java.security.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.function.Consumer;
 import javax.net.ssl.SSLSocket;
 
 final class PcLink {
@@ -44,11 +45,16 @@ final class PcLink {
     private int offset;
     private String name;
     private final Surface surface;
+    private final Consumer<String> notice;
     PcLink(PcActivity a, Surface s, String address, JSONObject settings) {
+        this(a, s, address, settings, a::toast);
+    }
+    PcLink(PcActivity a, Surface s, String address, JSONObject settings, Consumer<String> notice) {
         ui = a;
         surface = s;
         offer = address;
         options = settings;
+        this.notice = notice;
         prefs = a.getSharedPreferences("pc-hosts", 0);
     }
     static JSONObject json(Object... fields) {
@@ -318,7 +324,7 @@ final class PcLink {
             });
         }
     }
-    private void dispatch(byte[] data) throws Exception {
+    void dispatch(byte[] data) throws Exception {
         switch (data[0]) {
         case 'J':
             JSONObject j = object(data);
@@ -340,14 +346,20 @@ final class PcLink {
                     post(() -> {
                         ui.ime.close();
                         if (!higherPrivilege)
-                            ui.toast("电脑未能定位或操作鼠标，请检查当前窗口或切换到相对鼠标");
+                            notice.accept("电脑未能定位或操作鼠标，请检查当前窗口或切换到相对鼠标");
                     });
                 break;
+            case "screenBlocked":
+                String message = "privacy".equals(j.optString("reason"))
+                                     ? "电脑已开启隐私屏，暂时无法切换屏幕"
+                                     : "目标屏幕不可用，已保留当前画面";
+                post(() -> notice.accept(message));
+                break;
             case "fileBusy":
-                post(() -> ui.toast("电脑还有文件待保存，请稍后重发"));
+                post(() -> notice.accept("电脑还有文件待保存，请稍后重发"));
                 break;
             case "received":
-                post(() -> ui.toast("电脑已收到文件，请在电脑另存"));
+                post(() -> notice.accept("电脑已收到文件，请在电脑另存"));
                 break;
             case "pong":
                 delay = SystemClock.elapsedRealtime() - j.optLong("time");

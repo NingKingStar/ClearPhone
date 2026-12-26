@@ -67,6 +67,8 @@ inline int nextRate(int current, int ceiling, bool adaptive, int high, int low) 
     return current;
 }
 
+enum class ScreenDecision { Unchanged, Private, Unavailable, Switch };
+
 struct StreamTarget {
     int screen = 0;
     int rate = 0;
@@ -74,6 +76,18 @@ struct StreamTarget {
     // Zero rate marks an inactive session. A new session must never inherit held input.
     bool onlyRateChanges(StreamTarget next) const {
         return rate > 0 && next.rate > 0 && screen == next.screen && rate != next.rate;
+    }
+
+    // The same rule applies to viewers and controllers. In particular a
+    // protected stream must not even probe or start a replacement display.
+    ScreenDecision screenRequest(int requested, qsizetype count, bool privacy, const auto &available) const {
+        if (requested < 0 || requested >= count)
+            return ScreenDecision::Unavailable;
+        if (requested == screen)
+            return ScreenDecision::Unchanged;
+        if (privacy)
+            return ScreenDecision::Private;
+        return available(requested) ? ScreenDecision::Switch : ScreenDecision::Unavailable;
     }
 };
 } // namespace pc

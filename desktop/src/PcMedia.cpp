@@ -62,6 +62,11 @@ bool unlocked() {
     return ok;
 }
 
+static QRect desktopBounds(const DXGI_OUTPUT_DESC &description) {
+    const auto &r = description.DesktopCoordinates;
+    return {r.left, r.top, r.right - r.left, r.bottom - r.top};
+}
+
 QList<Display> displays() {
     QList<Display> result;
     ComPtr<IDXGIFactory1> factory;
@@ -74,9 +79,7 @@ QList<Display> displays() {
             DXGI_OUTPUT_DESC d{};
             if (FAILED(output->GetDesc(&d)) || !d.AttachedToDesktop)
                 continue;
-            auto r = d.DesktopCoordinates;
-            result.append(Display{QString::fromWCharArray(d.DeviceName),
-                                  QRect(r.left, r.top, r.right - r.left, r.bottom - r.top), a, i});
+            result.append(Display{QString::fromWCharArray(d.DeviceName), desktopBounds(d), a, i});
         }
     }
     return result;
@@ -258,6 +261,7 @@ void video(std::stop_token stop, Display screen, Profile quality, Send send) {
     if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))) ||
         FAILED(factory->EnumAdapters1(screen.adapter, &adapter)) ||
         FAILED(adapter->EnumOutputs(screen.output, &output)) || FAILED(output->GetDesc(&info)) ||
+        !info.AttachedToDesktop || screen.rect != desktopBounds(info) ||
         screen.name != QString::fromWCharArray(info.DeviceName) || FAILED(output.As(&extended)) ||
         FAILED(D3D11CreateDevice(adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr,
                                  D3D11_CREATE_DEVICE_VIDEO_SUPPORT, nullptr, 0, D3D11_SDK_VERSION, &device,
@@ -304,6 +308,9 @@ void video(std::stop_token stop, Display screen, Profile quality, Send send) {
             return fail("桌面纹理不可用");
         D3D11_TEXTURE2D_DESC d{};
         if (gpu) {
+            texture->GetDesc(&d);
+            if (QSize(int(d.Width), int(d.Height)) != screen.rect.size())
+                return fail("显示器尺寸已变更");
             if (scaler.scale(context.Get(), texture.Get()))
                 texture = scaler.yuv;
             else {

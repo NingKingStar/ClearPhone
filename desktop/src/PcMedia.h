@@ -10,6 +10,7 @@ struct Display {
     QString name;
     QRect rect;
     int adapter, output;
+    bool operator==(const Display &) const = default;
 };
 QList<Display> displays();
 struct Profile {
