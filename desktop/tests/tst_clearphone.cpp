@@ -417,6 +417,7 @@ private slots:
     void nativeDirectQuality();
     void adaptiveRate();
     void keyboardOrder();
+    void wirelessRecovery_data();
     void wirelessRecovery();
     void directRefreshPolicy();
     void directWindowLayout();
@@ -1525,11 +1526,27 @@ void ClearPhoneTests::adaptiveRate()
     QCOMPARE(rate.sample(30, 100, 120), 24000000);
 }
 
+void ClearPhoneTests::wirelessRecovery_data()
+{
+    QTest::addColumn<QString>("scenario");
+    for (const auto *name : {"normal", "alias-refresh", "alias-stop", "stop-rate",
+                             "stop-codec", "stop-backend", "early-stable", "early-silent",
+                             "early-native", "early-stop", "early-lock", "early-budget",
+                             "early-resuming", "manual-drop", "online-error"})
+        QTest::newRow(name) << QString::fromLatin1(name);
+}
+
 void ClearPhoneTests::wirelessRecovery()
 {
 #ifdef Q_OS_WIN
+    QFETCH(QString, scenario);
     const auto previous = qgetenv("CP_TEST_RESUME");
-    const auto restore = qScopeGuard([previous] {
+    const auto core = qgetenv("CLEARPHONE_DIRECT_CORE");
+    const auto restore = qScopeGuard([previous, core] {
+        if (core.isNull())
+            qunsetenv("CLEARPHONE_DIRECT_CORE");
+        else
+            qputenv("CLEARPHONE_DIRECT_CORE", core);
         if (previous.isNull())
             qunsetenv("CP_TEST_RESUME");
         else
@@ -1543,6 +1560,7 @@ void ClearPhoneTests::wirelessRecovery()
     QVERIFY(store.remember({{"id", id}, {"mode", "wireless"}, {"auto", true},
                             {"fps", 120}, {"res", "native"}}));
     const auto stub = QDir(QCoreApplication::applicationDirPath()).filePath("SyntheticAdb.exe");
+    QWindow host;
     DirectController direct(&store);
     direct.setDualScreen(true);
     direct.m_root = directory.path();
@@ -1552,6 +1570,137 @@ void ClearPhoneTests::wirelessRecovery()
     direct.m_adbServer->start(stub, {"--wait"});
     QVERIFY(direct.m_adbServer->waitForStarted());
     direct.m_adbPort = 1;
+    QSignalSpy frames(&direct, &DirectController::firstFrame);
+    if (scenario.startsWith("alias-")) {
+        qputenv("CP_TEST_RESUME", "duplicate");
+        int refreshCount = 0;
+        bool nested = false;
+        connect(&direct, &DirectController::devicesChanged, &direct, [&] {
+            if (++refreshCount != 1)
+                return;
+            // The first enumeration has returned. The next event loop is
+            // inside the first IP alias's ro.serialno query.
+            QTimer::singleShot(0, &direct, [&] {
+                nested = direct.m_busy && !direct.m_refreshing && !direct.m_scrcpy;
+                qputenv("CP_TEST_RESUME", "offline");
+                direct.refreshDevices();
+                if (scenario == "alias-stop")
+                    direct.stop();
+                qputenv("CP_TEST_RESUME", "duplicate");
+            });
+        });
+        const bool connected = direct.connectSaved();
+        QVERIFY(nested && refreshCount >= 2);
+        if (scenario == "alias-stop") {
+            QVERIFY(!connected && !direct.m_scrcpy && !direct.m_reconnect.isActive());
+            QVERIFY(frames.isEmpty());
+        } else {
+            QVERIFY(connected);
+            QTRY_COMPARE(frames.size(), 1);
+            QCOMPARE(direct.m_activePlan.value("profileId").toString(), id);
+            QCOMPARE(direct.m_activePlan.value("serial").toString(), QString("adb-demo._adb-tls-connect._tcp"));
+        }
+        return;
+    }
+    if (scenario.startsWith("stop-")) {
+        qputenv("CP_TEST_RESUME", "online");
+        direct.setDualScreen(false);
+        direct.setAdaptive(scenario == "stop-rate");
+        direct.setHevc(scenario == "stop-codec");
+        QVERIFY(direct.connectSaved());
+        QTRY_COMPARE(frames.size(), 1);
+        direct.m_watchTimer.stop();
+        direct.m_directWakeLock = true;
+        direct.m_wakeLockSerial = direct.m_activePlan.value("serial").toString();
+        bool nested = false;
+        QTimer::singleShot(0, &direct, [&] {
+            nested = direct.m_stopping && !direct.m_directWakeLock && !direct.m_scrcpy;
+            direct.stop();
+        });
+        direct.restartVideo(scenario == "stop-rate" ? 18000000 : 0);
+        QVERIFY(nested);
+        const auto stopped = direct.m_revision;
+        QTest::qWait(120);
+        QCOMPARE(direct.m_revision, stopped);
+        QCOMPARE(frames.size(), 1);
+        QVERIFY(!direct.running() && !direct.m_scrcpy && !direct.m_reconnect.isActive());
+        return;
+    }
+    if (scenario == "manual-drop" || scenario == "online-error") {
+        qputenv("CP_TEST_RESUME", scenario == "manual-drop" ? "drop" : "exit");
+        QVERIFY(direct.connectSaved(scenario == "manual-drop" ? id : QString()));
+        QTRY_VERIFY(!direct.m_scrcpy);
+        QVERIFY(!direct.m_reconnect.isActive() && frames.isEmpty());
+        return;
+    }
+    if (scenario.startsWith("early-")) {
+        if (scenario == "early-native") {
+            qputenv("CLEARPHONE_DIRECT_CORE", "native");
+            direct.setViewer(&host);
+        }
+        if (scenario == "early-resuming") {
+            qputenv("CP_TEST_RESUME", "online");
+            QVERIFY(direct.connectSaved());
+            QTRY_COMPARE(frames.size(), 1);
+            frames.clear();
+            direct.suspendFor("offline");
+        } else {
+            QVERIFY(!direct.connectSaved()); // Initial discovery consumed delay 1.
+        }
+        QVERIFY(direct.m_reconnect.isActive());
+        QCOMPARE(direct.m_attempts, 1);
+        qputenv("CP_TEST_RESUME", scenario == "early-silent" ? "exit" : "drop");
+        direct.m_reconnect.stop();
+        // Trigger the real timeout handler synchronously, then take the
+        // device offline before any queued player-finished handler runs.
+        QVERIFY(QMetaObject::invokeMethod(&direct.m_reconnect, "timeout", Qt::DirectConnection));
+        QVERIFY(direct.m_scrcpy && !direct.frameReady());
+        QCOMPARE(direct.m_activePlan.value("native").toBool(), scenario == "early-native");
+        qputenv("CP_TEST_RESUME", "offline");
+        QTRY_VERIFY_WITH_TIMEOUT(direct.m_reconnect.isActive(), 4000);
+        QCOMPARE(direct.m_reconnectId, id);
+        QCOMPARE(direct.m_attempts, 2);
+        QCOMPARE(direct.m_reconnect.interval(), 2000);
+        QVERIFY(frames.isEmpty());
+        if (scenario == "early-stop") {
+            direct.stop();
+            QVERIFY(!direct.m_reconnect.isActive() && !direct.connectSaved());
+            return;
+        }
+        if (scenario == "early-lock") {
+            qputenv("CP_TEST_RESUME", "locked");
+            direct.m_reconnect.start(1);
+            QTRY_VERIFY(direct.m_reconnectId.isEmpty());
+            QVERIFY(!direct.m_scrcpy && !direct.m_reconnect.isActive());
+            return;
+        }
+        if (scenario == "early-budget") {
+            qputenv("CP_TEST_RESUME", "drop");
+            for (int i = 2; i <= 5; ++i) {
+                QCOMPARE(direct.m_reconnect.interval(), 1000 << (i - 1));
+                direct.m_reconnect.stop();
+                QVERIFY(QMetaObject::invokeMethod(&direct.m_reconnect, "timeout", Qt::DirectConnection));
+                QVERIFY(direct.m_scrcpy);
+                QTRY_VERIFY(!direct.m_scrcpy);
+                QCOMPARE(direct.m_reconnect.isActive(), i < 5);
+            }
+            QCOMPARE(direct.m_attempts, 5);
+            QVERIFY(frames.isEmpty());
+            return;
+        }
+        qputenv("CP_TEST_RESUME", "other");
+        direct.m_reconnect.start(1);
+        QTRY_COMPARE(direct.m_attempts, 3);
+        QVERIFY(!direct.m_scrcpy && frames.isEmpty());
+        qputenv("CP_TEST_RESUME", "duplicate");
+        direct.m_reconnect.start(1);
+        QTRY_COMPARE_WITH_TIMEOUT(frames.size(), 1, 5000);
+        QCOMPARE(direct.m_activePlan.value("profileId").toString(), id);
+        QCOMPARE(direct.m_activePlan.value("serial").toString(), QString("adb-demo._adb-tls-connect._tcp"));
+        QVERIFY(!direct.m_reconnect.isActive());
+        QCOMPARE(direct.m_attempts, 3);
+        return;
+    }
     QVERIFY(!direct.connectSaved());
     QVERIFY(direct.m_reconnect.isActive());
     QVERIFY(direct.setPreference(id, false));

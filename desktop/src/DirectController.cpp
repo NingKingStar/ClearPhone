@@ -1113,17 +1113,46 @@ void DirectController::scheduleReconnect(const QString &id)
     m_reconnect.start(delays[m_attempts++]);
 }
 
+bool DirectController::retryStartup(const QVariantMap &plan)
+{
+    // The first frame ends an automatic launch. A failed launch must not
+    // reset its retry budget or turn a manual connection into an auto one.
+    const auto id = plan.value("profileId").toString();
+    if (!plan.value("automaticAttempt").toBool() || id.isEmpty() || id != m_reconnectId
+        || plan.value("mode") != "wireless" || !plan.value("remember").toBool()
+        || !plan.value("auto").toBool() || !m_store || !m_store->find(id).value("auto").toBool())
+        return false;
+    if (plan.value("resuming").toBool() && m_standbyPlan.value("profileId") == id) {
+        beginStandby(m_standbyPlan, "offline");
+        return true;
+    }
+    scheduleReconnect(id);
+    if (!m_reconnect.isActive())
+        return false;
+    setError({});
+    setNotice(QStringLiteral("首帧前连接中断，正在等待原手机重新上线。"));
+    emitStatus();
+    return true;
+}
+
 QVariantMap DirectController::matchingDevice(const QString &mode, const QString &id) const
 {
     if (id.isEmpty())
         return {};
+    // Each property query runs an event loop. A refresh may replace the
+    // live list while we are still visiting its IP and mDNS aliases.
+    const auto devices = m_devices;
+    const auto revision = m_revision;
     QVariantMap match;
-    for (const auto &value : m_devices) {
+    for (const auto &value : devices) {
         const auto row = value.toMap();
         if (row.value("mode") != mode || row.value("state") != "device")
             continue;
         const auto serial = row.value("serial").toString();
-        if (profileId(deviceIdentity(serial), mode) != id)
+        const auto identity = deviceIdentity(serial);
+        if (revision != m_revision)
+            return {};
+        if (profileId(identity, mode) != id)
             continue;
         // An authorized IP and mDNS name may refer to the same handset.
         // Prefer mDNS only after matching the stored identity on both.
@@ -1280,8 +1309,9 @@ void DirectController::restartVideo(int newRate)
     plan.insert("expected", plan.value("profileId"));
     m_activePlan.clear();
     const QScopedValueRollback<bool> busy(m_busy, true);
-    stopProcess(resuming);
-    const int revision = m_revision;
+    const int revision = stopProcess(resuming);
+    if (revision != m_revision)
+        return;
     QTimer::singleShot(0, this, [this, revision, plan, resuming] {
         if (revision != m_revision || m_scrcpy || m_busy)
             return;
@@ -1289,6 +1319,12 @@ void DirectController::restartVideo(int newRate)
         if (plan.value("profileId").toString().isEmpty() || !startInternal(plan, resuming)) {
             if (m_scrcpy || (revision != m_revision && m_error.isEmpty()))
                 return;
+            // The transport can vanish between a native failure and
+            // fallback's second device enumeration.
+            if (revision == m_revision && retryStartup(plan)) {
+                emit viewEnded();
+                return;
+            }
             // Native startup cleared paused. Keep the original standby
             // identity and options, not the one-shot stable retry flags.
             if (resuming && !m_standbyPlan.isEmpty()) {
@@ -1515,6 +1551,12 @@ bool DirectController::startInternal(const QVariantMap &options, bool resuming)
             [this, process](int exitCode, QProcess::ExitStatus status) {
         if (process != m_scrcpy)
             return;
+        if (!m_frameReady && m_activePlan.value("automaticAttempt").toBool()
+            && m_activePlan.value("mode") == "wireless" && m_transportLost && exitCode != 4) {
+            processFinished(exitCode);
+            process->deleteLater();
+            return;
+        }
         if (m_activePlan.value("native").toBool()) {
             if (exitCode == 4) {
                 failAudio();
@@ -1560,6 +1602,7 @@ bool DirectController::startInternal(const QVariantMap &options, bool resuming)
     m_rate.reset(fixed, rate);
     m_activePlan = {
         {"rate", rate},
+        {"automaticAttempt", options.value("automaticAttempt").toBool()},
         {"hevc", preferHevc},
         {"h264Retry", options.value("h264Retry").toBool()},
         {QStringLiteral("native"), native},
@@ -1605,13 +1648,17 @@ bool DirectController::startInternal(const QVariantMap &options, bool resuming)
             if (m_activePlan.value("resuming").toBool() && m_activePlan.value("stableRetry").toBool()
                 && !m_standbyPlan.isEmpty()) {
                 m_activePlan.clear();
-                stopProcess(true);
+                const int revision = stopProcess(true);
+                if (revision != m_revision)
+                    return;
                 if (!m_standbyPlan.isEmpty())
                     beginStandby(m_standbyPlan, QStringLiteral("fallback"));
                 emit viewEnded();
                 return;
             }
-            stopProcess(false);
+            const int revision = stopProcess(false);
+            if (revision != m_revision)
+                return;
             setNotice(QStringLiteral("未收到画面，直控已停止。"));
             emitStatus();
         }
@@ -1688,6 +1735,7 @@ void DirectController::checkPlayback()
         if (m_activePlan.value("audio").toString() == "pc" && !DirectAudio::hasPlayback(m_scrcpyPid))
             return;
         m_frameReady = true;
+        m_activePlan.remove("automaticAttempt");
         const QString profile = m_activePlan.value(QStringLiteral("profileId")).toString();
         if (!m_activePlan.value(QStringLiteral("resuming")).toBool() && !profile.isEmpty()
             && m_store) {
@@ -1749,7 +1797,7 @@ void DirectController::processFinished(int exitCode)
     QScopedValueRollback<bool> busy(m_busy, true);
     const bool wasHandedOver = m_phoneActive;
     const bool hadFrame = m_frameReady;
-    const bool transportLost = m_transportLost;
+    const bool transportLost = m_transportLost || exitCode == 2;
     const QVariantMap plan = m_activePlan;
     m_scrcpy = nullptr;
     if (!hadFrame && !transportLost && plan.value("audio").toString() == "pc"
@@ -1776,6 +1824,24 @@ void DirectController::processFinished(int exitCode)
     m_activePlan.clear();
     if (revision != m_revision)
         return;
+    if (!hadFrame && plan.value("automaticAttempt").toBool() && plan.value("mode") == "wireless") {
+        bool offline = transportLost;
+        if (!offline && exitCode != 0) {
+            // Some scrcpy startup exits carry no disconnect diagnostic.
+            // Do not repeatedly retry a codec error on an online device.
+            const auto devices = runCommand(m_adbPath, {"devices", "-l"}, adbEnvironment(),
+                                            QDir(m_root).filePath("scrcpy"), 4500);
+            if (revision != m_revision)
+                return;
+            const auto rows = parseDeviceRows(devices.out);
+            offline = devices.code != 0 || std::none_of(rows.cbegin(), rows.cend(), [&](const QVariant &value) {
+                const auto row = value.toMap();
+                return row.value("serial") == plan.value("serial") && row.value("state") == "device";
+            });
+        }
+        if (offline && retryStartup(plan))
+            return;
+    }
     if (!hadFrame && exitCode != 0 && plan.value("resuming").toBool()
         && plan.value("stableRetry").toBool() && !m_standbyPlan.isEmpty()) {
         beginStandby(m_standbyPlan, QStringLiteral("fallback"));
@@ -1828,7 +1894,9 @@ void DirectController::suspendFor(const QString &reason)
         return;
     QVariantMap plan = m_activePlan;
     plan.remove(QStringLiteral("resuming"));
-    stopProcess(true);
+    const int revision = stopProcess(true);
+    if (revision != m_revision)
+        return;
     m_phoneActive = false;
     m_displayGuardArmed = false;
     m_displayGuardTicks = 0;
@@ -1910,9 +1978,11 @@ bool DirectController::retryWaiting()
     return resumed;
 }
 
-void DirectController::stopProcess(bool keepWaiting)
+int DirectController::stopProcess(bool keepWaiting)
 {
-    ++m_revision;
+    // A nested stop during wake-lock release invalidates this teardown.
+    // Callers that plan follow-up work must use the original generation.
+    const int revision = ++m_revision;
     ++m_displayRevision;
     m_stopping = true;
     stopProbe();
@@ -1964,6 +2034,7 @@ void DirectController::stopProcess(bool keepWaiting)
     m_stopping = false;
     emit dockChanged();
     emitStatus();
+    return revision;
 }
 
 bool DirectController::stop()

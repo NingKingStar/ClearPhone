@@ -28,6 +28,11 @@ int main(int argc, char **argv)
         if (argc < 4 || strcmp(argv[1], "-s"))
             return 1;
         if (!strcmp(argv[3], "--mouse=sdk")) {
+            if (!strcmp(state, "drop")) {
+                puts("ERROR: Device disconnected");
+                fflush(stdout);
+                return 2;
+            }
             if (!strcmp(state, "exit"))
                 return 1;
             if (strcmp(state, "timeout")) {
@@ -39,6 +44,10 @@ int main(int argc, char **argv)
         }
         if (argc < 6 || strcmp(argv[3], "shell"))
             return 1;
+        // Let a queued UI action run inside the controller's ADB wait.
+        if ((!strcmp(state, "duplicate") && !strcmp(argv[5], "ro.serialno"))
+            || (argc > 7 && !strcmp(argv[7], "release")))
+            Sleep(60);
         if (!strcmp(argv[4], "-T") && !strcmp(argv[5], "cat")) {
             while (getchar() == '.') {
                 Sleep(160);

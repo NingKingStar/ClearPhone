@@ -19,6 +19,10 @@ The desktop entry now selects ClearPhoneNative. For a single stable-player run, 
 
 The reference is a full-size FFmpeg BT.709 decode averaged over 3×3 pixels with Pillow. It measures downscaling on one frame. It cannot establish lossless reproduction or subjective text quality. The short samples do not establish lasting power savings. These measurements preceded the final pointer packing and client-size cache changes. Local click latency was higher. Coalescing targets buffered moves under load. No end-to-end input speedup is established.
 
+The repository file `docs/direct-input-0.15.csv` records a separate retest of the extracted release candidate, identified by ZIP SHA-256. Run `py desktop/tests/replay.py --package <directory> --bench --mode disabled` to reproduce it. Each value is the median of 12 local mouse-down messages to loopback control packets. Compare the mean of two medians per player, in stable/native/native/stable order. This excludes phone processing and visual response.
+
+The controller tests refresh or cancel discovery during a dual-alias lookup, stop while releasing the wake lock for bitrate or codec changes, and simulate a disconnect before the first frame. Automatic wireless attempts share the original device identity and five backoff intervals. A lock or manual stop cancels pending retries.
+
 For replication use the environment and commands below, plus `py desktop/tests/replay.py --fps`, `--hevc --audio`, and `--bench --mode disabled --jitter` in separate runs. Use `py desktop/tests/summarize_replay.py --jitter` for the delayed runs. HEVC smoke uses intra frames without reordering. Synthetic ADB covers delayed discovery, duplicate aliases, lock, different identities, rate switching and retry failures. An authorized OnePlus reported 1440×3168, 120 Hz and an 8,333,333 ns compositor period. The existing session was left running. New live USB and Wi-Fi sessions, audible routing, physical lock handover and real network recovery remain unverified.
 
 ---

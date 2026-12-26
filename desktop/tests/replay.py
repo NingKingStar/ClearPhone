@@ -73,8 +73,14 @@ def capture(host, hwnd, name):
     assert (rect.right, rect.bottom) == (360, 800)
     # A preceding Qt startup smoke window can briefly remain in the DWM
     # transition. Wait for ownership before reading any desktop pixels.
-    for left in (40, 500, 900) * 6:
-        user.SetWindowPos(host, -1, left, 40, 360, 800, 0x50)
+    # A topmost toolbar can span every horizontal position. Try both
+    # edges of the work area without changing the test viewport or focus.
+    width, height = user.GetSystemMetrics(0), user.GetSystemMetrics(1)
+    origins = [(x, y) for y in (40, max(0, height-880))
+               for x in (40, 500, 900, max(0, width-400))
+               if x+360 <= width and y+800 <= height]
+    for left, top in origins * 3:
+        user.SetWindowPos(host, -1, left, top, 360, 800, 0x50)
         time.sleep(.25)
         assert user.ClientToScreen(hwnd, c.byref(origin))
         if all(user.WindowFromPoint(w.POINT(origin.x+x, origin.y+y)) == hwnd

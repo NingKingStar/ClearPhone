@@ -148,6 +148,7 @@ private:
     void probeLatency(int rendered);
     int fixedRate(const QString &resolution, int fps, const QString &mode) const;
     void scheduleReconnect(const QString &id);
+    bool retryStartup(const QVariantMap &plan);
     QVariantMap matchingDevice(const QString &mode, const QString &id) const;
     QString decoderArgument() const;
     static int nativeBitRate(int fps, const QString &mode);
@@ -158,7 +159,7 @@ private:
     void suspendFor(const QString &reason);
     void beginStandby(const QVariantMap &plan, const QString &reason);
     bool retryWaiting();
-    void stopProcess(bool keepWaiting);
+    int stopProcess(bool keepWaiting);
     void updateDockWindow();
     void layoutViewer();
     void releaseViewer();
