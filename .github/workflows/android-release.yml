@@ -1,0 +1,87 @@
+name: ClearPhone Android release
+on: workflow_dispatch
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main' && github.repository == 'NingKingStar/ClearPhone'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Build unsigned APK
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & "$env:ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager.bat" 'platforms;android-35' 'build-tools;35.0.0'
+          if ($LASTEXITCODE) { throw 'SDK installation failed' }
+          $maven = 'https://repo.maven.apache.org/maven2'
+          Invoke-WebRequest "$maven/org/eclipse/jdt/ecj/3.38.0/ecj-3.38.0.jar" -OutFile ecj.jar
+          Invoke-WebRequest "$maven/com/google/zxing/core/3.5.4/core-3.5.4.jar" -OutFile zxing.jar
+          if ((Get-FileHash ecj.jar).Hash -ne '97C566B120009C203A2FC8B291F4A9ADBC171CF1CCB70F06F6B4E1828C00CE8E' -or
+              (Get-FileHash zxing.jar).Hash -ne '71DE5D89341B5FCF5DD89DA7F44E84D825D0E084CDF3EC77C9ABE26B0F0CEB13') {
+            throw 'Dependency checksum mismatch'
+          }
+          ./android/build-android.ps1 -BuildTools "$env:ANDROID_HOME/build-tools/35.0.0" `
+            -Platform "$env:ANDROID_HOME/platforms/android-35" -EcjJar "$PWD/ecj.jar" -ZxingJar "$PWD/zxing.jar" `
+            -PackageId net.clearphone.mirror -Unsigned -Output "$PWD/ClearPhone-unsigned.apk"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: unsigned
+          path: ClearPhone-unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
+
+  sign:
+    needs: build
+    environment: android-release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # No checkout or project code runs on the signing host.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: unsigned
+      - name: Check package and version
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;35.0.0'
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/aapt2" dump badging ClearPhone-unsigned.apk > metadata.txt
+          grep -Eq "^package: name='net[.]clearphone[.]mirror' versionCode='[1-9][0-9]*' versionName='[0-9]+[.][0-9]+[.][0-9]+'" metadata.txt
+          if grep -q '^application-debuggable' metadata.txt; then exit 1; fi
+          version=$(sed -n "s/^package: .*versionName='\([0-9.]*\)'.*/\1/p" metadata.txt)
+          echo "APK=ClearPhone-Android-$version.apk" >> "$GITHUB_ENV"
+      - name: Sign and verify
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.CLEARPHONE_KEYSTORE_B64 }}
+          STORE_PASSWORD: ${{ secrets.CLEARPHONE_STORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEYSTORE_B64" | tr -d '\r\n' | base64 --decode > "$key"
+          unset KEYSTORE_B64
+          STORE_PASSWORD=${STORE_PASSWORD%$'\n'}
+          STORE_PASSWORD=${STORE_PASSWORD%$'\r'}
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/apksigner" sign --ks "$key" --ks-key-alias clearphone --ks-pass env:STORE_PASSWORD \
+            --v4-signing-enabled false --out "$APK" ClearPhone-unsigned.apk
+          unset STORE_PASSWORD
+          "$tools/zipalign" -c 4 "$APK"
+          "$tools/apksigner" verify --print-certs "$APK" > cert.txt
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 3858aafe91afcd8d7fb2a2189c8a6a8332b62547aa51e4b8bab37fed4de9094a' cert.txt
+          sha256sum "$APK" > SHA256SUMS.txt
+          mkdir signed
+          mv "$APK" SHA256SUMS.txt signed/
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ClearPhone-Android
+          path: signed/
+          if-no-files-found: error

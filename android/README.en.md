@@ -1,8 +1,8 @@
-# ClearPhone Android 0.13.0 preview source
+# ClearPhone Android 0.13.0 source
 
 [中文](README.md)
 
-This directory contains the Android project for ClearPhone 0.13.0-preview, including the native UI, pairing, screen sharing, resume logic and build scripts. It does not contain the private key that signed the original 0.10 APK, so a public build cannot update that APK in place.
+This directory contains the Android project for ClearPhone 0.13.0, including the native UI, pairing, screen sharing, resume logic and build scripts. It does not contain the private key that signed the original 0.10 APK, so a public build cannot update that APK in place.
 
 ## Start LAN mirroring from either device
 
@@ -18,9 +18,9 @@ Discovery uses UDP 47731, broadcasts the phone model and a temporary ID, and pro
 
 ## USB and wireless ADB direct control
 
-Direct control requires independent Android debugging authorization and scrcpy. On the PC select an authorized, unlocked phone. Manual USB, wireless or device selection takes precedence. Select a saved device again to use its recorded transport. An authorized ADB connection starts directly by default. With the phone switch enabled in the updated default-package app, keep it in the foreground for confirmation. Background requests are declined. In single-screen mode press power to take over, then tap **断开 ADB 直控** in ClearPhone. The PC can also end control. Keep the same PC process and ADB connection available. Tap **请求上次的电脑重新直控** on the phone. The PC verifies the device again and resumes directly by default. When the PC asks first, it can decline and the phone can cancel.
+Direct control requires independent Android debugging authorization and scrcpy. On the PC select an authorized, unlocked phone. Manual USB, wireless or device selection takes precedence. Select a saved device again to use its recorded transport. An authorized ADB connection starts directly by default. The PC uses the release companion first and tries the preview only if the release provider is absent. A refusal never switches apps. With the phone switch enabled, keep it in the foreground for confirmation. Background requests are declined. In single-screen mode press power to take over, then tap **断开 ADB 直控** in ClearPhone. The PC can also end control. Keep the same PC process and ADB connection available. Tap **请求上次的电脑重新直控** on the phone. The PC verifies the device again and resumes directly by default. When the PC asks first, it can decline and the phone can cancel.
 
-Status is polled over authorized ADB. Stop takes effect at the next successful poll. An offline transport cannot notify the other endpoint immediately. For older versions, different package IDs, shell restrictions or unverifiable identities, use the PC to control or restart. Direct bitrate stays fixed unless adaptive mode is explicitly enabled.
+Status is polled over authorized ADB. Stop takes effect at the next successful poll. An offline transport cannot notify the other endpoint immediately. For older versions, custom package IDs, shell restrictions or unverifiable identities, use the PC to control or restart. Direct bitrate stays fixed unless adaptive mode is explicitly enabled.
 
 ## Changes in this build
 
@@ -36,6 +36,15 @@ Status is polled over authorized ADB. Stop takes effect at the next successful p
 - Touch status reports carry the current picture `epoch`. After an accessibility-service change or picture rebuild, the desktop synchronizes to the latest state so stale gesture commands are not silently discarded.
 - Drag gestures are split into continuous native segments based on distance with 24–96 ms durations, so scrolling remains reliable when a slower link coalesces movement events. Tap, long-press, and drag all use the same touch-permission checks.
 
+## Sign a release
+
+1. Increase the version code and update both version names in the Android manifest and Gradle configuration. Keep `net.clearphone.mirror`. Review the changes and merge them into `main`.
+2. In GitHub Actions, run **ClearPhone Android release** on `main`. The build job creates an unsigned APK without secrets. The repository owner reviews the exact commit, workflow and build before approving the `android-release` environment. Only its isolated signing job needs `CLEARPHONE_KEYSTORE_B64` and `CLEARPHONE_STORE_PASSWORD`. Do not approve untrusted changes. Never commit the key or share passwords in chat.
+3. Download **ClearPhone-Android** and verify `SHA256SUMS.txt` and the signer with `apksigner verify --print-certs`. Compare the certificate SHA-256 with `release-cert.der` and the value below. Test the installed package before publishing. The workflow does not publish a release.
+4. For local signing, use the PowerShell example below with the protected PKCS12 file, alias `clearphone`, package ID `net.clearphone.mirror` and release filename. Omit `-StorePass` and provide `CLEARPHONE_STORE_PASSWORD` via a secret manager. Back up the key and recovery information separately outside Git. GitHub environment secrets cannot be downloaded for recovery.
+
+Certificate SHA-256 `3858aafe91afcd8d7fb2a2189c8a6a8332b62547aa51e4b8bab37fed4de9094a`
+
 ## Build a preview APK
 
 Android Studio can open this Gradle project and sign a debug build with a new local key.
@@ -50,7 +59,7 @@ Without Gradle, use Android SDK Build-Tools, ECJ and ZXing Core 3.5.4:
 .\build-android.ps1 `
   -BuildTools "$env:LOCALAPPDATA\Android\Sdk\build-tools\35.0.0" `
   -Platform "$env:LOCALAPPDATA\Android\Sdk\platforms\android-35" `
-  -EcjJar .\tools\ecj-3.40.0.jar `
+  -EcjJar .\tools\ecj-3.38.0.jar `
   -ZxingJar .\tools\zxing-core-3.5.4.jar `
   -Keystore "$HOME\.android\debug.keystore" `
   -KeyAlias androiddebugkey -StorePass android `
@@ -58,7 +67,7 @@ Without Gradle, use Android SDK Build-Tools, ECJ and ZXing Core 3.5.4:
   -Output .\out\ClearPhone-Android-0.13.0-local-debug.apk
 ```
 
-The script changes only the application ID in a temporary manifest. It runs `aapt2` compilation and linking, ECJ compilation, D8, ZIP alignment, APK v3 signing and signature verification, then deletes its build directory. Use signing material you are authorized to use and never commit a private key.
+The script sets the app ID and provider authority in a temporary manifest and removes the preview suffix for the production ID. It runs `aapt2` compilation and linking, ECJ compilation, D8, ZIP alignment, APK v3 signing and signature verification, then deletes its build directory. Use signing material you are authorized to use and never commit a private key.
 
 `build-android.sh` provides the Linux build workflow. It outputs the current 0.13.0 project and generates an ephemeral self-signed certificate unless publisher signing material is supplied.
 
@@ -75,12 +84,14 @@ The script changes only the application ID in a temporary manifest. It runs `aap
 
 ## Verification scope
 
-Windows 0.16.0 and an Android 0.13.0 debug build discovered each other directly on the same LAN with a OnePlus 13 running Android 17. The PC initiated, then the phone disconnected and initiated again. The phone initiated, then the PC disconnected and initiated again. All three sessions showed live video and required fresh system consent. Each deliberate stop released the projection, foreground service and connections. Both endpoints stayed online without reconnecting automatically. Each device also rejected a request with the switch enabled. With both switches off, paired devices went directly to system consent. Locking the phone revoked projection and cleared the PC display. After unlocking, tapping **重新授权屏幕** on the phone and granting system consent restored live video in the same session without pairing again. Both physical USB and wireless ADB testing covered stopping and requesting a restart from the phone. USB testing also confirmed direct restart with prompts off.
+On a OnePlus 13 running Android 17, the installed release APK matched the distributed SHA-256. The packaged Windows client initiated a session, the phone stopped and restarted it, then the PC stopped and restarted it. All three sessions showed a live timer. Each stop released projection, the service and both connections without an automatic restart. On both USB and wireless ADB the phone stopped direct control and requested a fresh live session with fixed bitrate. Both older apps remained installed.
 
-Additional tests on an Android 12 emulator covered touch, audio capture and playback state, rejection, timeout, stale consent, USB mode and wireless ADB mode. A temporary relay handled emulator NAT. The clients handled TLS, authorization and media. Emulator checks cannot verify accessibility permissions on a physical phone or audible output. Upgrades using a production signature require separate verification.
+Windows 0.16.0 and an Android 0.13.0 debug build discovered each other directly on the same LAN with a OnePlus 13 running Android 17. The PC initiated, then the phone disconnected and initiated again. The phone initiated, then the PC disconnected and initiated again. All three sessions showed live video and required fresh system consent. Each deliberate stop released the projection, foreground service and connections. Both endpoints stayed online without reconnecting automatically. Each device also rejected a request with the switch enabled. With both switches off, paired devices went directly to system consent. Locking the phone revoked projection and cleared the PC display. After unlocking, tapping **重新授权屏幕** on the phone and granting system consent restored live video in the same session without pairing again. In one retest, the PC displayed a frame about 1.1 seconds after system confirmation. Both physical USB and wireless ADB testing covered stopping and requesting a restart from the phone. USB testing also confirmed direct restart with prompts off.
+
+Additional tests on an Android 12 emulator covered touch, audio capture and playback state, rejection, timeout, stale consent, USB mode and wireless ADB mode. A temporary relay handled emulator NAT. The clients handled TLS, authorization and media. Emulator checks cannot verify accessibility permissions on a physical phone or audible output. The new release has no earlier production build for an in-place upgrade test.
 
 The earlier public build was checked in an Android emulator for the home screen, scanner/paste modes, paste validation, the system sharing prompt, session status, quality settings, lock pause and automatic resume, and LAN mirroring through the complete TLS and authentication path. Continuous gesture segments perform a real drag that scrolls the Settings list, and Android Home navigation returns to the launcher; toggling the accessibility service immediately flips the touch-ready state reported to the PC; software encoding is used when no hardware encoder is available. Pair-code decoding and stroke geometry were also exercised by JVM checks. An emulator cannot replace testing camera, torch, projection revocation and touch behavior across Android vendors and versions.
 
-The default 0.13.0 app ID is `net.clearphone.mirror.preview` with `versionCode 18`. The older 0.12.1 preview used `net.clearphone.mirror.link121`. Both can coexist with separate data and permissions. In-place updates require a matching ID and signature and an increased version code. Keep the old installation and data when signatures differ. Debug builds are for local testing only.
+Install `ClearPhone-Android-0.13.0.apk` as **轻投屏** (`net.clearphone.mirror`, version code 18). It coexists with `net.clearphone.mirror.preview` and `net.clearphone.mirror.link121`. Keep the old apps and their data. Pair once in the release app and grant permissions separately. In-place updates require a matching ID and signature and an increased version code. Keep the old installation and data when signatures differ. Debug builds are for local testing only.
 
 Project-owned source is covered by the repository’s MIT license. ZXing remains under its included license.

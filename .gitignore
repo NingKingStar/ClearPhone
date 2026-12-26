@@ -5,6 +5,9 @@
 *.log
 *.pdb
 *.keystore
+*.p12
+*.pfx
+*.dpapi
 *.jks
 *.pem
 *.key

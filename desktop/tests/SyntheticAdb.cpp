@@ -44,6 +44,17 @@ int main(int argc, char **argv)
         }
         if (argc < 6 || strcmp(argv[3], "shell"))
             return 1;
+        if (argc == 12 && !strcmp(argv[4], "content") && !strncmp(state, "bridge-", 7)) {
+            if (!strcmp(argv[7], "content://net.clearphone.mirror.direct")) {
+                if (!strcmp(state, "bridge-preview"))
+                    fputs("Could not find provider: net.clearphone.mirror.direct", stderr);
+                else
+                    puts("Result: Bundle[{cp=busy}]");
+            } else if (!strcmp(argv[7], "content://net.clearphone.mirror.preview.direct")) {
+                puts("Result: Bundle[{cp=live}]");
+            }
+            return 0;
+        }
         // Let a queued UI action run inside the controller's ADB wait.
         if ((!strcmp(state, "duplicate") && !strcmp(argv[5], "ro.serialno"))
             || (argc > 7 && !strcmp(argv[7], "release")))

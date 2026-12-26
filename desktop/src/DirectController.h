@@ -151,10 +151,11 @@ private:
     void restartVideo(int newRate = 0);
     void applyRate(int rate, int revision);
     void stopProbe();
-    QString bridgeCall(const QString &serial, const QString &id, const QString &action);
+    QString bridgeCall(const QString &serial, const QString &id, const QString &action,
+                       QString *selectedUri = nullptr);
     void pollBridge();
     QTimer m_bridgeTimer;
-    QString m_bridgeId, m_bridgeRequest;
+    QString m_bridgeId, m_bridgeRequest, m_bridgeUri;
     QVariantMap m_bridgePlan;
     bool m_askBeforeConnect = false;
     bool m_lanBusy = false;

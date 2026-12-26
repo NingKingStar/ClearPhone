@@ -420,6 +420,7 @@ private slots:
     void adaptiveRate();
     void keyboardOrder();
     void wirelessRecovery_data();
+    void directCompanionSelection();
     void wirelessRecovery();
     void directRefreshPolicy();
     void directWindowLayout();
@@ -1667,6 +1668,33 @@ void ClearPhoneTests::adaptiveRate()
     for (int i = 0; i < 41; ++i)
         QCOMPARE(rate.sample(30, 100, 120), 0);
     QCOMPARE(rate.sample(30, 100, 120), 24000000);
+}
+
+void ClearPhoneTests::directCompanionSelection()
+{
+    const auto previous = qgetenv("CP_TEST_RESUME");
+    const auto restore = qScopeGuard([&] {
+        if (previous.isNull())
+            qunsetenv("CP_TEST_RESUME");
+        else
+            qputenv("CP_TEST_RESUME", previous);
+    });
+    QTemporaryDir dir;
+    QVERIFY(QDir(dir.path()).mkdir("scrcpy"));
+    DeviceStore store(dir.filePath("devices.json"));
+    DirectController direct(&store);
+    direct.m_root = dir.path();
+    direct.m_adbPath = QDir(QCoreApplication::applicationDirPath()).filePath("SyntheticAdb.exe");
+    QString uri;
+    qputenv("CP_TEST_RESUME", "bridge-both");
+    QCOMPARE(direct.bridgeCall("SYNTHETIC", "id", "begin", &uri), QString("busy"));
+    QCOMPARE(uri, QString("content://net.clearphone.mirror.direct"));
+    qputenv("CP_TEST_RESUME", "bridge-preview");
+    QCOMPARE(direct.bridgeCall("SYNTHETIC", "id", "begin", &uri), QString("live"));
+    QCOMPARE(uri, QString("content://net.clearphone.mirror.preview.direct"));
+    direct.m_bridgeUri = uri;
+    qputenv("CP_TEST_RESUME", "bridge-both");
+    QCOMPARE(direct.bridgeCall("SYNTHETIC", "id", "poll"), QString("live"));
 }
 
 void ClearPhoneTests::wirelessRecovery_data()

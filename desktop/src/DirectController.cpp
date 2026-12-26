@@ -1464,7 +1464,8 @@ bool DirectController::startInternal(const QVariantMap &options, bool resuming)
         return false;
     const auto link = continuing ? m_bridgeId : QUuid::createUuid().toString(QUuid::Id128);
     const auto action = continuing ? options.value("bridgeAction", "poll").toString() : QString("begin");
-    const auto reply = bridgeCall(serial, link, action);
+    QString selectedUri;
+    const auto reply = bridgeCall(serial, link, action, continuing ? nullptr : &selectedUri);
     if (entryRevision != m_revision || m_lanBusy)
         return false;
     if (reply == "busy" || (continuing && reply != "live")) {
@@ -1480,6 +1481,8 @@ bool DirectController::startInternal(const QVariantMap &options, bool resuming)
         m_bridgePlan.clear();
     }
     if (reply == "ask" || reply == "live") {
+        if (!continuing)
+            m_bridgeUri = selectedUri;
         m_bridgeId = link;
         m_bridgePlan = {{"serial", serial}, {"mode", mode}, {"expected", profile},
                         {"audio", audio}, {"res", resolution}, {"fps", fps}, {"bridgeId", link},
@@ -2099,11 +2102,24 @@ int DirectController::stopProcess(bool keepWaiting)
     return revision;
 }
 
-QString DirectController::bridgeCall(const QString &serial, const QString &id, const QString &action)
+QString DirectController::bridgeCall(const QString &serial, const QString &id, const QString &action,
+                                     QString *selectedUri)
 {
-    const auto result = runCommand(m_adbPath, {"-s", serial, "shell", "content", "call",
-        "--uri", "content://net.clearphone.mirror.preview.direct", "--method", action, "--arg", id},
-        adbEnvironment(), QDir(m_root).filePath("scrcpy"), 2000);
+    auto call = [&](const QString &uri) {
+        return runCommand(m_adbPath, {"-s", serial, "shell", "content", "call",
+            "--uri", uri, "--method", action, "--arg", id},
+            adbEnvironment(), QDir(m_root).filePath("scrcpy"), 2000);
+    };
+    // Bind a session to one app. Never retry a refusal against the other app.
+    QString uri = selectedUri ? QStringLiteral("content://net.clearphone.mirror.direct") : m_bridgeUri;
+    auto result = call(uri);
+    if (selectedUri) {
+        if ((result.out + result.err).contains("Could not find provider: net.clearphone.mirror.direct")) {
+            uri = QStringLiteral("content://net.clearphone.mirror.preview.direct");
+            result = call(uri);
+        }
+        *selectedUri = uri;
+    }
     static const QRegularExpression field("cp=(ask|ready|live|busy|gone|stop|idle|request[0-9a-f]{32})[},]");
     return field.match(result.out).captured(1);
 }
