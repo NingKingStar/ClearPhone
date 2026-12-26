@@ -49,17 +49,17 @@ public final class DirectBridge extends ContentProvider {
         }
     }
 
-    private static synchronized String exchange(String action, String id) {
+    private static synchronized String exchange(String action, String id, boolean ask) {
         if (id == null || !id.matches("[0-9a-f]{32}")) return "stop";
         long now = SystemClock.elapsedRealtime();
         current();
         if ("begin".equals(action)) {
-            if (MirrorService.active || lanBusy || (now - seen < 6000
+            if ((ask && !foreground) || MirrorService.active || lanBusy || (now - seen < 6000
                     && ("live".equals(state) || "ask".equals(state) || "ready".equals(state))))
                 return "busy";
             session = id;
             deadline = now + 30000;
-            state = foreground ? "ask" : "live";
+            state = ask ? "ask" : "live";
         } else if (!session.equals(id)) {
             return "gone";
         } else if ("idle".equals(action)) {
@@ -78,7 +78,7 @@ public final class DirectBridge extends ContentProvider {
     @Override public Bundle call(String method, String arg, Bundle extras) {
         if (Binder.getCallingUid() != 2000) throw new SecurityException("adb shell only");
         Bundle reply = new Bundle();
-        reply.putString("cp", exchange(method, arg));
+        reply.putString("cp", exchange(method, arg, LanDiscovery.askBeforeConnect(getContext())));
         return reply;
     }
     @Override public boolean onCreate() { return true; }

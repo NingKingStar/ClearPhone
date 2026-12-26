@@ -348,7 +348,7 @@ void MirrorSession::resetInternal(bool keepConfig)
     m_wireFrames = m_displayFrames = 0;
     m_decoderPending = 0;
     m_lastPacket = m_lastControl = m_lastFrameAt = 0;
-    m_noFrameSince = QDateTime::currentMSecsSinceEpoch();
+    m_noFrameSince = 0;
     m_frame = QImage();
     if (!keepConfig) {
         m_qualitySetting = QStringLiteral("auto");
@@ -852,6 +852,7 @@ void MirrorSession::acceptControl(QSslSocket *socket, const QByteArray &token,
 
 void MirrorSession::acceptVideo(QSslSocket *socket)
 {
+    m_retryTimer.stop();
     m_video = socket;
     m_roles.insert(socket, Role::Video);
     m_waitingVideo = false;
@@ -936,7 +937,7 @@ void MirrorSession::acceptDiscovery(QSslSocket *socket, const QJsonObject &messa
         {"hold", message.value("hold").toBool()},
     };
     if (!fingerprint.isEmpty() && m_trusted && !m_trusted->find(fingerprint).isEmpty()
-        && m_approvalAllowed) {
+        && (!m_askBeforeConnect || !m_invitation.isEmpty()) && m_approvalAllowed) {
         m_requestInfo = request;
         answerNearby(id, true, false);
         return;
@@ -991,11 +992,19 @@ bool MirrorSession::answerNearby(const QString &id, bool allow, bool remember)
         m_grantSocket = socket;
     m_grantToken = QByteArray::fromHex(randomHex(20));
     m_grantPeer = request.value(QStringLiteral("peer")).toString();
-    socket->write(jsonLine({
+    QJsonObject approval{
         {QStringLiteral("event"), QStringLiteral("approved")},
         {"hold", hold},
         {QStringLiteral("token"), QString::fromLatin1(m_grantToken.toHex())},
-    }));
+    };
+    if (hold && !identity.isEmpty() && m_trusted && !m_trusted->find(identity).isEmpty()) {
+        const auto proof = signComputerOffer(m_computerKeyFile, m_pin, id);
+        if (!proof.signature.isEmpty()) {
+            approval.insert("pcKey", QString::fromLatin1(proof.publicKey.toBase64()));
+            approval.insert("pcSig", QString::fromLatin1(proof.signature.toBase64()));
+        }
+    }
+    socket->write(jsonLine(approval));
     socket->flush();
     if (!hold)
         socket->disconnectFromHost();
@@ -1524,7 +1533,7 @@ void MirrorSession::setInteracting(bool interacting)
 
 void MirrorSession::requestVideo()
 {
-    if (!m_connected || paused())
+    if (!m_connected || paused() || m_video)
         return;
     if (m_sessionMode == QStringLiteral("reverse")) {
         if (m_control) {
@@ -1548,9 +1557,7 @@ void MirrorSession::requestVideoRetry()
     ++m_videoRetry;
     const int power = std::min(4, std::max(0, m_videoRetry - 1));
     const int delay = std::min(8000, 550 * (1 << power));
-    const int revision = m_revision;
     m_retryTimer.start(delay);
-    Q_UNUSED(revision);
 }
 
 void MirrorSession::tick()
@@ -1576,7 +1583,9 @@ void MirrorSession::tick()
         requestVideoRetry();
         return;
     }
-    if (!m_videoLive && m_noFrameSince > 0 && now - m_noFrameSince > 15500) {
+    // Discovery and user consent may take minutes. Until a video socket
+    // exists, only the channel handshake timer owns the retry.
+    if (m_video && !m_videoLive && m_noFrameSince > 0 && now - m_noFrameSince > 15500) {
         closeVideo();
         requestVideoRetry();
         return;

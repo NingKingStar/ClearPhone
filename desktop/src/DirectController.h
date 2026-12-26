@@ -54,6 +54,7 @@ public:
     bool available() const { return m_available; }
     bool ready() const { return m_ready; }
     QString bridgeRequest() const { return m_bridgeRequest; }
+    void setAskBeforeConnect(bool ask) { m_askBeforeConnect = ask; }
     void setLanBusy(bool busy) { m_lanBusy = busy; }
     Q_INVOKABLE void answerDirect(QString request, bool allow);
     bool occupied() const { return !m_bridgeRequest.isEmpty() || m_busy || m_running || m_paused || m_scrcpy; }
@@ -155,6 +156,7 @@ private:
     QTimer m_bridgeTimer;
     QString m_bridgeId, m_bridgeRequest;
     QVariantMap m_bridgePlan;
+    bool m_askBeforeConnect = false;
     bool m_lanBusy = false;
     bool m_polling = false;
     QDeadlineTimer m_bridgeExpiry;

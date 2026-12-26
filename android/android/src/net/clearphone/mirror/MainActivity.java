@@ -850,7 +850,26 @@ public final class MainActivity extends Activity {
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
 
-        add(body, section("共享画质"), 0, 1);
+        Switch ask = new Switch(this);
+        ask.setText("每次连接前询问");
+        ask.setTextColor(INK);
+        ask.setTextSize(14);
+        styleSwitch(ask, false);
+        ask.setChecked(LanDiscovery.askBeforeConnect(this));
+        ask.setOnCheckedChangeListener((button, checked) ->
+                getSharedPreferences("sharing_preferences", MODE_PRIVATE).edit()
+                        .putBoolean("ask_before_connect", checked).apply());
+        add(body, ask, 0, 1);
+        add(body, text("开启后，电脑发起投屏或直控时需在本机确认，请保持轻投屏在前台。首次配对和系统共享授权始终需要确认。",
+                11, MUTED, false), 6, 1);
+        Button forget = button("忘记已配对的电脑", BUTTON_SECONDARY);
+        forget.setOnClickListener(view -> {
+            getSharedPreferences("trusted_computers", MODE_PRIVATE).edit().clear().apply();
+            forget.setText("下次局域网连接需重新确认");
+            forget.setEnabled(false);
+        });
+        add(body, forget, 8, 1);
+        add(body, section("共享画质"), 18, 1);
         LinearLayout qualities = new LinearLayout(this);
         qualities.setOrientation(LinearLayout.HORIZONTAL);
         qualities.setPadding(dp(4), dp(4), dp(4), dp(4));
@@ -916,7 +935,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showSettingsSheet() {
-        settingsDialog = showSheet("画质、帧率与诊断", buildSettingsBody(), 0.78f, null);
+        settingsDialog = showSheet("连接、画质与诊断", buildSettingsBody(), 0.78f, null);
         settingsDialog.setOnDismissListener(dialog -> settingsDialog = null);
     }
 
@@ -1342,7 +1361,11 @@ public final class MainActivity extends Activity {
         nearbyRequest = request;
         nearbyDevice = device;
         nearbyApprovedCode = null;
-        showNearbySheet(device, id);
+        // Avoid flashing the approval sheet during a trusted handshake.
+        ui.postDelayed(() -> {
+            if (nearbyRequest == request && pendingCode == null && nearbyDialog == null && refreshing)
+                showNearbySheet(device, id);
+        }, 450);
         ui.postDelayed(() -> {
             if (nearbyRequest == request) cancelNearby();
         }, 80000);
@@ -1351,7 +1374,19 @@ public final class MainActivity extends Activity {
             try {
                 request.pair(getApplicationContext(),device,id,Build.MODEL,code -> ui.post(() -> {
                     if (nearbyRequest != request || isDestroyed()) return;
+                    if (!refreshing || !unlocked() || MirrorService.active || directBusy()) {
+                        cancelNearby();
+                        return;
+                    }
                     nearbyApprovedCode = code;
+                    boolean known = !request.computerIdentity.isEmpty()
+                            && getSharedPreferences("trusted_computers", MODE_PRIVATE)
+                                    .getBoolean(request.computerIdentity, false);
+                    if (known && (device.invite.isEmpty() || !LanDiscovery.askBeforeConnect(this))) {
+                        continueNearby();
+                        return;
+                    }
+                    if (nearbyDialog == null) showNearbySheet(device, id);
                     nearbySheetStatus.setText("电脑已允许连接。确认后将继续 Android 系统屏幕共享授权。");
                     nearbyPrimary.setEnabled(true);
                     draw();
@@ -1398,25 +1433,25 @@ public final class MainActivity extends Activity {
         addSegment(actions, nearbyClose, 0);
         nearbyPrimary = button("确认并开始共享", BUTTON_PRIMARY);
         nearbyPrimary.setEnabled(false);
-        nearbyPrimary.setOnClickListener(view -> {
-            if (nearbyApprovedCode == null || nearbyRequest == null || !unlocked()) return;
-            String approved = nearbyApprovedCode;
-            nearbyApprovedCode = null;
-            Dialog dialog = nearbyDialog;
-            nearbyDialog = null;
-            nearbyDismissing = true;
-            if (dialog != null) dialog.dismiss();
-            nearbyDismissing = false;
-            begin(approved);
-        });
+        nearbyPrimary.setOnClickListener(view -> continueNearby());
         addSegment(actions, nearbyPrimary, 1);
         add(body, actions, 14, 0);
-        add(body, text("本机会保留这台电脑的局域网地址标记，但每次连接仍会重新确认。",
+        add(body, text("首次请核对确认码。记住设备后可直接进入系统共享授权，可在设置中开启每次询问。",
                 11, FAINT, false), 10, 1);
 
         nearbyDialog = showSheet(device.invite.isEmpty() ? "连接 " + device.name : device.name + " 请求投屏",
                 body, 0.64f, null);
         nearbyDialog.setOnDismissListener(dialog -> { if (dialog == nearbyDialog) cancelNearby(); });
+    }
+
+    private void continueNearby() {
+        if (!refreshing || nearbyApprovedCode == null || nearbyRequest == null || !unlocked()) return;
+        String approved = nearbyApprovedCode;
+        nearbyApprovedCode = null;
+        Dialog dialog = nearbyDialog;
+        nearbyDialog = null;
+        if (dialog != null) dialog.dismiss();
+        begin(approved);
     }
 
     private void revealComputerCode() {
@@ -1537,6 +1572,9 @@ public final class MainActivity extends Activity {
         if (nearbyRequest != null) {
             // The service opens its authenticated control socket before the held
             // discovery socket closes. Never close it at consent handoff.
+            if (!nearbyRequest.computerIdentity.isEmpty())
+                getSharedPreferences("trusted_computers", MODE_PRIVATE).edit()
+                        .putBoolean(nearbyRequest.computerIdentity, true).apply();
             nearbyRequest = null;
             rememberNearby(nearbyDevice.address);
             nearbyDevice = null;

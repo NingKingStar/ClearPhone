@@ -2165,7 +2165,10 @@ void DirectController::pollBridge()
         } else if (request != m_bridgeRequest) {
             m_bridgeRequest = request;
             m_bridgeExpiry = QDeadlineTimer(30000);
-            emitStatus();
+            if (m_askBeforeConnect)
+                emitStatus();
+            else
+                answerDirect(request, true);
         }
     } else if (!m_bridgeRequest.isEmpty()) {
         m_bridgeRequest.clear();

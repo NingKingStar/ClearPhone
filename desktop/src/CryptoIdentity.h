@@ -20,6 +20,12 @@ struct CryptoIdentity {
 };
 
 CryptoIdentity generateCryptoIdentity();
+
+struct ComputerProof {
+    QByteArray publicKey;
+    QByteArray signature;
+};
+ComputerProof signComputerOffer(const QString &keyFile, const QByteArray &pin, const QString &id);
 QString verifyNearbyIdentity(const QString &identityBase64,
                              const QString &signatureBase64,
                              const QByteArray &pin,

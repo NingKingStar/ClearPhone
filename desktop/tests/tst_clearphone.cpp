@@ -595,6 +595,20 @@ void ClearPhoneTests::cryptoIdentity()
 
 void ClearPhoneTests::nearbyIdentity()
 {
+    QTemporaryDir keys;
+    QVERIFY(keys.isValid());
+    const auto path = keys.filePath("computer.dat");
+    const QByteArray tlsPin(64, 'a');
+    const QString challenge(32, 'b');
+    const auto proof = signComputerOffer(path, tlsPin, challenge);
+    const auto signedMessage = "ClearPhone-computer-v1|" + tlsPin + '|' + challenge.toLatin1();
+    QVERIFY(verifyEcdsaP256(proof.publicKey, signedMessage, proof.signature));
+    QVERIFY(!verifyEcdsaP256(proof.publicKey, signedMessage.chopped(1) + 'c', proof.signature));
+    const auto next = signComputerOffer(path, QByteArray(64, 'd'), challenge);
+    QCOMPARE(proof.publicKey, next.publicKey);
+    QVERIFY(!verifyEcdsaP256(next.publicKey, signedMessage, next.signature));
+    QVERIFY(signComputerOffer(keys.filePath("other.dat"), tlsPin, challenge).publicKey != proof.publicKey);
+
     const QString pin = QString(64, QLatin1Char('a'));
     const QString id = QStringLiteral("0123456789abcdef0123456789abcdef");
     const QString identity =
@@ -672,6 +686,10 @@ void ClearPhoneTests::reverseMirrorFlow()
     QCOMPARE(parsed->ip, network.address);
     QVERIFY(parsed->port >= 1024);
 
+    // Reproduce slow Android consent on an otherwise idle listener.
+    const bool slowConsent = qEnvironmentVariableIsSet("CLEARPHONE_TEST_SLOW_CONSENT");
+    if (slowConsent)
+        QTest::qWait(16000);
     QSslSocket control;
     QSslConfiguration clientConfiguration = QSslConfiguration::defaultConfiguration();
     clientConfiguration.setPeerVerifyMode(QSslSocket::QueryPeer);
@@ -717,6 +735,11 @@ void ClearPhoneTests::reverseMirrorFlow()
     QCOMPARE(message.value(QStringLiteral("fps")).toInt(), 30);
     QVERIFY(readJsonMessage(&control, controlBuffer, message));
     QCOMPARE(message.value(QStringLiteral("type")).toString(), QStringLiteral("video"));
+    if (slowConsent) {
+        // Allow one watchdog tick, shorter than the handshake retry.
+        QTest::qWait(850);
+        QVERIFY(session.connected());
+    }
 
     QSslSocket videoSocket;
     videoSocket.setSslConfiguration(clientConfiguration);

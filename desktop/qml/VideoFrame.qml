@@ -118,7 +118,7 @@ Item {
 
             Rectangle {
                 anchors.fill: parent
-                visible: !root.hasFrame
+                visible: !root.hasFrame && !(mirror.connected && mirror.paused)
                 color: "#0A0B0E"
 
                 Column {

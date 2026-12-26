@@ -2,6 +2,8 @@
 
 #include <QCryptographicHash>
 #include <QDateTime>
+#include <QFile>
+#include <QSaveFile>
 #include <QMessageAuthenticationCode>
 
 #include <algorithm>
@@ -10,6 +12,7 @@
 #ifdef Q_OS_WIN
 #include <windows.h>
 #include <bcrypt.h>
+#include <dpapi.h>
 #endif
 
 namespace clearphone {
@@ -450,6 +453,61 @@ CryptoIdentity generateCryptoIdentity()
     identity.privateKey = QSslKey(identity.privateKeyDer, QSsl::Rsa, QSsl::Der,
                                   QSsl::PrivateKey, QByteArray());
     return identity;
+}
+
+// Bind a persistent computer identity to this temporary TLS certificate
+// and this phone challenge. The private key stays under user-scoped DPAPI.
+ComputerProof signComputerOffer(const QString &keyFile, const QByteArray &pin, const QString &id)
+{
+#ifdef Q_OS_WIN
+    AlgorithmHandle algorithm;
+    KeyHandle key;
+    if (keyFile.isEmpty() || pin.size() != 64 || id.size() != 32 || !openAlgorithm(algorithm))
+        return {};
+    QFile file(keyFile);
+    if (file.exists()) {
+        if (!file.open(QIODevice::ReadOnly) || file.size() <= 0 || file.size() > 4096)
+            return {};
+        auto blob = file.readAll();
+        DATA_BLOB encrypted{DWORD(blob.size()), reinterpret_cast<BYTE *>(blob.data())}, plain{};
+        if (!CryptUnprotectData(&encrypted, nullptr, nullptr, nullptr, nullptr,
+                                CRYPTPROTECT_UI_FORBIDDEN, &plain))
+            return {};
+        const auto result = BCryptImportKeyPair(algorithm.handle, nullptr, BCRYPT_ECCPRIVATE_BLOB,
+                                                &key.handle, plain.pbData, plain.cbData, 0);
+        SecureZeroMemory(plain.pbData, plain.cbData);
+        LocalFree(plain.pbData);
+        if (result < 0)
+            return {};
+    } else {
+        if (BCryptGenerateKeyPair(algorithm.handle, &key.handle, 256, 0) < 0
+            || BCryptFinalizeKeyPair(key.handle, 0) < 0)
+            return {};
+        auto blob = exportKey(key.handle, BCRYPT_ECCPRIVATE_BLOB);
+        if (blob.isEmpty())
+            return {};
+        DATA_BLOB plain{DWORD(blob.size()), reinterpret_cast<BYTE *>(blob.data())}, encrypted{};
+        const bool ok = CryptProtectData(&plain, nullptr, nullptr, nullptr, nullptr,
+                                         CRYPTPROTECT_UI_FORBIDDEN, &encrypted);
+        SecureZeroMemory(plain.pbData, plain.cbData);
+        if (!ok)
+            return {};
+        QSaveFile output(keyFile);
+        const bool saved = output.open(QIODevice::WriteOnly)
+            && output.write(reinterpret_cast<const char *>(encrypted.pbData), encrypted.cbData) == encrypted.cbData
+            && output.commit();
+        LocalFree(encrypted.pbData);
+        if (!saved)
+            return {};
+    }
+    const auto publicBlob = exportKey(key.handle, BCRYPT_ECCPUBLIC_BLOB);
+    if (publicBlob.size() != sizeof(BCRYPT_ECCKEY_BLOB) + 64)
+        return {};
+    const auto message = QByteArrayLiteral("ClearPhone-computer-v1|") + pin + '|' + id.toLatin1();
+    return {kP256SpkiPrefix + publicBlob.right(64), signP256(key.handle, sha256(message))};
+#else
+    return {};
+#endif
 }
 
 bool verifyEcdsaP256(const QByteArray &spkiDer,

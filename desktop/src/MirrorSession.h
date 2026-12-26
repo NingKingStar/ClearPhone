@@ -105,6 +105,8 @@ public:
     void maintainPresence(const QVariantList &interfaces, bool available);
     bool busy() const;
     Q_INVOKABLE bool invitePhone(const QString &address);
+    void setComputerKeyFile(const QString &path) { m_computerKeyFile = path; }
+    void setAskBeforeConnect(bool ask) { m_askBeforeConnect = ask; }
     void setApprovalAllowed(bool allowed) { m_approvalAllowed = allowed; }
 
 public slots:
@@ -238,6 +240,8 @@ private:
     bool m_videoBinary = false;
     bool m_discoveryAvailable = false;
     bool m_expired = false;
+    QString m_computerKeyFile;
+    bool m_askBeforeConnect = false;
     bool m_approvalAllowed = true;
     bool m_disconnectRequested = false;
     bool m_audioRequested = false;

@@ -69,6 +69,10 @@ AppController::AppController(QObject *parent)
     , m_mirror(&m_lanStore)
 {
     QSettings settings(dataFile(QStringLiteral("settings.ini")), QSettings::IniFormat);
+    m_mirror.setComputerKeyFile(dataFile("nearby-key.dat"));
+    m_askBeforeConnect = settings.value("connections/ask", false).toBool();
+    m_mirror.setAskBeforeConnect(m_askBeforeConnect);
+    m_direct.setAskBeforeConnect(m_askBeforeConnect);
     m_selectedInterface = settings.value(QStringLiteral("lan/interface")).toString();
     const QString quality = settings.value(QStringLiteral("lan/quality"), QStringLiteral("auto")).toString();
     const int fps = settings.value(QStringLiteral("lan/fps"), 60).toInt();
@@ -243,6 +247,18 @@ void AppController::setSelectedInterface(const QString &address)
     QSettings settings(dataFile(QStringLiteral("settings.ini")), QSettings::IniFormat);
     settings.setValue(QStringLiteral("lan/interface"), address);
     emit selectedInterfaceChanged();
+}
+
+void AppController::setAskBeforeConnect(bool enabled)
+{
+    if (m_askBeforeConnect == enabled)
+        return;
+    m_askBeforeConnect = enabled;
+    QSettings settings(dataFile("settings.ini"), QSettings::IniFormat);
+    settings.setValue("connections/ask", enabled);
+    m_mirror.setAskBeforeConnect(enabled);
+    m_direct.setAskBeforeConnect(enabled);
+    emit connectionPolicyChanged();
 }
 
 void AppController::setDualScreen(bool dualScreen)

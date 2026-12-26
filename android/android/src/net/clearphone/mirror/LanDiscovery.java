@@ -34,6 +34,11 @@ final class LanDiscovery {
     private static final String ZERO_TOKEN = "0000000000000000000000000000000000000000";
     private static final SecureRandom RANDOM = new SecureRandom();
 
+    static boolean askBeforeConnect(Context context) {
+        return context.getSharedPreferences("sharing_preferences", Context.MODE_PRIVATE)
+                .getBoolean("ask_before_connect", false);
+    }
+
     private static String hex(byte[] bytes) {
         StringBuilder s = new StringBuilder();
         for (byte b : bytes) s.append(String.format(Locale.US, "%02x", b & 255));
@@ -169,7 +174,26 @@ final class LanDiscovery {
             hello.put("signature",android.util.Base64.encodeToString(sign.sign(),2));
         }catch(Exception unavailable){/* Manual approval remains available. */}
     }
+    static String verifyComputer(JSONObject reply, String pin, String id) {
+        try {
+            byte[] key = android.util.Base64.decode(reply.getString("pcKey"), 2);
+            if (key.length != 91) return "";
+            java.security.PublicKey publicKey = java.security.KeyFactory.getInstance("EC")
+                    .generatePublic(new java.security.spec.X509EncodedKeySpec(key));
+            java.security.Signature signature = java.security.Signature.getInstance("SHA256withECDSA");
+            signature.initVerify(publicKey);
+            signature.update(("ClearPhone-computer-v1|" + pin + "|" + id)
+                    .getBytes(StandardCharsets.US_ASCII));
+            if (signature.verify(android.util.Base64.decode(reply.getString("pcSig"), 2)))
+                return hex(MessageDigest.getInstance("SHA-256").digest(key));
+        } catch (Exception ignored) {
+            // Older PCs can still pair with an explicit code comparison.
+        }
+        return "";
+    }
+
     static final class Request {
+        String computerIdentity = "";
         private volatile Socket socket;
         private volatile boolean cancelled;
         interface Approval { void ready(String code); }
@@ -205,6 +229,7 @@ final class LanDiscovery {
                                 throw new IllegalStateException();
                             String code=d.code(token);
                             ReversePair.parse(code);
+                            computerIdentity = verifyComputer(reply, d.pin, id);
                             approval.ready(code);
                             // A new PC holds this socket until the service authenticates.
                             // EOF before handoff invalidates even a pending consent result.

@@ -75,7 +75,7 @@ target_link_libraries(clearphone_core
 )
 
 if(WIN32)
-    target_link_libraries(clearphone_core PUBLIC bcrypt user32 dwmapi shell32 comctl32 ole32)
+    target_link_libraries(clearphone_core PUBLIC bcrypt crypt32 user32 dwmapi shell32 comctl32 ole32)
     target_compile_definitions(clearphone_core PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN)
     qt_add_executable(ClearPhoneNative WIN32
         src/native/main.cpp

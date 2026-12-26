@@ -17,6 +17,7 @@ class AppController : public QObject {
                    NOTIFY selectedInterfaceChanged)
     Q_PROPERTY(QString notice READ notice NOTIFY noticeChanged)
     Q_PROPERTY(bool noticeIsError READ noticeIsError NOTIFY noticeChanged)
+    Q_PROPERTY(bool askBeforeConnect READ askBeforeConnect WRITE setAskBeforeConnect NOTIFY connectionPolicyChanged)
     Q_PROPERTY(bool dualScreen READ dualScreen WRITE setDualScreen NOTIFY dualScreenChanged)
     Q_PROPERTY(QString directQuality READ directQuality WRITE setDirectQuality
                    NOTIFY directSettingsChanged)
@@ -40,6 +41,8 @@ public:
     void setSelectedInterface(const QString &address);
     QString notice() const { return m_notice; }
     bool noticeIsError() const { return m_noticeIsError; }
+    bool askBeforeConnect() const { return m_askBeforeConnect; }
+    void setAskBeforeConnect(bool enabled);
     bool dualScreen() const { return m_dualScreen; }
     void setDualScreen(bool dualScreen);
     QString directQuality() const { return m_directQuality; }
@@ -77,6 +80,7 @@ signals:
     void profilesChanged();
     void selectedInterfaceChanged();
     void noticeChanged();
+    void connectionPolicyChanged();
     void dualScreenChanged();
     void directSettingsChanged();
 
@@ -92,6 +96,7 @@ private:
     QString m_selectedInterface;
     QString m_notice;
     bool m_noticeIsError = false;
+    bool m_askBeforeConnect = false;
     bool m_dualScreen = false;
     QString m_directQuality = QStringLiteral("1080p");
     int m_directFps = 60;

@@ -75,6 +75,8 @@ Item {
             setup.selectedProfileId = profiles[0].id
             setup.selectedProfile = profiles[0]
         }
+        if (!setup.addingDevice && setup.selectedProfile.mode !== "lan")
+            setup.directMode = setup.selectedProfile.mode
     }
 
     function refreshDeviceChoices() {
@@ -104,6 +106,7 @@ Item {
     }
 
     function selectDevice(index) {
+        setup.addingDevice = true
         setup.selectedDeviceIndex = index
         setup.selectedDeviceSerial = index >= 0 && index < setup.deviceChoices.length
                 ? setup.deviceChoices[index].serial : ""
@@ -175,7 +178,7 @@ Item {
     }
 
     function selectedDisplayName() {
-        if (setup.selectedProfile && setup.selectedProfile.id)
+        if (!setup.addingDevice && setup.selectedProfile && setup.selectedProfile.id)
             return setup.profileName(setup.selectedProfile)
         if (setup.selectedDeviceIndex >= 0
                 && setup.selectedDeviceIndex < setup.deviceChoices.length)
@@ -201,7 +204,7 @@ Item {
             return "等待附近手机发现"
         if (mirror.connected)
             return "本地 TLS 已连接"
-        if (setup.selectedProfile && setup.selectedProfile.id)
+        if (!setup.addingDevice && setup.selectedProfile && setup.selectedProfile.id)
             return setup.selectedProfile.mode === "lan" ? "受信局域网手机" : "设备身份已记住"
         return "等待设备授权"
     }
@@ -296,7 +299,7 @@ Item {
             auto: setup.rememberDevice && setup.autoConnectDevice
         })
         if (started) {
-            setup.addingDevice = false
+            // Keep the explicitly chosen device and transport across a stop.
             setup.rememberDevice = false
             setup.autoConnectDevice = false
         }
@@ -369,8 +372,13 @@ Item {
         setup.handleProfileActivated(index)
         setup.addingDevice = false
         const profile = setup.profileById(app.profiles[index] ? app.profiles[index].id : "")
-        if (profile && profile.id)
+        if (profile && profile.id) {
+            if (profile.mode !== "lan") {
+                setup.directMode = profile.mode
+                setup.refreshDeviceChoices()
+            }
             setup.selectTab(profile.mode === "lan" ? "lan" : "direct")
+        }
     }
 
     function connectSelectedProfile() {
@@ -410,7 +418,7 @@ Item {
         function onNearbyRequestChanged() {
             if (mirror.nearbyRequest.id)
                 setup.selectTab("lan")
-            setup.trustNearby = false
+            setup.trustNearby = Boolean(mirror.nearbyRequest.canRemember)
             setup.approvalSeconds = 30
         }
         function onStateChanged() {
@@ -509,8 +517,8 @@ Item {
                             Layout.preferredHeight: 25
                             Layout.preferredWidth: Math.min(68, label.implicitWidth + 16)
                             radius: 13
-                            color: profile.id === setup.selectedProfileId ? "#FFFFFF" : "transparent"
-                            border.width: profile.id === setup.selectedProfileId ? 1 : 0
+                            color: !setup.addingDevice && profile.id === setup.selectedProfileId ? "#FFFFFF" : "transparent"
+                            border.width: !setup.addingDevice && profile.id === setup.selectedProfileId ? 1 : 0
                             border.color: "#2412151C"
 
                             Text {
@@ -518,7 +526,7 @@ Item {
                                 anchors.centerIn: parent
                                 width: parent.width - 12
                                 text: setup.profileName(profile)
-                                color: profile.id === setup.selectedProfileId
+                                color: !setup.addingDevice && profile.id === setup.selectedProfileId
                                        ? "#12151C" : "#848B99"
                                 font.pixelSize: 11
                                 font.weight: Font.DemiBold
@@ -957,6 +965,7 @@ Item {
                                     model: ["同网无线", "USB 备用"]
                                     currentIndex: setup.directMode === "usb" ? 1 : 0
                                     onSelected: function(index) {
+                                        setup.addingDevice = true
                                         setup.directMode = index === 1 ? "usb" : "wireless"
                                         setup.refreshDeviceChoices()
                                     }
@@ -1512,6 +1521,27 @@ Item {
                             y: 18
                             width: parent.width - 48
                             spacing: 14
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 4
+                                    Text { text: "每次连接前询问"; color: "#12151C"; font.pixelSize: 13; font.weight: Font.DemiBold }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: "开启后，已记住的手机发起投屏或请求恢复直控时，也要在电脑确认。首次配对始终需要确认。"
+                                        color: "#687080"
+                                        font.pixelSize: 11
+                                        wrapMode: Text.WordWrap
+                                    }
+                                }
+                                CpToggle {
+                                    checked: app.askBeforeConnect
+                                    onToggled: app.askBeforeConnect = checked
+                                }
+                            }
+                            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: "#1312151C" }
 
                             ColumnLayout {
                                 Layout.fillWidth: true
