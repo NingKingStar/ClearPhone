@@ -2,6 +2,7 @@
 #include "CryptoIdentity.h"
 #include "PcInput.h"
 #include "PcFileSender.h"
+#include "PcPendingFile.h"
 #include "PcPolicy.h"
 #include "PcMedia.h"
 #include "PcTimestamps.h"
@@ -55,8 +56,7 @@ struct PcHost::State {
     QJsonObject request;
     bool writable = false;
     bool syncText = false;
-    QString pendingName;
-    QByteArray incoming;
+    pc::PendingFile incoming;
     QPushButton save{"保存收到的文件"};
     QTimer cursorTimer;
     QPoint cursor{-1, -1};
@@ -159,19 +159,17 @@ struct PcHost::State {
         click(privacy, [this] { setCurtain(privacy.isChecked()); });
         click(file, [this] { sendFile(); });
         click(save, [this] {
-            int id = generation;
-            if (!writable || incoming.isEmpty())
-                return;
-            auto path = QFileDialog::getSaveFileName(ui, "保存来自手机的文件", pendingName);
-            if (id != generation || !writable || path.isEmpty())
-                return;
-            QSaveFile out(path);
-            if (!out.open(QIODevice::WriteOnly) || out.write(incoming) != incoming.size() || !out.commit()) {
+            const auto result = incoming.save(
+                [this, panel = QPointer<PcHost>(ui)] {
+                    return panel && stage == Active && writable && pc::unlocked() ? peer : nullptr;
+                },
+                [this](const QString &name) {
+                    return QFileDialog::getSaveFileName(ui, "保存来自手机的文件", name);
+                });
+            if (result == pc::PendingFile::Result::Failed)
                 save.setText("保存失败，重试");
-                return;
-            }
-            incoming.clear();
-            save.hide();
+            else if (result == pc::PendingFile::Result::Saved)
+                save.hide();
         });
         QObject::connect(&cursorTimer, &QTimer::timeout, ui, [this] {
             if (stage != Active)
@@ -645,8 +643,7 @@ struct PcHost::State {
         download += chunk;
         if (download.size() != expected)
             return;
-        pendingName = std::exchange(filename, {});
-        incoming = std::exchange(download, {});
+        incoming.set(std::exchange(filename, {}), std::exchange(download, {}));
         save.setText(QString("另存手机文件 · %1 KiB").arg((incoming.size() + 1023) / 1024));
         save.show();
         json({{"op", "received"}});

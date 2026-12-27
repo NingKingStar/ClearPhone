@@ -8,6 +8,7 @@
 #include "MirrorSession.h"
 #include "Protocol.h"
 #include "PcFileSender.h"
+#include "PcPendingFile.h"
 #include "PcMedia.h"
 #include "PcTimestamps.h"
 #include "PcInput.h"
@@ -418,6 +419,8 @@ class ClearPhoneTests : public QObject {
 private slots:
     void pcControl();
     void pcRememberedAccess();
+    void pcSaveAfterReconfigure();
+    void pcSaveStaleDialog();
     void pcFileReceipts();
     void pcFileTimeoutAndLegacy();
     void pcFileWriteLimits();
@@ -465,6 +468,100 @@ private slots:
     void directEmulatorPolicy();
     void directRecentsOnDevice();
 };
+
+void ClearPhoneTests::pcSaveAfterReconfigure()
+{
+    using Result = pc::PendingFile::Result;
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QSslSocket phone;
+    pc::PendingFile incoming;
+    const QByteArray bytes = QByteArray(65536, '\0') + 'x';
+    const auto current = [&] { return &phone; };
+    for (int step = 0; step < 4; ++step) {
+        const QString name = QString("test-%1.bin").arg(step);
+        const QString path = dir.filePath(name);
+        incoming.set(name, bytes);
+        pc::StreamTarget target{0, 16};
+        const auto result = incoming.save(current, [&](QString suggested) {
+            // Only the video stream changes during the modal selection.
+            if (step == 1 || step == 3)
+                target.rate = pc::nextRate(target.rate, 16, true, 4, 0);
+            if (step == 2)
+                target = {1, target.rate};
+            if (step == 3)
+                target.rate = pc::nextRate(target.rate, 16, true, 4, 0);
+            return dir.filePath(suggested);
+        });
+        QCOMPARE(target.screen, step == 2 ? 1 : 0);
+        QCOMPARE(target.rate, step == 1 ? 12 : step == 3 ? 8 : 16);
+        QCOMPARE(result, Result::Saved);
+        QVERIFY(incoming.isEmpty());
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), bytes);
+    }
+
+    incoming.set("retry.bin", bytes);
+    QCOMPARE(incoming.save(current, [](QString) { return QString(); }), Result::Unchanged);
+    QCOMPARE(incoming.size(), bytes.size());
+    const auto unavailable = [&](QString name) { return dir.filePath("missing/" + name); };
+    QCOMPARE(incoming.save(current, unavailable), Result::Failed);
+    QCOMPARE(incoming.size(), bytes.size());
+    const auto retry = [&](QString name) { return dir.filePath(name); };
+    QCOMPARE(incoming.save(current, retry), Result::Saved);
+    QFile saved(dir.filePath("retry.bin"));
+    QVERIFY(saved.open(QIODevice::ReadOnly));
+    QCOMPARE(saved.readAll(), bytes);
+}
+
+void ClearPhoneTests::pcSaveStaleDialog()
+{
+    using Result = pc::PendingFile::Result;
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QFile original(dir.filePath("existing.bin"));
+    QVERIFY(original.open(QIODevice::WriteOnly));
+    QCOMPARE(original.write("original"), 8);
+    original.close();
+    QSslSocket first, second;
+    QSslSocket *peer = &first;
+    bool writable = true;
+    const auto current = [&] { return writable ? peer : nullptr; };
+    pc::PendingFile incoming;
+    const auto stale = [&](auto change) {
+        incoming.set("same.bin", "old");
+        peer = &first;
+        writable = true;
+        const auto result = incoming.save(current, [&](const QString &) {
+            change();
+            return original.fileName();
+        });
+        QCOMPARE(result, Result::Unchanged);
+        QVERIFY(original.open(QIODevice::ReadOnly));
+        QCOMPARE(original.readAll(), QByteArray("original"));
+        original.close();
+    };
+    stale([&] { peer = nullptr; });
+    stale([&] { peer = &second; });
+    stale([&] { writable = false; });
+    stale([&] { incoming.clear(); });
+    stale([&] { incoming.set("same.bin", "old"); });
+    stale([&] { incoming.set("same.bin", "new"); });
+    // A stale confirmation must leave the replacement available to its own picker.
+    const auto choose = [&](QString name) { return dir.filePath(name); };
+    QCOMPARE(incoming.save(current, choose), Result::Saved);
+    QFile saved(dir.filePath("same.bin"));
+    QVERIFY(saved.open(QIODevice::ReadOnly));
+    QCOMPARE(saved.readAll(), QByteArray("new"));
+    int prompts = 0;
+    const auto unexpected = [&](QString) { ++prompts; return original.fileName(); };
+    QCOMPARE(incoming.save(current, unexpected), Result::Unchanged);
+    incoming.set("same.bin", "old");
+    writable = false;
+    QCOMPARE(incoming.save(current, unexpected), Result::Unchanged);
+    QCOMPARE(prompts, 0);
+}
 
 void ClearPhoneTests::pcFileReceipts()
 {
