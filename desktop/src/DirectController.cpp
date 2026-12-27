@@ -123,7 +123,7 @@ const QString powerProbe = QStringLiteral(
 // Keep the display boundaries so an external panel cannot supply the state.
 const QString panelSummary = QStringLiteral(
     "; dumpsys SurfaceFlinger --displays 2>/dev/null | "
-    "grep -E '^[[:space:]]*(Display [0-9]+|connectionType=|powerMode=)' || :");
+    "grep -E '^[[:space:]]*((Virtual )?Display [0-9]+|connectionType=|powerMode=)' || :");
 const QString panelFull = QStringLiteral(
     "; dumpsys SurfaceFlinger | grep isPoweredOn || { dumpsys power; dumpsys display; }");
 
@@ -139,13 +139,16 @@ QString bridgeReply(const QString &out)
 int DirectController::displaySummaryState(const QString &text)
 {
     int internal = 0, state = -1;
-    bool inPanel = false;
+    bool physical = false, inPanel = false;
     for (const QString &raw : text.split('\n')) {
         const QString line = raw.trimmed();
-        if (line.startsWith("Display ")) {
+        // A virtual display can have its own powerMode and no connectionType.
+        // End the previous section even when the virtual display is active.
+        if (line.startsWith("Display ") || line.startsWith("Virtual Display ")) {
+            physical = line.startsWith("Display ");
             inPanel = false;
         } else if (line.startsWith("connectionType=")) {
-            inPanel = line == "connectionType=Internal";
+            inPanel = physical && line == "connectionType=Internal";
             if (inPanel && ++internal > 1)
                 return -1;
         } else if (inPanel && line.startsWith("powerMode=")) {

@@ -6,11 +6,25 @@ On a PJZ110 playing Hongguo Short Drama over wireless ADB with the phone panel o
 
 The changes retain the 120 FPS cap, fixed bitrate, phone takeover and disconnect safeguards. The player shows decoded frames without interpolation.
 
-- Each new session compares a compact display query with the full physical panel reading. It uses the compact query once both confirm that the panel is off. Missing or ambiguous results restore the original check. Power button and system sleep reasons are checked separately.
+- Each new session compares a compact display query with the full physical panel reading. It uses the compact query once both confirm that the panel is off. Physical and virtual display sections are parsed separately so an active virtual display cannot supply the internal panel's state. Missing or ambiguous results restore the original check. Power button and system sleep reasons are checked separately.
 - Only one asynchronous status request runs at a time. A valid reply must belong to the current session and the command must exit successfully with no error output. A query has up to three seconds. Five seconds without confirmation still stops control and retries. When a simulated command printed a valid reply and exited successfully after 2.3 seconds, the old player stopped the session and the new one stayed connected. A nonzero exit or error output cannot renew the session.
 - A partial header or payload after two complete video packets no longer causes the first ready frame to be overwritten. During the existing 5 ms minimum drawing interval, the player can hold one compressed packet and resume it when the timer fires. Further complete frames can still coalesce under load. Idle screens and resize redraws do not increase the frame count.
 
 A hidden test window decoded synthetic 1440×3168 HEVC in software at 60 input FPS with source timestamps. Appending 1 or 160 bytes of the next packet to each pair yielded 127/180 draws in each case on the old player and 180/180 on the new one. At 120 input FPS, software HEVC and hardware H.264 each completed a run with 360/360 draws for both intact and fragmented pairs. Other runs showed occasional coalescing. Intentional 12-frame bursts also dropped frames. These counts use distinct timestamps from successful draws. Monitor presentation and device playback require separate checks. The standard visible-window test `py desktop/tests/replay.py --only native --fps` now includes fragmentation.
+
+### Local retest
+
+The retest used the same phone and settings with the other components from 0.18.1. During the first trial, the phone reported the internal panel off and a virtual display on. The compact query omitted the virtual display boundary and fell back to the full query. In one second of Windows desktop composition the player submitted 56 frames and Windows displayed 24. After the boundary fix, the user reported smooth playback of the same Hongguo video. No session confirmation timeout recurred during observation.
+
+The following PresentMon samples come from the same connection after that fix. Each excludes the first second and the partial final second. Frames are grouped by submission time. Only frames with a display timestamp count as displayed. The first two samples used hardware independent flip. The third includes partial occlusion and window changes. Scene and window conditions varied across the samples.
+
+| Sample | Full seconds | Submitted / displayed | Displayed FPS range | Display interval P95 / maximum (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 27 | 1561 / 1561 | 55–60 | 28.92 / 89.47 |
+| 2 | 23 | 1352 / 1352 | 54–61 | 29.91 / 109.15 |
+| 3 | 46 | 2713 / 2707 | 55–61 | 25.91 / 105.60 |
+
+In the first two samples the phone compositor period was 16.67 ms and video decoded at about 60 FPS. Long encoder intervals no longer recurred at roughly 450 ms. The longest display gap in the second sample coincided with a roughly 109 ms phone encoder gap. Some other stalls appeared only downstream. Occasional long intervals remain. These checks cannot guarantee smooth playback in every window state, rule out longer-term timeouts or establish 120 FPS for this video.
 
 ## Historical 0.15.0 validation
 
