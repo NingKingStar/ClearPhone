@@ -45,6 +45,7 @@ public final class PcActivity extends Activity {
     ClipboardManager clipboard;
     byte[] pending;
     int attempts;
+    private String retryHost;
 
     int d(int px) {
         return dp(this, px);
@@ -383,13 +384,19 @@ public final class PcActivity extends Activity {
     int scans;
     // Keep the discovered hosts intact while an automatic retry is pending.
     private void showRetry(boolean pending) {
+        if (!pending)
+            retryHost = null;
         nearby.setVisibility(pending ? View.GONE : View.VISIBLE);
         cancelRetry.setVisibility(pending ? View.VISIBLE : View.GONE);
     }
-    void scan() {
+    private void clearRetry() {
+        ++scans;
         attempts = 0;
-        final int id = ++scans;
         showRetry(false);
+    }
+    void scan() {
+        clearRetry();
+        final int id = scans;
         nearby.removeAllViews();
         message("正在查找附近电脑…");
         new Thread(() -> {
@@ -444,12 +451,15 @@ public final class PcActivity extends Activity {
                                                                    () -> toast("请检查 Wi-Fi 和网卡地址"));
                                                            }
                                                        }).start())
-                                 .setNegativeButton("忘记", (d, k) -> {
-                                     p.edit().remove(ids[i]).apply();
-                                     getPreferences(0).edit().remove("pcAdmin." + ids[i]).apply();
-                                 })
+                                 .setNegativeButton("忘记", (d, k) -> forgetHost(ids[i]))
                                  .show())
             .show();
+    }
+    void forgetHost(String id) {
+        if (id.equals(retryHost))
+            stop("已忘记电脑，重连已取消");
+        getSharedPreferences("pc-hosts", 0).edit().remove(id).apply();
+        getPreferences(0).edit().remove("pcAdmin." + id).apply();
     }
     void join(String code) {
         if (link != null)
@@ -605,6 +615,8 @@ public final class PcActivity extends Activity {
     }
     void disconnected(String reason, PcRetry.Disconnect cause) {
         String code = link.offer;
+        // A transport failure before login has no new host ID. Keep the original target.
+        String host = cause == PcRetry.Disconnect.TRUSTED ? link.host : retryHost;
         int tried = attempts;
         stop(reason);
         if (!cause.mayRetry(tried))
@@ -613,12 +625,21 @@ public final class PcActivity extends Activity {
         long delay = PcRetry.delayMs(attempts);
         if (resumed && delay > 0) {
             int id = scans;
+            retryHost = host;
             attempts++;
             message("连接中断，尝试可信重连…");
             showRetry(true);
             root.postDelayed(() -> {
-                if (scans == id && resumed && link == null)
-                    join(code);
+                if (scans != id || link != null)
+                    return;
+                // A file picker can keep the activity stopped without ending the session.
+                // Do not leave the only retry timer spent or connect behind a dialog.
+                if (!resumed || choosing || !hasWindowFocus()) {
+                    clearRetry();
+                    message("重连已取消，请重新连接");
+                    return;
+                }
+                join(code);
             }, delay);
         } else if (attempts > 0) {
             attempts = 0;
@@ -628,9 +649,7 @@ public final class PcActivity extends Activity {
     }
     void stop(String reason) {
         ime.close();
-        ++scans;
-        attempts = 0;
-        showRetry(false);
+        clearRetry();
         recording = false;
         syncing = false;
         finishLayout(false);
