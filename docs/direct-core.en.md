@@ -10,7 +10,24 @@ The changes retain the 120 FPS cap, fixed bitrate, phone takeover and disconnect
 - Only one asynchronous status request runs at a time. A valid reply must belong to the current session and the command must exit successfully with no error output. A query has up to three seconds. Five seconds without confirmation still stops control and retries. When a simulated command printed a valid reply and exited successfully after 2.3 seconds, the old player stopped the session and the new one stayed connected. A nonzero exit or error output cannot renew the session.
 - A partial header or payload after two complete video packets no longer causes the first ready frame to be overwritten. During the existing 5 ms minimum drawing interval, the player can hold one compressed packet and resume it when the timer fires. Further complete frames can still coalesce under load. Idle screens and resize redraws do not increase the frame count.
 
-A hidden test window decoded synthetic 1440×3168 HEVC in software at 60 input FPS with source timestamps. Appending 1 or 160 bytes of the next packet to each pair yielded 127/180 draws in each case on the old player and 180/180 on the new one. At 120 input FPS, software HEVC and hardware H.264 each completed a run with 360/360 draws for both intact and fragmented pairs. Other runs showed occasional coalescing. Intentional 12-frame bursts also dropped frames. These counts use distinct timestamps from successful draws. Monitor presentation and device playback require separate checks. The standard visible-window test `py desktop/tests/replay.py --only native --fps` now includes fragmentation.
+A hidden test window decoded synthetic 1440×3168 HEVC in software at 60 input FPS with source timestamps. Appending 1 or 160 bytes of the next packet to each pair yielded 127/180 draws in each case on the old player and 180/180 on the new one. At 120 input FPS, software HEVC at 1440×3168 and hardware H.264 at 1080×2400 each completed a run with 360/360 draws for both intact and fragmented pairs. Other runs showed occasional coalescing. Intentional 12-frame bursts also dropped frames. These counts use distinct timestamps from successful draws. Monitor presentation and device playback require separate checks. The standard visible-window test `py desktop/tests/replay.py --only native --fps` now includes fragmentation.
+
+### Background checks for the 0.18.2 candidate
+
+When approval is required for each connection, the PC gives a phone-initiated resume request from idle its own 30-second deadline. Repeating the same request does not extend it. If the phone drops out, the prompt closes on expiry and cancels any outstanding query. Answering an old prompt cannot approve a newer one. With repeated simulated ADB errors, a request was still pending after 30.4 seconds before the fix. The same check after the fix found the request cleared and the control entry available. Additional checks covered replacement requests, expiry during a query, poll cancellation, unsuccessful exits and slow replies. Even when the UI thread stalls, results processed after the 3-second query deadline are discarded. These tests cannot establish the sole cause of the earlier Hongguo interruption.
+
+This run used simulated ADB and synthetic video over local loopback. A separately compiled hidden test window retained the receive, decode and draw paths, with a change to window visibility checks and logging of the source timestamp after each successful draw. Both decoders used 1440×3168 textures. At 60 FPS, regular delivery, intact pairs and pairs followed by 1 byte, 160 bytes or mixed lengths from the next packet gave 5 cases. Both decoders drew 180/180 frames in every case. The table counts distinct source timestamps drawn at 120 FPS out of 360 frames per run. Mixed lengths cycled through 1, 6, 11, 12, 15, 50 and 107 bytes.
+
+| Decoder and run | Pairs | Plus 1 byte | Plus 160 bytes | Mixed |
+| --- | ---: | ---: | ---: | ---: |
+| Software HEVC, first | 357 | 360 | 354 | 351 |
+| Software HEVC, repeat | 360 | 360 | 360 | 359 |
+| Hardware H.264, first | 360 | 346 | 360 | 360 |
+| Hardware H.264, repeat | 360 | 360 | 360 | 360 |
+
+When 4 frames arrived in about 3 ms, HEVC and H.264 drew 4 and 3 frames respectively. With deliberate bursts of 12, the counts were 107/120 and 33/120. All 30 segments drew the final frame with no duplicate or out-of-order timestamps. The FPS counter returned to zero at idle. Invalid lengths and control-channel closure triggered the expected exits. Frames can still coalesce at high refresh rates or under load. These measurements cannot establish a sustained monitor frame rate. The device observations below come from an earlier test.
+
+The Windows offscreen suite had 88 passes, 0 failures and 4 skips (native child windows and 3 device checks). The separate file save regression passed across 22 dialogs and 293 checks, including bitrate changes and simulated screen switching. Android code was unchanged. All 10 entries from an unsigned source rebuild matched the retained signed APK. We did not retest the daily phone, MuMu power takeover or a real network outage.
 
 ### Local retest
 

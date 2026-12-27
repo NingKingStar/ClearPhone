@@ -453,6 +453,7 @@ private slots:
     void adaptiveRate();
     void keyboardOrder();
     void wirelessRecovery_data();
+    void bridgeRequestExpiry();
     void directCompanionSelection();
     void wirelessRecovery();
     void directRefreshPolicy();
@@ -2595,6 +2596,92 @@ void ClearPhoneTests::directCompanionSelection()
     direct.m_bridgeUri = uri;
     qputenv("CP_TEST_RESUME", "bridge-both");
     QCOMPARE(direct.bridgeCall("SYNTHETIC", "id", "poll"), QString("live"));
+}
+
+void ClearPhoneTests::bridgeRequestExpiry()
+{
+    const auto previous = qgetenv("CP_TEST_RESUME");
+    const auto restore = qScopeGuard([previous] {
+        if (previous.isNull())
+            qunsetenv("CP_TEST_RESUME");
+        else
+            qputenv("CP_TEST_RESUME", previous);
+    });
+    QTemporaryDir directory;
+    QVERIFY(QDir(directory.path()).mkdir("scrcpy"));
+    DirectController direct(nullptr);
+    direct.m_root = directory.path();
+    direct.m_adbPath = QDir(QCoreApplication::applicationDirPath()).filePath("SyntheticAdb.exe");
+    direct.m_adbServer = new QProcess(&direct);
+    direct.m_adbServer->start(direct.m_adbPath, {"--wait"});
+    QVERIFY(direct.m_adbServer->waitForStarted());
+    direct.m_adbPort = 1;
+    direct.m_bridgeId = QString(32, 'a');
+    direct.m_bridgeUri = "content://net.clearphone.mirror.direct";
+    direct.m_bridgePlan = {{"serial", "SYNTHETIC"}, {"expected", "test"}};
+    direct.m_askBeforeConnect = true;
+    const QString first(32, 'b');
+    const QString next(32, 'c');
+    QCOMPARE(direct.m_bridgeApproval.interval(), 30000);
+    QCOMPARE(direct.m_bridgeApproval.timerType(), Qt::PreciseTimer);
+    // Shorten only the test clock. The idle bridge has no live-session watchdog.
+    direct.m_bridgeApproval.setInterval(500);
+    direct.handleBridgeReply("request" + first, false);
+    QCOMPARE(direct.bridgeRequest(), first);
+    QVERIFY(direct.occupied() && !direct.m_bridgeWatchdog.isActive());
+    QSignalSpy changes(&direct, &DirectController::statusChanged);
+    qputenv("CP_TEST_RESUME", "bridge-error");
+    direct.pollBridge();
+    QTRY_VERIFY_WITH_TIMEOUT(!direct.m_bridgePoll, 1200);
+    QTRY_VERIFY_WITH_TIMEOUT(direct.bridgeRequest().isEmpty(), 1200);
+    QVERIFY(direct.m_bridgeExpiry.hasExpired());
+    QVERIFY(!direct.occupied() && !changes.isEmpty());
+
+    // An identical ticket cannot extend its own deadline. A replacement
+    // restarts the clock and must survive both the old deadline and answer.
+    direct.handleBridgeReply("request" + first, false);
+    const auto expiry = direct.m_bridgeExpiry;
+    direct.handleBridgeReply("request" + first, false);
+    QVERIFY(direct.m_bridgeExpiry == expiry);
+    QTest::qWait(240);
+    direct.handleBridgeReply("request" + next, false);
+    QVERIFY(direct.m_bridgeExpiry > expiry);
+    QTRY_VERIFY_WITH_TIMEOUT(expiry.hasExpired(), 1000);
+    direct.answerDirect(first, true);
+    QCOMPARE(direct.bridgeRequest(), next);
+    QVERIFY(!direct.running() && direct.m_bridgeApproval.isActive());
+    direct.handleBridgeReply("idle", false);
+    QVERIFY(!direct.m_bridgeApproval.isActive());
+
+    // The request expires while a slow command has printed a valid line but
+    // has not exited. Nothing may revive this prompt or alter its successor.
+    direct.m_bridgeApproval.setInterval(1500);
+    direct.handleBridgeReply("request" + next, false);
+    qputenv("CP_TEST_RESUME", "bridge-slow");
+    direct.pollBridge();
+    QPointer<QProcess> pending = direct.m_bridgePoll;
+    QTRY_VERIFY_WITH_TIMEOUT(pending && pending->bytesAvailable(), 800);
+    QTRY_VERIFY_WITH_TIMEOUT(!direct.occupied() && !direct.m_bridgePoll, 1800);
+    direct.handleBridgeReply("request" + first, false);
+    QTRY_VERIFY_WITH_TIMEOUT(!pending, 1000);
+    QCOMPARE(direct.bridgeRequest(), first);
+    direct.handleBridgeReply("idle", false);
+    QVERIFY(!direct.occupied() && !direct.m_bridgeApproval.isActive());
+
+    // Process a completed poll after the deadline but before the event loop
+    // can deliver the cancellation timer. Its output cannot dismiss a prompt.
+    direct.m_bridgeApproval.setInterval(30000);
+    direct.handleBridgeReply("request" + next, false);
+    qputenv("CP_TEST_RESUME", "bridge-slow");
+    direct.pollBridge();
+    auto *late = direct.m_bridgePoll;
+    QVERIFY(late && late->waitForStarted());
+    QTest::qSleep(3100);
+    QVERIFY(late->waitForFinished(1500));
+    QVERIFY(!direct.m_bridgePoll);
+    QCOMPARE(direct.bridgeRequest(), next);
+    direct.stop();
+    QVERIFY(!direct.m_bridgeApproval.isActive() && !direct.occupied());
 }
 
 void ClearPhoneTests::wirelessRecovery_data()

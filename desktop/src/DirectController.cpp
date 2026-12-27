@@ -240,6 +240,18 @@ DirectController::DirectController(DeviceStore *store, QObject *parent)
                            : QStringLiteral("本机缺少官方 scrcpy 组件，请使用完整 Windows 便携包。");
 
     connect(&m_bridgeTimer, &QTimer::timeout, this, &DirectController::pollBridge);
+    // An idle phone can disappear while the PC is showing a resume prompt.
+    // It expires locally even if no further ADB command succeeds.
+    m_bridgeApproval.setSingleShot(true);
+    m_bridgeApproval.setTimerType(Qt::PreciseTimer);
+    m_bridgeApproval.setInterval(30000);
+    connect(&m_bridgeApproval, &QTimer::timeout, this, [this] {
+        if (m_bridgeRequest.isEmpty() || m_bridgeRequest == "waiting" || !m_bridgeExpiry.hasExpired())
+            return;
+        cancelBridgePoll();
+        clearBridgeRequest();
+        emitStatus();
+    });
     // ADB waits pump events. This deadline must also fire inside a stuck poll,
     // during transport recovery, or if the ADB server disappears altogether.
     m_bridgeWatchdog.setSingleShot(true);
@@ -2355,13 +2367,19 @@ void DirectController::cancelBridgePoll()
     }
 }
 
+void DirectController::clearBridgeRequest()
+{
+    m_bridgeApproval.stop();
+    m_bridgeRequest.clear();
+}
+
 void DirectController::clearBridge()
 {
     cancelBridgePoll();
     m_bridgeWatchdog.stop();
     m_bridgeTimer.stop();
     m_bridgeId.clear();
-    m_bridgeRequest.clear();
+    clearBridgeRequest();
     m_bridgeUri.clear();
     m_bridgePlan.clear();
 }
@@ -2372,7 +2390,7 @@ void DirectController::answerDirect(QString request, bool allow)
         return;
     cancelBridgePoll();
     const auto plan = m_bridgePlan;
-    m_bridgeRequest.clear();
+    clearBridgeRequest();
     if (!allow || m_lanBusy || m_bridgeExpiry.hasExpired()) {
         if (request == "waiting") {
             stop();
@@ -2407,6 +2425,8 @@ void DirectController::pollBridge()
     // stdout alone: an error or an unsuccessful exit can follow that line.
     auto *probe = new QProcess(this);
     m_bridgePoll = probe;
+    constexpr int pollTimeout = 3000;
+    const QDeadlineTimer deadline(pollTimeout, Qt::PreciseTimer);
     probe->setProcessEnvironment(adbEnvironment());
     probe->setWorkingDirectory(QDir(m_root).filePath("scrcpy"));
     probe->setStandardInputFile(QProcess::nullDevice());
@@ -2415,13 +2435,13 @@ void DirectController::pollBridge()
             cancelBridgePoll();
     });
     connect(probe, &QProcess::finished, this,
-            [this, probe, revision, id, watching](int code, QProcess::ExitStatus status) {
+            [this, probe, revision, id, watching, deadline](int code, QProcess::ExitStatus status) {
         if (m_bridgePoll != probe)
             return;
         m_bridgePoll = nullptr;
         probe->deleteLater();
         if (revision != m_revision || id != m_bridgeId || m_busy || m_stopping
-            || status != QProcess::NormalExit || code != 0
+            || status != QProcess::NormalExit || code != 0 || deadline.hasExpired()
             || (watching && m_bridgeWatchdog.remainingTime() == 0))
             return;
         if (!probe->readAllStandardError().trimmed().isEmpty())
@@ -2432,7 +2452,7 @@ void DirectController::pollBridge()
     });
     // Leave time for another ordinary poll before the original 5 s watchdog.
     // Timed-out, failed and superseded probes never extend that deadline.
-    QTimer::singleShot(3000, probe, [this, probe] {
+    QTimer::singleShot(pollTimeout, Qt::PreciseTimer, probe, [this, probe] {
         if (probe == m_bridgePoll) {
             cancelBridgePoll();
             if (m_bridgeWatchdog.remainingTime() > 0)
@@ -2475,14 +2495,16 @@ void DirectController::handleBridgeReply(const QString &reply, bool watching)
             bridgeCall(serial, id, "deny" + request);
         } else if (request != m_bridgeRequest) {
             m_bridgeRequest = request;
-            m_bridgeExpiry = QDeadlineTimer(30000);
-            if (m_askBeforeConnect)
+            m_bridgeExpiry = QDeadlineTimer(m_bridgeApproval.interval(), Qt::PreciseTimer);
+            if (m_askBeforeConnect) {
+                m_bridgeApproval.start();
                 emitStatus();
-            else
+            } else {
                 answerDirect(request, true);
+            }
         }
     } else if (!m_bridgeRequest.isEmpty()) {
-        m_bridgeRequest.clear();
+        clearBridgeRequest();
         emitStatus();
     }
 }
@@ -2490,7 +2512,7 @@ void DirectController::handleBridgeReply(const QString &reply, bool watching)
 bool DirectController::stop()
 {
     m_bridgeWatchdog.stop();
-    m_bridgeRequest.clear();
+    clearBridgeRequest();
     cancelReconnect();
     m_autoBlocked = true;
     m_activePlan.clear();

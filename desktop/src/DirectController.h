@@ -160,8 +160,9 @@ private:
     void pollBridge();
     void cancelBridgePoll();
     void handleBridgeReply(const QString &reply, bool watching);
+    void clearBridgeRequest();
     void clearBridge();
-    QTimer m_bridgeTimer, m_bridgeWatchdog;
+    QTimer m_bridgeTimer, m_bridgeWatchdog, m_bridgeApproval;
     QProcess *m_bridgePoll = nullptr;
     QString m_bridgeId, m_bridgeRequest, m_bridgeUri;
     QVariantMap m_bridgePlan;
