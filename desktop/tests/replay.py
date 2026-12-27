@@ -318,19 +318,20 @@ def run(native, mode, frames, args, number):
                     assert any(abs(fps-rate) <= max(2, rate//10) for fps in moving), (rate, moving)
                     print('input', rate, 'render FPS', moving, flush=True)
                 if native:
-                    # Simulate wireless delivery of two distinct 60 Hz frames in one read.
-                    offset = len(samples())
-                    start = clock()
-                    for idx in range(0, 240, 2):
-                        time.sleep(max(0, start + (idx + 1) / 60 - clock()))
-                        pair = bytearray()
-                        for j in (idx, idx + 1):
-                            n = j % len(frames)
-                            pair.extend(packet(frames[n], j * 2, int(n == 0)))
-                        video.sendall(pair)
-                    paired = samples()[offset + 1:]
-                    assert paired and statistics.median(paired) >= 54, ('paired delivery', paired)
-                    print('paired 60 Hz input, render FPS', paired, flush=True)
+                    # Send each pair together, retaining the source timestamps.
+                    for rate in (60, 120):
+                        offset = len(samples())
+                        start = clock()
+                        for idx in range(0, rate * 4, 2):
+                            time.sleep(max(0, start + (idx + 1) / rate - clock()))
+                            pair = bytearray()
+                            for j in (idx, idx + 1):
+                                n = j % len(frames)
+                                pair.extend(packet(frames[n], j * 120 // rate, int(n == 0)))
+                            video.sendall(pair)
+                        paired = samples()[offset + 1:]
+                        assert paired and statistics.median(paired) >= rate * .9, (rate, paired)
+                        print('paired input', rate, 'render FPS', paired, flush=True)
                 offset = len(samples())
                 time.sleep(2.2)
                 idle = samples()[offset:]

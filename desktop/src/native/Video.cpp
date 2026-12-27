@@ -298,6 +298,7 @@ void Video::refresh()
     }
     if (!s.dirty && area == s.displayed)
         return;
+    s.sincePresent.start(); // Measure start-to-start; drawing itself uses part of the interval.
     if (!s.renderer.draw(*s.latest, area, s.dirty)) {
         s.stopped = true;
         emit failed(3);
@@ -305,7 +306,6 @@ void Video::refresh()
     }
     if (s.dirty && s.rendered >= 0) // Exclude resize-only redraws.
         ++s.rendered;
-    s.sincePresent.start();
     s.dirty = false;
     s.displayed = area;
     if (size != s.reported) {
