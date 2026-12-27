@@ -44,6 +44,23 @@ The test used MirrorSession from the same build, a temporary port on a local pri
 - The control channel disconnected twice while locked and once after unlocking while awaiting consent. Each reconnect verified the original certificate and resumed the original session. All three 350 millisecond observation windows showed no video requests or taps. Another 300 milliseconds after renewed consent and before the new frame showed no tap. After a new frame at epoch 8, the tap also carried epoch 8.
 - A manual cancellation left the session disconnected and the entry available after a further 450 milliseconds. With the original 90 second limit, another run was still recovering at 85 seconds. Expiration, one notice and a cleared pairing code were observed at 90056 milliseconds. Cancellation and triple reconnect both passed a second time. The test did not lock a real phone or invoke Android screen sharing consent.
 
+## Emulator audio and sleep checks
+
+On a separate MuMu Android 15 instance, a test class called PcAudio and PcLink.AudioOutput from the signed APK's original DEX. It supplied one packet of 48 kHz stereo PCM16 every 10 milliseconds within the emulator. The 1000 Hz test tone faded in and out over 20 milliseconds each. Windows collected only digital loopback statistics from the default playback endpoint. No microphone was recorded and PC volume was left unchanged.
+
+MuMu logged that it disabled audio automatically when hidden. The first three runs completed their writes, but Windows detected no tone. A 2 second reference played directly on Windows yielded 1.96 seconds of continuous detection. Next, scrcpy 5.1 forwarded only the emulator's raw audio with a 170 millisecond buffer. Both 6 second runs at −38 dBFS peak wrote all 1152000 bytes and reached a playback head position of 288000 frames. Each 20 millisecond window required a peak of at least −84 dBFS at the target frequency, at least 12 dB above the strongest neighboring test frequency, and at least −6 dB relative to residual power.
+
+| Return path | Performance mode reading | Buffer frames | Consecutive hits | Detected duration | Underruns at end of input / close |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| output | 0 | 4104 | 298 | 5.96 s | 0 / 1 |
+| playback + audio-dup | 1 | 3078 | 295 | 5.90 s | 2 / 3 |
+
+Neither run had a full missed window between its first and last hits. Detection was shorter than the input. Brief gaps, loss at either end and effects of underruns remain possible. The return path changed the audio track mode. This confirms the emulator signal reached the PC playback endpoint. It excludes the PC control LAN transport, physical speakers, listening on the phone and audiovisual latency.
+
+The same temporary instance also ran the hash-matched candidate APK. With the PC control page disconnected, the emulator reported Asleep and display power off about 2.1 seconds after the sleep key. After wake it reported Awake and display power on at about 3.2 seconds from the start. At about 5.4 seconds the UI tree showed “锁屏已断开” (disconnected on lock). The UI dump command wrote XML but exited with 139. A separate power key event left the device Awake. Timing includes deliberate waits and sampling. Recovery with an active connection and manual unlock time remain unmeasured.
+
+The unchanged directEmulatorPolicy test failed at direct control startup both before and after APK installation, before reaching the power takeover assertion. Independent Android content commands printed replies including live but exited with 139 or 135. Querying the system settings provider also returned 139. Logs showed a crash in the app_process shutdown thread. The controller still rejects nonzero exits. The temporary instance and test binaries were removed, leaving the original 4 instances intact. Evidence is in `desktop/build/r14sound`, `desktop/build/r14playback` and `desktop/build/r14signal`.
+
 ## Field conditions and remaining work
 
 | Area | Evidence and gaps |
