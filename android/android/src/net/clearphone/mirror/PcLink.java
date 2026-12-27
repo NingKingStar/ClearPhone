@@ -40,6 +40,7 @@ final class PcLink {
     private String encoder;
     private MediaCodec codec;
     private final PcAudio audio;
+    private final PcPlaybackClock playbackClock = new PcPlaybackClock();
     private byte[] file;
     private int offset;
     private String name;
@@ -54,7 +55,7 @@ final class PcLink {
         offer = address;
         options = settings;
         this.notice = notice;
-        audio = new PcAudio(AudioOutput::new, SystemClock::elapsedRealtime,
+        audio = new PcAudio(() -> new AudioOutput(playbackClock), SystemClock::elapsedRealtime,
                             message -> android.util.Log.i("PcAudio", message),
                             () -> post(() -> notice.accept("电脑声音播放失败，请断开后重连")));
         prefs = a.getSharedPreferences("pc-hosts", 0);
@@ -329,14 +330,38 @@ final class PcLink {
     }
     static final class AudioOutput implements PcAudio.Sink {
         private final AudioTrack track = startAudio();
+        private final PcPlaybackClock clock;
+        private final AudioTimestamp stamp = new AudioTimestamp();
+        private long submitted, lastPosition = -1, nextSample;
+
+        AudioOutput(PcPlaybackClock clock) {
+            this.clock = clock;
+        }
 
         @Override
         public int write(byte[] data, int offset, int length) {
-            return track.write(data, offset, length, AudioTrack.WRITE_NON_BLOCKING);
+            int accepted = track.write(data, offset, length, AudioTrack.WRITE_NON_BLOCKING);
+            if (accepted > 0) {
+                long now = System.nanoTime();
+                if (now >= nextSample) {
+                    nextSample = now + 20_000_000L;
+                    if (track.getTimestamp(stamp) && stamp.framePosition > lastPosition
+                        && stamp.framePosition <= submitted && submitted - stamp.framePosition <= 9600) {
+                        lastPosition = stamp.framePosition;
+                        long ptsUs = ByteBuffer.wrap(data, 1, 8).getLong() * 1000
+                            + (offset - PcAudio.HEADER) * 1000L / 192;
+                        long playNs = stamp.nanoTime + (submitted - stamp.framePosition) * 1_000_000L / 48;
+                        clock.sample(ptsUs, playNs, now);
+                    }
+                }
+                submitted += accepted / 4;
+            }
+            return accepted;
         }
 
         @Override
         public void close() {
+            clock.reset();
             try {
                 track.pause();
                 track.flush();
@@ -540,7 +565,12 @@ final class PcLink {
                 while (draining) {
                     int index = codec.dequeueOutputBuffer(info, 15000);
                     if (index >= 0) {
-                        codec.releaseOutputBuffer(index, true);
+                        long now = System.nanoTime();
+                        long target = playbackClock.target(info.presentationTimeUs, now, control);
+                        if (target > now)
+                            codec.releaseOutputBuffer(index, target);
+                        else
+                            codec.releaseOutputBuffer(index, true);
                         frames.incrementAndGet();
                     }
                 }
