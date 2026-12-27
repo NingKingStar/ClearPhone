@@ -17,7 +17,7 @@ import java.util.function.Consumer;
 import javax.net.ssl.SSLSocket;
 
 final class PcLink {
-    static final int MAX = 16 * 1024 * 1024;
+    static final int MAX = PcFileReceiver.LIMIT;
     final PcActivity ui;
     final SharedPreferences prefs;
     final JSONObject options;
@@ -41,9 +41,8 @@ final class PcLink {
     private MediaCodec codec;
     private final PcAudio audio;
     private final PcPlaybackClock playbackClock = new PcPlaybackClock();
-    private byte[] file;
-    private int offset;
-    private String name;
+    private final PcFileReceiver files = new PcFileReceiver();
+    private volatile long nextBusyNotice;
     private final Surface surface;
     private final Consumer<String> notice;
     PcLink(PcActivity a, Surface s, String address, JSONObject settings) {
@@ -151,6 +150,7 @@ final class PcLink {
                                .put("name", android.os.Build.MODEL)
                                .put("key", Base64.encodeToString(key, 2))
                                .put("sig", Base64.encodeToString(sig.sign(), 2))
+                               .put("fileReceipt", true)
                                .put("deferCheck", challenge.optBoolean("deferCheck"))
                                .put("known", prefs.contains(host));
         out.write(frame('J', hello.toString().getBytes(StandardCharsets.UTF_8)));
@@ -165,6 +165,7 @@ final class PcLink {
     }
     void close() {
         closed = true;
+        files.close();
         audio.close();
         Socket s = socket;
         if (s != null)
@@ -194,6 +195,18 @@ final class PcLink {
         if (active && !closed &&
             !outgoing.offer(frame('J', json(fields).toString().getBytes(StandardCharsets.UTF_8))))
             close();
+    }
+    void fileStatus(String id, String state) {
+        if (!id.isEmpty()) {
+            send("op", "fileStatus", "id", id, "state", state);
+        } else if ("busy".equals(state)) {
+            // Older hosts don't understand receipts. Limit repeated notices.
+            long now = SystemClock.elapsedRealtime();
+            if (now >= nextBusyNotice) {
+                nextBusyNotice = now + 3000;
+                post(() -> notice.accept("手机正在处理文件，请稍后在电脑上重发"));
+            }
+        }
     }
     synchronized void upload(byte[] bytes) throws Exception {
         if (!active || !control || bytes.length == 0 || bytes.length > MAX)
@@ -487,12 +500,9 @@ final class PcLink {
                     post(() -> ui.receiveClip(j.optString("text")));
                 break;
             case "file":
-                int size = j.getInt("size");
-                if (!control || file != null || size <= 0 || size > MAX)
+                if (!control)
                     throw new IOException();
-                file = new byte[size];
-                name = j.getString("name");
-                offset = 0;
+                files.begin(j.optString("id", ""), j.getString("name"), j.getInt("size"), ui::fileBusy);
                 break;
             }
             break;
@@ -519,15 +529,19 @@ final class PcLink {
             audio.offer(data, ByteBuffer.wrap(data, 1, 8).getLong());
             break;
         case 'F':
-            if (file == null || data.length - 1 > file.length - offset)
-                throw new IOException();
-            System.arraycopy(data, 1, file, offset, data.length - 1);
-            offset += data.length - 1;
-            if (offset == file.length) {
-                byte[] full = file;
-                String title = name;
-                file = null;
-                post(() -> ui.receiveFile(title, full));
+            PcFileReceiver.Transfer complete = files.append(data);
+            if (complete == null)
+                break;
+            if (complete.data == null) {
+                fileStatus(complete.id, "busy");
+            } else {
+                post(() -> {
+                    try {
+                        ui.receiveFile(this, complete);
+                    } finally {
+                        files.delivered();
+                    }
+                });
             }
             break;
         default:

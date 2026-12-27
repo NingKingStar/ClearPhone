@@ -9,9 +9,13 @@ import android.view.View;
 import android.widget.FrameLayout;
 import java.io.*;
 import java.lang.reflect.Field;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.Arrays;
+import java.util.Locale;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import org.json.JSONObject;
 
@@ -20,6 +24,8 @@ import org.json.JSONObject;
 public final class PcPickerTest extends Instrumentation {
     private static final String PKG = "net.clearphone.pcprobe2";
     private static final Uri DOCUMENT = Uri.parse("content://" + PKG + ".test/map");
+    private static final Uri FAILED = Uri.withAppendedPath(DOCUMENT, "error");
+    private static final Uri BLOCKED = Uri.withAppendedPath(DOCUMENT, "blocked");
     private static final String INITIAL = "W 20 30", IMPORTED = "Q 40 50";
     private static final byte[] CONTENT = {0, 50, -1, 67};
     private PcActivity ui;
@@ -28,12 +34,28 @@ public final class PcPickerTest extends Instrumentation {
     private View host;
     private Runnable timer;
     private boolean stopped;
+    private boolean missingPicker;
+    private int sequence;
+    private String notice;
 
     public static final class Picker extends Activity {}
 
     public static final class Documents extends ContentProvider {
+        static final CountDownLatch writing = new CountDownLatch(1), release = new CountDownLatch(1);
         @Override public boolean onCreate() { return true; }
         @Override public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
+            if (FAILED.equals(uri))
+                throw new FileNotFoundException("simulated write failure");
+            if (BLOCKED.equals(uri)) {
+                writing.countDown();
+                try {
+                    if (!release.await(8, TimeUnit.SECONDS))
+                        throw new FileNotFoundException("write test timed out");
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new FileNotFoundException("write interrupted");
+                }
+            }
             return ParcelFileDescriptor.open(new File(getContext().getCacheDir(), "map"),
                                              ParcelFileDescriptor.parseMode(mode));
         }
@@ -114,11 +136,11 @@ public final class PcPickerTest extends Instrumentation {
                 ui.attempts = 1; // Connected, but not enough frames yet to reset the count.
                 ui.connected(session);
             }
-            if (id == 3)
-                ui.receiveFile("test", CONTENT);
-            else
+            if (id != 3)
                 ui.choose(id, id == 5, "test");
         });
+        if (id == 3)
+            dispatchFile(session, null, CONTENT, CONTENT.length); // Old PC without receipts.
         await(() -> picker != null && stopped && !ui.resumed && ui.choosing, "open picker " + id);
         onUi(() -> {
             String action = id == 2 || id == 4 ? Intent.ACTION_OPEN_DOCUMENT : Intent.ACTION_CREATE_DOCUMENT;
@@ -164,6 +186,168 @@ public final class PcPickerTest extends Instrumentation {
                 Thread.sleep(25);
             check(Arrays.equals(expected, Files.readAllBytes(file.toPath())), "document content " + id);
         }
+        if (id == 3)
+            check(receipt(session, 150) == null, "legacy PC must not receive fileStatus");
+    }
+
+    private PcLink session() throws Exception {
+        PcLink pc = new PcLink(ui, null, "", new JSONObject(), text -> notice = text);
+        Field active = PcLink.class.getDeclaredField("active");
+        active.setAccessible(true);
+        active.set(pc, true);
+        pc.control = true;
+        return pc;
+    }
+    private void attach(PcLink pc) throws Exception {
+        onUi(() -> {
+            ui.stop("disconnect");
+            ui.link = pc;
+            ui.stage.setVisibility(View.VISIBLE);
+            ui.connected(pc);
+        });
+    }
+
+    // Replay the same header and 64 KiB blocks as the PC. Null data streams
+    // zeros for the maximum-size test without making a second 16 MiB buffer.
+    private void dispatchFile(PcLink pc, String id, byte[] data, int size) throws Exception {
+        JSONObject header = PcLink.json("op", "file", "size", size, "name", "test.bin");
+        if (id != null)
+            header.put("id", id);
+        pc.dispatch(("J" + header).getBytes(StandardCharsets.UTF_8));
+        for (int pos = 0; pos < size; pos += 65536) {
+            int length = Math.min(size - pos, 65536);
+            byte[] frame = new byte[length + 1];
+            frame[0] = 'F';
+            if (data != null)
+                System.arraycopy(data, pos, frame, 1, length);
+            pc.dispatch(frame);
+        }
+    }
+    private String offer(PcLink pc, byte[] data) throws Exception {
+        String id = String.format(Locale.ROOT, "%032x", ++sequence);
+        dispatchFile(pc, id, data, data.length);
+        return id;
+    }
+    private JSONObject receipt(PcLink pc, long timeout) throws Exception {
+        long end = SystemClock.elapsedRealtime() + timeout;
+        do {
+            byte[] msg = pc.nextPacket();
+            if (msg == null || msg[4] != 'J')
+                continue;
+            JSONObject body = new JSONObject(new String(msg, 5, msg.length - 5, StandardCharsets.UTF_8));
+            if ("fileStatus".equals(body.optString("op")))
+                return body;
+        } while (SystemClock.elapsedRealtime() < end);
+        return null;
+    }
+    private void expect(PcLink pc, String id, String state) throws Exception {
+        JSONObject body = receipt(pc, 3000);
+        check(body != null && id.equals(body.optString("id")) && state.equals(body.optString("state")),
+              "expected " + id + " " + state + ", got " + body);
+    }
+    private void awaitPicker() throws Exception {
+        await(() -> picker != null && stopped && !ui.resumed && ui.choosing, "no file picker");
+    }
+    private String openFile(PcLink pc, byte[] data) throws Exception {
+        onUi(() -> {
+            stopped = false;
+            picker = null;
+        });
+        String id = offer(pc, data);
+        expect(pc, id, "received");
+        awaitPicker();
+        onUi(() -> check(Intent.ACTION_CREATE_DOCUMENT.equals(picker.getIntent().getAction()), "save picker"));
+        return id;
+    }
+    private void finishPicker(int result, Uri uri) throws Exception {
+        onUi(() -> {
+            picker.setResult(result, new Intent().setData(uri));
+            picker.finish();
+        });
+        foreground();
+    }
+    private void save(PcLink pc, byte[] data) throws Exception {
+        String id = openFile(pc, data);
+        finishPicker(Activity.RESULT_OK, DOCUMENT);
+        expect(pc, id, "saved");
+        check(Arrays.equals(data, Files.readAllBytes(file.toPath())), "wrong saved bytes");
+    }
+    private void missingSelector() throws Exception {
+        for (int size : new int[]{1, PcLink.MAX}) {
+            for (boolean reconnect : new boolean[]{false, true}) {
+                PcLink pc = session();
+                attach(pc);
+                String id = String.format(Locale.ROOT, "%032x", ++sequence);
+                onUi(() -> missingPicker = true);
+                try {
+                    dispatchFile(pc, id, null, size);
+                    expect(pc, id, "failed");
+                    onUi(() -> check(!ui.choosing && ui.resumed && ui.link == pc, "failed launch left picker busy"));
+                } finally {
+                    onUi(() -> missingPicker = false);
+                }
+                if (reconnect)
+                    attach(session());
+                save(ui.link, CONTENT);
+            }
+        }
+    }
+    private void fileReceipts() throws Exception {
+        missingSelector();
+        PcLink pc = session();
+        attach(pc);
+        byte[] first = new byte[65537], second = {9, 3, 1};
+        first[0] = 1;
+        first[65535] = 2;
+        first[65536] = 3;
+        String id = openFile(pc, first);
+        Picker original = picker;
+        expect(pc, offer(pc, second), "busy");
+        onUi(() -> notice = null);
+        dispatchFile(pc, null, second, second.length);
+        onUi(() -> check(notice != null && !notice.isEmpty(), "busy legacy sender needs local notice"));
+        check(receipt(pc, 150) == null, "busy legacy sender received a reply");
+        onUi(() -> check(picker == original && ui.choosing, "second file replaced the first picker"));
+        try {
+            finishPicker(Activity.RESULT_OK, BLOCKED);
+            check(Documents.writing.await(3, TimeUnit.SECONDS), "document was not opened");
+            expect(pc, offer(pc, second), "busy");
+        } finally {
+            Documents.release.countDown();
+        }
+        expect(pc, id, "saved");
+        check(Arrays.equals(first, Files.readAllBytes(file.toPath())), "overlapping offers replaced first data");
+        save(pc, second);
+        for (int action : new int[]{4, 5}) {
+            onUi(() -> {
+                picker = null;
+                stopped = false;
+                ui.choose(action, action == 5, "test");
+            });
+            awaitPicker();
+            expect(pc, offer(pc, first), "busy");
+            finishPicker(Activity.RESULT_CANCELED, null);
+            save(pc, first);
+        }
+        for (String outcome : new String[]{"cancel", "noUri", "writeError"}) {
+            id = openFile(pc, second);
+            boolean cancel = outcome.equals("cancel");
+            finishPicker(cancel ? Activity.RESULT_CANCELED : Activity.RESULT_OK,
+                         outcome.equals("writeError") ? FAILED : null);
+            expect(pc, id, cancel ? "cancelled" : "failed");
+            save(pc, second);
+        }
+        // The first picker may still save locally after a disconnect. Its
+        // completion must never be acknowledged on the replacement connection.
+        openFile(pc, first);
+        PcLink next = session();
+        attach(next);
+        finishPicker(Activity.RESULT_OK, DOCUMENT);
+        for (int i = 0; i < 100 && !Arrays.equals(first, Files.readAllBytes(file.toPath())); i++)
+            Thread.sleep(25);
+        check(Arrays.equals(first, Files.readAllBytes(file.toPath())), "lost file on disconnect");
+        check(receipt(next, 200) == null && receipt(pc, 150) == null, "stale file acknowledgement");
+        save(next, second);
     }
 
     @Override public void onStart() {
@@ -174,8 +358,12 @@ public final class PcPickerTest extends Instrumentation {
             addMonitor(new ActivityMonitor() {
                 @Override public ActivityResult onStartActivity(Intent intent) {
                     if (Intent.ACTION_OPEN_DOCUMENT.equals(intent.getAction()) ||
-                        Intent.ACTION_CREATE_DOCUMENT.equals(intent.getAction()))
-                        intent.setClass(getTargetContext(), Picker.class);
+                        Intent.ACTION_CREATE_DOCUMENT.equals(intent.getAction())) {
+                        if (missingPicker)
+                            intent.setClassName(PKG, PKG + ".MissingPicker");
+                        else
+                            intent.setClass(getTargetContext(), Picker.class);
+                    }
                     return null;
                 }
             });
@@ -188,14 +376,11 @@ public final class PcPickerTest extends Instrumentation {
                     for (boolean expired : new boolean[]{false, true})
                         showPicker(id, success, expired, null);
 
-            PcLink session = new PcLink(ui, null, "", new JSONObject());
-            Field active = PcLink.class.getDeclaredField("active");
-            active.setAccessible(true);
-            active.set(session, true);
-            session.control = true;
+            PcLink session = session();
             for (int id : new int[]{2, 3, 4, 5})
                 for (boolean success : new boolean[]{false, true})
                     showPicker(id, success, false, session);
+            fileReceipts();
             result.putString("result", "PASS");
         } catch (Throwable e) {
             result.putString("failure", android.util.Log.getStackTraceString(e));

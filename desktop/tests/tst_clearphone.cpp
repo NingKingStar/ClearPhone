@@ -7,6 +7,7 @@
 #include "DirectKeyboard.h"
 #include "MirrorSession.h"
 #include "Protocol.h"
+#include "PcFileSender.h"
 #include "PcMedia.h"
 #include "PcTimestamps.h"
 #include "PcInput.h"
@@ -17,6 +18,7 @@
 
 #include <QAudioDevice>
 #include <QAudioSink>
+#include <QBuffer>
 #include <QCryptographicHash>
 #include <QDir>
 #include <QElapsedTimer>
@@ -416,6 +418,9 @@ class ClearPhoneTests : public QObject {
 private slots:
     void pcControl();
     void pcRememberedAccess();
+    void pcFileReceipts();
+    void pcFileTimeoutAndLegacy();
+    void pcFileWriteLimits();
     void pcPrivacyScreen();
     void pcBitrateRecovery();
     void pcPointer();
@@ -460,6 +465,243 @@ private slots:
     void directEmulatorPolicy();
     void directRecentsOnDevice();
 };
+
+void ClearPhoneTests::pcFileReceipts()
+{
+    using Phase = pc::FileSender::Phase;
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString first = dir.filePath("first.bin"), second = dir.filePath("second.bin");
+    const auto bytes = QByteArray(65536, 'a') + 'b';
+    QFile file(first);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    QCOMPARE(file.write(bytes), bytes.size());
+    file.close();
+    file.setFileName(second);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    QCOMPARE(file.write("xyz"), 3);
+    file.close();
+
+    pc::FileSender sender;
+    QBuffer wire;
+    QVERIFY(wire.open(QIODevice::WriteOnly));
+    const QJsonObject hello{{"fileReceipt", true}};
+    auto reply = [&](const QString &id, const QString &state) {
+        sender.feedback({{"op", "fileStatus"}, {"id", id}, {"state", state}});
+    };
+    QVERIFY(sender.begin(first, hello, wire));
+    QCOMPARE(sender.phase(), Phase::Sending);
+    const auto header = wire.data();
+    QCOMPARE(readU32(header), header.size() - 4);
+    QCOMPARE(header.at(4), 'J');
+    const auto data = parseJsonObject(header.mid(5));
+    const auto id = data["id"].toString();
+    QVERIFY(QRegularExpression("^[a-f0-9]{32}$").match(id).hasMatch());
+    QCOMPARE(data, QJsonObject({{"op", "file"}, {"name", "first.bin"}, {"size", 65537}, {"id", id}}));
+    // Congestion, a second click, and premature receipts cannot displace the first file.
+    QVERIFY(sender.tick(wire, false));
+    QVERIFY(sender.begin(second, hello, wire));
+    QCOMPARE(wire.data(), header);
+    QVERIFY(sender.tick(wire, true));
+    reply(id, "received");
+    reply(id, "saved");
+    QCOMPARE(sender.phase(), Phase::Sending);
+    QVERIFY(sender.tick(wire, true));
+    QCOMPARE(sender.phase(), Phase::Queued);
+    const auto blocks = wire.data().mid(header.size());
+    QCOMPARE(readU32(blocks), 65537u);
+    QCOMPARE(blocks.at(4), 'F');
+    QCOMPARE(readU32(blocks, 65541), 2u);
+    QCOMPARE(blocks.at(65545), 'F');
+    QCOMPARE(blocks.mid(5, 65536) + blocks.mid(65546), bytes);
+    for (const auto &invalid : {"unknown", "saved", "cancelled"})
+        reply(id, invalid);
+    reply("", "received");
+    reply(id + "0", "received");
+    sender.feedback({{"op", "received"}, {"id", id}, {"state", "received"}});
+    QCOMPARE(sender.phase(), Phase::Queued);
+    const auto queued = wire.size();
+    QVERIFY(sender.begin(second, hello, wire));
+    QCOMPARE(wire.size(), queued);
+    reply(id, "received");
+    QCOMPARE(sender.phase(), Phase::Received);
+    reply(id, "busy");
+    QVERIFY(sender.begin(second, hello, wire));
+    QCOMPARE(sender.phase(), Phase::Received);
+    QCOMPARE(wire.size(), queued);
+    reply(id, "cancelled");
+    QCOMPARE(sender.phase(), Phase::Cancelled);
+    QVERIFY(!sender.pending());
+    reply(id, "saved");
+    QCOMPARE(sender.phase(), Phase::Cancelled);
+
+    QString previous = id;
+    for (const auto &[terminal, accepted] : {std::pair{Phase::Busy, false}, std::pair{Phase::Failed, false},
+                                            std::pair{Phase::Failed, true}, std::pair{Phase::Saved, true}}) {
+        const auto offset = wire.size();
+        QVERIFY(sender.begin(second, hello, wire));
+        const auto current = parseJsonObject(wire.data().mid(offset + 5))["id"].toString();
+        QVERIFY(!current.isEmpty() && current != previous);
+        const auto body = wire.size();
+        QVERIFY(sender.tick(wire, true));
+        QCOMPARE(wire.data().mid(body), QByteArray::fromHex("000000044678797a"));
+        reply(previous, "received");
+        reply(previous, "saved");
+        QCOMPARE(sender.phase(), Phase::Queued);
+        if (accepted) {
+            reply(current, "received");
+            QCOMPARE(sender.phase(), Phase::Received);
+        }
+        reply(current, terminal == Phase::Busy ? "busy" : terminal == Phase::Failed ? "failed" : "saved");
+        QCOMPARE(sender.phase(), terminal);
+        QVERIFY(!sender.pending());
+        previous = current;
+    }
+}
+
+void ClearPhoneTests::pcFileTimeoutAndLegacy()
+{
+    using Phase = pc::FileSender::Phase;
+    using namespace std::chrono_literals;
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QFile file(dir.filePath("sample"));
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    QVERIFY(file.resize(pc::FileSender::limit + 1));
+    file.close();
+    pc::FileSender sender;
+    QBuffer wire;
+    QVERIFY(wire.open(QIODevice::WriteOnly));
+    QJsonObject hello{{"fileReceipt", true}};
+    const auto now = pc::FileSender::Clock::now();
+    QVERIFY(sender.begin(file.fileName(), hello, wire, now));
+    QCOMPARE(sender.phase(), Phase::Invalid);
+    QVERIFY(file.resize(0));
+    QVERIFY(sender.begin(file.fileName(), hello, wire, now));
+    QCOMPARE(sender.phase(), Phase::Invalid);
+    QCOMPARE(wire.size(), 0);
+    QVERIFY(file.resize(1));
+    QVERIFY(sender.begin(file.fileName(), hello, wire, now));
+    QVERIFY(sender.tick(wire, false, now + 29s));
+    QVERIFY(!sender.tick(wire, false, now + 30s));
+    sender.resetSession();
+    QCOMPARE(sender.phase(), Phase::Interrupted);
+    QVERIFY(!sender.pending());
+    sender.resetSession();
+    QCOMPARE(sender.phase(), Phase::Interrupted);
+
+    for (bool received : {false, true}) {
+        for (bool disconnect : {false, true}) {
+            sender.resetSession();
+            const auto offset = wire.size();
+            QVERIFY(sender.begin(file.fileName(), hello, wire, now));
+            const auto id = parseJsonObject(wire.data().mid(offset + 5))["id"].toString();
+            QVERIFY(sender.tick(wire, true, now));
+            const QJsonObject receipt{{"op", "fileStatus"}, {"id", id}, {"state", "received"}};
+            if (received) {
+                sender.feedback(receipt, now + 1s);
+                sender.feedback(receipt, now + 60s); // Duplicates cannot extend a deadline.
+            }
+            const auto deadline = received ? now + 301s : now + 30s;
+            QVERIFY(sender.tick(wire, false, deadline - 1ms));
+            QVERIFY(sender.pending());
+            if (disconnect)
+                sender.resetSession();
+            else
+                QVERIFY(sender.tick(wire, false, deadline));
+            for (int retry = 0; retry < 4; ++retry) {
+                sender.resetSession();
+                sender.feedback(receipt, deadline);
+                sender.feedback({{"op", "fileStatus"}, {"id", id}, {"state", "saved"}}, deadline);
+                QCOMPARE(sender.phase(), disconnect ? Phase::Interrupted : Phase::TimedOut);
+                QVERIFY(!sender.pending());
+            }
+            const auto retryOffset = wire.size();
+            QVERIFY(sender.begin(file.fileName(), hello, wire, deadline));
+            const auto fresh = parseJsonObject(wire.data().mid(retryOffset + 5))["id"].toString();
+            QVERIFY(!fresh.isEmpty() && fresh != id);
+            QVERIFY(sender.tick(wire, true, deadline));
+            sender.feedback(receipt, deadline);
+            sender.feedback({{"op", "fileStatus"}, {"id", id}, {"state", "failed"}}, deadline);
+            QCOMPARE(sender.phase(), Phase::Queued);
+            sender.feedback({{"op", "fileStatus"}, {"id", fresh}, {"state", "received"}}, deadline);
+            sender.feedback({{"op", "fileStatus"}, {"id", id}, {"state", "saved"}}, deadline);
+            QCOMPARE(sender.phase(), Phase::Received);
+            sender.feedback({{"op", "fileStatus"}, {"id", fresh}, {"state", "saved"}}, deadline);
+            QCOMPARE(sender.phase(), Phase::Saved);
+            sender.resetSession();
+            QCOMPARE(sender.phase(), Phase::Idle);
+        }
+    }
+
+    // Only an explicit boolean opt-in changes the legacy packet format.
+    for (const auto &legacy : {QJsonObject{}, QJsonObject{{"fileReceipt", false}},
+                               QJsonObject{{"fileReceipt", "true"}}}) {
+        const auto offset = wire.size();
+        QVERIFY(sender.begin(file.fileName(), legacy, wire, now));
+        QCOMPARE(parseJsonObject(wire.data().mid(offset + 5)),
+                 QJsonObject({{"op", "file"}, {"name", "sample"}, {"size", 1}}));
+        QVERIFY(sender.tick(wire, true, now));
+        sender.feedback({{"op", "fileStatus"}, {"id", ""}, {"state", "saved"}}, now);
+        QCOMPARE(sender.phase(), Phase::Legacy);
+        QVERIFY(!sender.pending());
+    }
+}
+
+void ClearPhoneTests::pcFileWriteLimits()
+{
+    using Phase = pc::FileSender::Phase;
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QFile file(dir.filePath("limit.bin"));
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    QVERIFY(file.resize(pc::FileSender::limit));
+    file.close();
+    struct Sink : QIODevice {
+        int chunks = 0;
+        bool fail = false;
+        qint64 readData(char *, qint64) override { return -1; }
+        qint64 writeData(const char *data, qint64 length) override {
+            if (fail)
+                return length - 1;
+            if (data[4] == 'F') {
+                if (length != 65541)
+                    return -1;
+                ++chunks;
+            }
+            return length;
+        }
+    } wire;
+    QVERIFY(wire.open(QIODevice::WriteOnly));
+    pc::FileSender sender;
+    const QJsonObject hello{{"fileReceipt", true}};
+    wire.fail = true;
+    QVERIFY(!sender.begin(file.fileName(), hello, wire));
+    sender.resetSession();
+    QCOMPARE(sender.phase(), Phase::Interrupted);
+    wire.fail = false;
+    QVERIFY(sender.begin(file.fileName(), hello, wire));
+    wire.fail = true;
+    QVERIFY(!sender.tick(wire, true));
+    sender.resetSession();
+    QCOMPARE(sender.phase(), Phase::Interrupted);
+    wire.fail = false;
+    auto now = pc::FileSender::Clock::now();
+    QVERIFY(sender.begin(file.fileName(), hello, wire, now));
+    // At 200 ms per tick the largest upload takes longer than the receipt timeout.
+    for (int i = 0; i < 256; ++i) {
+        now += std::chrono::milliseconds(200);
+        QCOMPARE(sender.phase(), Phase::Sending);
+        QVERIFY(sender.tick(wire, true, now));
+    }
+    QCOMPARE(wire.chunks, 256);
+    QCOMPARE(sender.phase(), Phase::Queued);
+    QVERIFY(sender.tick(wire, true, now + std::chrono::seconds(29)));
+    QCOMPARE(sender.phase(), Phase::Queued);
+    QVERIFY(sender.tick(wire, true, now + std::chrono::seconds(30)));
+    QCOMPARE(sender.phase(), Phase::TimedOut);
+    QVERIFY(!sender.pending());
+}
 
 void ClearPhoneTests::pcCaptureTimes()
 {

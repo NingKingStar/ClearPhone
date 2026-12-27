@@ -1,6 +1,7 @@
 #include "PcHost.h"
 #include "CryptoIdentity.h"
 #include "PcInput.h"
+#include "PcFileSender.h"
 #include "PcPolicy.h"
 #include "PcMedia.h"
 #include "PcTimestamps.h"
@@ -24,14 +25,6 @@ QString dataDir() {
 QString b64(QByteArray b) {
     return QString::fromLatin1(b.toBase64());
 }
-QByteArray packet(char type, QByteArray payload) {
-    QByteArray frame;
-    appendU32(frame, payload.size() + 1);
-    frame.append(type);
-    frame.append(payload);
-    return frame;
-}
-constexpr int maxFile = 16 * 1024 * 1024;
 } // namespace
 
 struct PcHost::State {
@@ -81,8 +74,8 @@ struct PcHost::State {
     std::unique_ptr<QWidget> curtain;
     QByteArray rx, download;
     QString filename;
-    QFile upload;
-    qint64 remaining = 0;
+    pc::FileSender upload;
+    QLabel fileStatus;
     bool emergency = false;
     explicit State(PcHost *parent) : ui(parent) {
         ui->setWindowTitle(administrator ? "电脑直控   ·   管理员   ·   ClearPhone" : "电脑直控   ·   ClearPhone");
@@ -122,6 +115,9 @@ struct PcHost::State {
         layout->addWidget(&prompt);
         row({&remember, &view, &control, &reject});
         row({&clipboard, &pad, &file, &privacy});
+        fileStatus.setTextFormat(Qt::PlainText);
+        fileStatus.setWordWrap(true);
+        layout->addWidget(&fileStatus);
         micDevice.setMaximumWidth(310);
         row({&micDevice, &extend});
         layout->addWidget(&save);
@@ -231,12 +227,37 @@ struct PcHost::State {
         for (QWidget *w : QList<QWidget *>{&view, &reject, &prompt})
             w->setVisible(wait);
         control.setVisible(wait && request["control"].toBool());
-        file.setEnabled(writable);
+        refreshFile();
         privacy.setEnabled(on && emergency);
         for (QWidget *w : QList<QWidget *>{&pad, &clipboard, &micDevice, &extend})
             w->setEnabled(!enabled);
         toggle.setText(enabled ? "紧急断开并关闭" : "开启被控");
         QTimer::singleShot(0, ui, [this] { ui->adjustSize(); });
+    }
+    void refreshFile() {
+        using Phase = pc::FileSender::Phase;
+        file.setEnabled(writable && !upload.pending());
+        QString text;
+        switch (upload.phase()) {
+        case Phase::Idle: break;
+        case Phase::Invalid: text = "请选择可读取的 1 B 至 16 MiB 文件"; break;
+        case Phase::Sending: text = "正在向手机发送文件…"; break;
+        case Phase::Legacy: text = "文件已排队 · 此手机版本无法确认接收或保存"; break;
+        case Phase::Queued: text = "文件已排队 · 等待手机确认接收"; break;
+        case Phase::Received: text = "手机已接收 · 等待在手机上保存"; break;
+        case Phase::Saved: text = "手机已保存文件"; break;
+        case Phase::Busy: text = "手机正忙 · 请先在手机上完成文件操作，再点「发文件」重发"; break;
+        case Phase::Cancelled: text = "手机已取消保存 · 可点「发文件」重发"; break;
+        case Phase::Failed: text = "手机保存失败 · 请检查手机后点「发文件」重发"; break;
+        case Phase::TimedOut: text = "上一份文件确认超时 · 请核对保存结果后再重发"; break;
+        case Phase::Interrupted: text = "上一份文件传输中断 · 未确认是否保存，请核对后再重发"; break;
+        }
+        if (fileStatus.text() == text && fileStatus.isHidden() == text.isEmpty())
+            return;
+        fileStatus.setText(text);
+        fileStatus.setVisible(!text.isEmpty());
+        if (ui->isVisible())
+            ui->adjustSize();
     }
     bool local(QHostAddress ip) {
         auto addr = ip.toIPv4Address();
@@ -315,8 +336,7 @@ struct PcHost::State {
         rx.clear();
         download.clear();
         filename.clear();
-        upload.close();
-        remaining = 0;
+        upload.resetSession();
         status.setText(reason);
         refresh();
     }
@@ -346,21 +366,18 @@ struct PcHost::State {
             if (next != target.rate && !stream({target.screen, next}))
                 return;
         }
-        if (upload.isOpen() && peer->bytesToWrite() + peer->encryptedBytesToWrite() < 512 * 1024) {
-            auto block = upload.read(qMin<qint64>(remaining, 65536));
-            if (block.isEmpty())
-                return end("读取文件失败");
-            peer->write(packet('F', block));
-            remaining -= block.size();
-            if (!remaining) {
-                upload.close();
-                status.setText("文件已发送 · Ctrl + Alt + F12 断开");
-            }
+        if (upload.pending()) {
+            const auto before = upload.phase();
+            const bool available = peer->bytesToWrite() + peer->encryptedBytesToWrite() < 512 * 1024;
+            if (!upload.tick(*peer, available))
+                return end("文件发送失败或停滞，已断开");
+            if (before != upload.phase())
+                refreshFile();
         }
     }
     void json(QJsonObject j) {
         if (peer)
-            peer->write(packet('J', jsonLine(j)));
+            peer->write(pc::hostPacket('J', jsonLine(j)));
     }
     void accept() {
         while (server.hasPendingConnections()) {
@@ -374,6 +391,7 @@ struct PcHost::State {
                 continue;
             }
             peer = s;
+            upload.resetSession();
             stage = Hello;
             lease.start();
             s->setSocketOption(QAbstractSocket::LowDelayOption, 1);
@@ -546,7 +564,7 @@ struct PcHost::State {
                         return end(QString::fromUtf8(data));
                     if (peer->bytesToWrite() + peer->encryptedBytesToWrite() > 8 * 1024 * 1024)
                         return end("连接拥塞，已断开");
-                    peer->write(packet(type, data));
+                    peer->write(pc::hostPacket(type, data));
                 },
                 Qt::QueuedConnection);
             return type != 'E';
@@ -591,7 +609,12 @@ struct PcHost::State {
             return;
         if (!pc::unlocked())
             return off("电脑已锁定");
-        if (op == "sync" && clipboard.isChecked())
+        if (op == "fileStatus") {
+            const auto before = upload.phase();
+            upload.feedback(j);
+            if (before != upload.phase())
+                refreshFile();
+        } else if (op == "sync" && clipboard.isChecked())
             syncText = j["enabled"].toBool();
         else if (op == "clip" && syncText) {
             auto text = j["text"].toString().left(4096);
@@ -604,7 +627,7 @@ struct PcHost::State {
                 json({{"op", "fileBusy"}});
                 return;
             }
-            if (size > 0 && size <= maxFile) {
+            if (size > 0 && size <= pc::FileSender::limit) {
                 filename = "ClearPhone-" + QUuid::createUuid().toString(QUuid::Id128).left(12) + ".bin";
                 download.clear();
                 expected = size;
@@ -629,20 +652,17 @@ struct PcHost::State {
         json({{"op", "received"}});
     }
     void sendFile() {
-        if (!writable || upload.isOpen())
+        if (!writable || !peer || upload.pending())
             return;
-        int id = generation;
+        // A profile change may restart the encoder while the native dialog is
+        // open. Only the same still-authorized phone can receive this choice.
+        QPointer<QSslSocket> receiver = peer;
         auto path = QFileDialog::getOpenFileName(ui, "发送文件（最大 16 MiB）");
-        if (path.isEmpty() || generation != id || !writable)
+        if (path.isEmpty() || !receiver || receiver != peer || !writable || upload.pending())
             return;
-        upload.setFileName(path);
-        if (!upload.open(QIODevice::ReadOnly) || upload.size() <= 0 || upload.size() > maxFile) {
-            upload.close();
-            status.setText("请选择 1 B 至 16 MiB 文件 · Ctrl + Alt + F12 断开");
-            return;
-        }
-        remaining = upload.size();
-        json({{"op", "file"}, {"name", QFileInfo(path).fileName()}, {"size", int(remaining)}});
+        if (!upload.begin(path, request, *peer))
+            return end("文件发送失败，已断开");
+        refreshFile();
     }
     void setCurtain(bool show) {
         if (!show) {

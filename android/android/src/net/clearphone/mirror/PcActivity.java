@@ -40,10 +40,15 @@ public final class PcActivity extends Activity {
     float menuOffset;
     Spinner height, fps, rate;
     CheckBox control, audio, mute, adaptive;
-    boolean syncing, choosing, resumed;
+    boolean syncing, resumed;
+    volatile boolean choosing;
     volatile boolean recording;
     ClipboardManager clipboard;
-    byte[] pending;
+    // The reader checks occupancy without waiting on the main thread. Only
+    // the UI thread changes the pending transfer or starts a save.
+    private volatile PcFileReceiver.Transfer pending;
+    private PcLink fileOwner;
+    private boolean saving;
     int attempts;
     private String retryHost;
 
@@ -671,6 +676,8 @@ public final class PcActivity extends Activity {
         mouse.hide();
         quickBar.setVisibility(View.GONE);
         touch.mode(0);
+        // A file already offered to the picker can be saved after disconnect.
+        fileOwner = null;
         if (link != null) {
             link.close();
             link = null;
@@ -812,7 +819,9 @@ public final class PcActivity extends Activity {
         getPreferences(0).edit().putString("mapping", data).apply();
         toast("映射已保存");
     }
-    void choose(int id, boolean create, String title) {
+    boolean choose(int id, boolean create, String title) {
+        if (choosing)
+            return false;
         // Opening a picker ends a pending retry even if the user returns before
         // its deadline. An established link may still have a nonzero retry count.
         if (link == null && attempts > 0)
@@ -827,38 +836,97 @@ public final class PcActivity extends Activity {
             intent.putExtra(Intent.EXTRA_TITLE, title);
         try {
             startActivityForResult(intent, id);
-        } catch (ActivityNotFoundException e) {
+            return true;
+        } catch (RuntimeException e) {
             choosing = false;
-            toast("没有文件选择器");
+            toast(e instanceof ActivityNotFoundException ? "没有文件选择器" : "无法打开文件选择器");
+            return false;
         }
     }
-    void receiveFile(String title, byte[] data) {
-        if (choosing || pending != null)
+    boolean fileBusy() {
+        return choosing || pending != null;
+    }
+    void receiveFile(PcLink owner, PcFileReceiver.Transfer transfer) {
+        // A local picker may have opened while the file was arriving.
+        if (fileBusy() || !resumed || isFinishing()) {
+            owner.fileStatus(transfer.id, "busy");
             return;
-        pending = data;
-        choose(3, true, title.replaceAll("[^\\p{L}0-9._ -]", "_"));
+        }
+        pending = transfer;
+        fileOwner = owner;
+        if (choose(3, true, transfer.name.replaceAll("[^\\p{L}0-9._ -]", "_")))
+            owner.fileStatus(transfer.id, "received");
+        else
+            finishReceipt(transfer, "failed");
+    }
+    private void finishReceipt(PcFileReceiver.Transfer transfer, String state) {
+        if (pending != transfer)
+            return;
+        PcLink owner = fileOwner;
+        fileOwner = null;
+        saving = false;
+        pending = null;
+        // A document chosen after disconnect can still be saved locally.
+        if (owner != null && owner == link)
+            owner.fileStatus(transfer.id, state);
+    }
+    private void saveReceived(int result, Intent data) {
+        PcFileReceiver.Transfer transfer = pending;
+        if (transfer == null || saving)
+            return;
+        choosing = false;
+        if (result != RESULT_OK) {
+            finishReceipt(transfer, "cancelled");
+            return;
+        }
+        Uri uri = data == null ? null : data.getData();
+        if (uri == null) {
+            finishReceipt(transfer, "failed");
+            toast("没有可用的保存位置，请在电脑上重发");
+            return;
+        }
+        saving = true;
+        new Thread(() -> {
+            boolean saved = false;
+            try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+                if (out == null)
+                    throw new IOException("没有可用的输出流");
+                out.write(transfer.data);
+                saved = true;
+            } catch (IOException | RuntimeException error) {
+                // Closing the stream may itself report a provider failure.
+                saved = false;
+            }
+            boolean success = saved;
+            runOnUiThread(() -> {
+                if (pending != transfer)
+                    return;
+                finishReceipt(transfer, success ? "saved" : "failed");
+                toast(success ? "已保存" : "保存失败，请在电脑上重发");
+            });
+        }, "pc-file-save").start();
     }
     @Override
     protected void onActivityResult(int id, int result, Intent data) {
         super.onActivityResult(id, result, data);
-        choosing = false;
-        if (result != RESULT_OK || data == null) {
-            pending = null;
+        if (id == 3) {
+            saveReceived(result, data);
             return;
         }
+        choosing = false;
+        if (result != RESULT_OK || data == null)
+            return;
         if (id == 1) {
             join(data.getStringExtra(PairScanActivity.DATA));
             return;
         }
         Uri uri = data.getData();
         PcLink pc = link;
-        byte[] received = pending;
-        pending = null;
         new Thread(() -> {
             try {
-                if (id == 3 || id == 5) {
+                if (id == 5) {
                     try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
-                        out.write(id == 3 ? received : touch.mapping.getBytes(StandardCharsets.UTF_8));
+                        out.write(touch.mapping.getBytes(StandardCharsets.UTF_8));
                     }
                 } else {
                     ByteArrayOutputStream buffer = new ByteArrayOutputStream();
@@ -983,6 +1051,7 @@ public final class PcActivity extends Activity {
     protected void onDestroy() {
         unregisterReceiver(screenOff);
         stop("");
+        pending = null;
         clipboard.removePrimaryClipChangedListener(clipListener);
         super.onDestroy();
     }
