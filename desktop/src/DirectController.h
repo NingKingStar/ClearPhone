@@ -160,6 +160,7 @@ private:
     void pollBridge();
     void cancelBridgePoll();
     void handleBridgeReply(const QString &reply, bool watching);
+    void checkBridgeApprovalExpiry();
     void clearBridgeRequest();
     void clearBridge();
     QTimer m_bridgeTimer, m_bridgeWatchdog, m_bridgeApproval;

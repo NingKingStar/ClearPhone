@@ -209,8 +209,23 @@ ApplicationWindow {
         title: ticket === "waiting" ? "等待手机确认 ADB 直控" : "上次的手机请求恢复 ADB 直控"
 
         component ConsentButton: CpButton {
+            id: decision
             required property bool allow
             property string pressedTicket: ""
+
+            function submit(request) {
+                if (!request || request !== directConsent.ticket || !directConsent.opened
+                        || !visible || !enabled || !root.visible || root.visibility === Window.Minimized
+                        || (allow && request === "waiting"))
+                    return
+                directConsent.cancelPress()
+                direct.answerDirect(request, allow)
+            }
+
+            // Accessible activation is one atomic action, with no physical
+            // press or release. Never use the current ID as a click fallback.
+            Accessible.name: text
+            Accessible.onPressAction: decision.submit(directConsent.ticket)
 
             // clicked is delivered on release. Never retarget a held mouse
             // button or space bar when the next poll replaces the request.
@@ -227,9 +242,7 @@ ApplicationWindow {
             onClicked: {
                 const request = pressedTicket
                 pressedTicket = ""
-                if (request && request === directConsent.ticket && directConsent.visible
-                        && root.visible && root.visibility !== Window.Minimized)
-                    direct.answerDirect(request, allow)
+                submit(request)
             }
         }
 

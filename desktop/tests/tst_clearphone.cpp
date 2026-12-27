@@ -17,6 +17,7 @@
 #include "VideoItem.h"
 #include "native/Wire.h"
 
+#include <QAccessible>
 #include <QAudioDevice>
 #include <QAudioSink>
 #include <QBuffer>
@@ -2632,6 +2633,16 @@ void ClearPhoneTests::bridgeRequestExpiry()
     QCOMPARE(direct.bridgeRequest(), first);
     QVERIFY(direct.occupied() && !direct.m_bridgeWatchdog.isActive());
     QSignalSpy changes(&direct, &DirectController::statusChanged);
+    // Deliver the timer event itself before the absolute deadline. Like a
+    // real single-shot timeout this stops the timer before invoking its slot.
+    const auto earlyTimeout = [&] {
+        QTimerEvent event(direct.m_bridgeApproval.timerId());
+        QCoreApplication::sendEvent(&direct.m_bridgeApproval, &event);
+    };
+    const auto firstDeadline = direct.m_bridgeExpiry;
+    earlyTimeout();
+    QVERIFY(!firstDeadline.hasExpired() && direct.m_bridgeExpiry == firstDeadline);
+    QCOMPARE(direct.bridgeRequest(), first);
     qputenv("CP_TEST_RESUME", "bridge-error");
     direct.pollBridge();
     QTRY_VERIFY_WITH_TIMEOUT(!direct.m_bridgePoll, 1200);
@@ -2643,6 +2654,7 @@ void ClearPhoneTests::bridgeRequestExpiry()
     // restarts the clock and must survive both the old deadline and answer.
     direct.handleBridgeReply("request" + first, false);
     const auto expiry = direct.m_bridgeExpiry;
+    earlyTimeout();
     direct.handleBridgeReply("request" + first, false);
     QVERIFY(direct.m_bridgeExpiry == expiry);
     QTest::qWait(240);
@@ -2674,6 +2686,8 @@ void ClearPhoneTests::bridgeRequestExpiry()
     // can deliver the cancellation timer. Its output cannot dismiss a prompt.
     direct.m_bridgeApproval.setInterval(30000);
     direct.handleBridgeReply("request" + next, false);
+    QCOMPARE(direct.m_bridgeApproval.interval(), 30000);
+    QVERIFY(direct.m_bridgeExpiry.remainingTime() > 29000);
     qputenv("CP_TEST_RESUME", "bridge-slow");
     direct.pollBridge();
     auto *late = direct.m_bridgePoll;
@@ -2688,18 +2702,21 @@ void ClearPhoneTests::bridgeRequestExpiry()
 
 void ClearPhoneTests::bridgeConsent_data()
 {
-    QTest::addColumn<bool>("keyboard");
+    QTest::addColumn<QString>("input");
     QTest::addColumn<bool>("allow");
-    QTest::newRow("mouse-allow") << false << true;
-    QTest::newRow("mouse-deny") << false << false;
-    QTest::newRow("space-allow") << true << true;
-    QTest::newRow("space-deny") << true << false;
+    for (const QString &input : {QString("mouse"), QString("space"), QString("touch"), QString("accessible")}) {
+        QTest::newRow(qPrintable(input + "-allow")) << input << true;
+        QTest::newRow(qPrintable(input + "-deny")) << input << false;
+    }
+    QTest::newRow("accessible-cancel") << QString("cancel") << false;
 }
 
 void ClearPhoneTests::bridgeConsent()
 {
-    QFETCH(bool, keyboard);
+    QFETCH(QString, input);
     QFETCH(bool, allow);
+    const bool keyboard = input == "space";
+    const bool touch = input == "touch";
     QTemporaryDir directory;
     QVERIFY(QDir(directory.path()).mkdir("scrcpy"));
     const auto local = qgetenv("LOCALAPPDATA");
@@ -2749,6 +2766,80 @@ void ClearPhoneTests::bridgeConsent()
     const auto request = [&](const QString &ticket) {
         direct.handleBridgeReply("request" + ticket, false);
     };
+    const auto waitForPhone = [&] {
+        direct.m_bridgeRequest = "waiting";
+        direct.m_bridgeExpiry = QDeadlineTimer(30000);
+        direct.emitStatus();
+    };
+    const auto commands = [&] {
+        if (!log.open(QIODevice::ReadWrite))
+            return QByteArray("cannot read decision log");
+        const auto bytes = log.readAll();
+        log.resize(0);
+        log.close();
+        return bytes;
+    };
+    const auto accessiblePress = [](QQuickItem *target) {
+        auto *iface = QAccessible::queryAccessibleInterface(target);
+        auto *actions = iface ? iface->actionInterface() : nullptr;
+        if (!actions || !actions->actionNames().contains(QAccessibleActionInterface::pressAction())
+            || iface->text(QAccessible::Name) != target->property("text").toString())
+            return false;
+        actions->doAction(QAccessibleActionInterface::pressAction());
+        return true;
+    };
+    const auto action = allow ? QByteArray("allow") : QByteArray("deny");
+    if (input == "accessible" || input == "cancel") {
+        const bool cancel = input == "cancel";
+        if (cancel)
+            waitForPhone();
+        else
+            request(a);
+        QTRY_VERIFY(dialog->property("opened").toBool() && button->isVisible());
+        button->forceActiveFocus();
+        QSignalSpy pressed(button, SIGNAL(pressed()));
+        QSignalSpy released(button, SIGNAL(released()));
+        if (cancel) {
+            auto *hidden = root->findChild<QQuickItem *>("allowDirect");
+            QVERIFY(hidden && !hidden->isVisible());
+            QVERIFY(accessiblePress(hidden));
+            QCOMPARE(direct.bridgeRequest(), QString("waiting"));
+            QCOMPARE(commands(), QByteArray());
+        }
+        const auto before = direct.bridgeRequest();
+        button->setEnabled(false);
+        QVERIFY(accessiblePress(button));
+        button->setEnabled(true);
+        window->hide();
+        QVERIFY(accessiblePress(button));
+        window->showMinimized();
+        QVERIFY(accessiblePress(button));
+        window->showNormal();
+        QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QVERIFY(accessiblePress(button));
+        QCOMPARE(direct.bridgeRequest(), before);
+        QCOMPARE(commands(), QByteArray());
+        QVERIFY(QMetaObject::invokeMethod(dialog, "open"));
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        button->forceActiveFocus();
+        QVERIFY(accessiblePress(button));
+        QCOMPARE(commands(), cancel ? QByteArray() : action + a.toLatin1() + '\n');
+        QVERIFY(direct.bridgeRequest().isEmpty());
+        QVERIFY(accessiblePress(button));
+        QCOMPARE(commands(), QByteArray());
+        if (!cancel) {
+            request(b);
+            QTRY_VERIFY(dialog->property("opened").toBool());
+            direct.m_bridgeExpiry = QDeadlineTimer(0);
+            QVERIFY(accessiblePress(button));
+            QVERIFY(direct.bridgeRequest().isEmpty());
+            QCOMPARE(commands(), QByteArray());
+        }
+        QVERIFY(pressed.isEmpty() && released.isEmpty());
+        return;
+    }
+    static auto *touchScreen = QTest::createTouchDevice();
     QPoint point;
     const auto press = [&] {
         if (keyboard) {
@@ -2756,21 +2847,21 @@ void ClearPhoneTests::bridgeConsent()
             QTest::keyPress(window, Qt::Key_Space);
         } else {
             point = button->mapToScene(button->boundingRect().center()).toPoint();
-            QTest::mousePress(window, Qt::LeftButton, {}, point);
+            if (touch)
+                QTest::touchEvent(window, touchScreen).press(0, point, window);
+            else
+                QTest::mousePress(window, Qt::LeftButton, {}, point);
         }
         return button->property("pressed").toBool();
     };
     const auto release = [&] {
         if (keyboard)
             QTest::keyRelease(window, Qt::Key_Space);
+        else if (touch)
+            QTest::touchEvent(window, touchScreen).release(0, point, window);
         else
             QTest::mouseRelease(window, Qt::LeftButton, {}, point);
-        if (!log.open(QIODevice::ReadWrite))
-            return QByteArray("cannot read decision log");
-        const auto commands = log.readAll();
-        log.resize(0);
-        log.close();
-        return commands;
+        return commands();
     };
     const auto repeat = [&] {
         if (keyboard) {
@@ -2778,12 +2869,14 @@ void ClearPhoneTests::bridgeConsent()
             QCoreApplication::sendEvent(window, &up);
             QKeyEvent down(QEvent::KeyPress, Qt::Key_Space, {}, " ", true);
             QCoreApplication::sendEvent(window, &down);
+        } else if (touch) {
+            QTest::touchEvent(window, touchScreen).move(0, {1, 1}, window);
+            QTest::touchEvent(window, touchScreen).move(0, point, window);
         } else {
             QTest::mouseMove(window, {1, 1});
             QTest::mouseMove(window, point);
         }
     };
-    const auto action = allow ? QByteArray("allow") : QByteArray("deny");
     request(a);
     QTRY_VERIFY(dialog->property("opened").toBool() && button->isVisible());
     QVERIFY(press());
@@ -2793,6 +2886,32 @@ void ClearPhoneTests::bridgeConsent()
     QVERIFY(press());
     QCOMPARE(release(), action + b.toLatin1() + '\n');
     QVERIFY(direct.bridgeRequest().isEmpty());
+
+    // The accessible action is an independent decision about B. Releasing
+    // the old physical press must not answer a subsequent prompt, even A.
+    request(a);
+    QTRY_VERIFY(dialog->property("opened").toBool());
+    QVERIFY(press());
+    request(b);
+    QVERIFY(accessiblePress(button));
+    QCOMPARE(commands(), action + b.toLatin1() + '\n');
+    QVERIFY(direct.bridgeRequest().isEmpty());
+    request(a);
+    QTRY_VERIFY(dialog->property("opened").toBool());
+    QCOMPARE(release(), QByteArray());
+    QCOMPARE(direct.bridgeRequest(), a);
+    if (!allow) {
+        QVERIFY(press());
+        direct.handleBridgeReply("idle", false);
+        waitForPhone();
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QVERIFY(accessiblePress(button));
+        QVERIFY(direct.bridgeRequest().isEmpty());
+        request(b);
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QCOMPARE(release(), QByteArray());
+        QCOMPARE(direct.bridgeRequest(), b);
+    }
 
     request(a);
     QTRY_VERIFY(dialog->property("opened").toBool());
@@ -2857,9 +2976,7 @@ void ClearPhoneTests::bridgeConsent()
     QCOMPARE(release(), action + b.toLatin1() + '\n');
     if (!allow) {
         // The same button cancels a PC-initiated request awaiting the phone.
-        direct.m_bridgeRequest = "waiting";
-        direct.m_bridgeExpiry = QDeadlineTimer(30000);
-        direct.emitStatus();
+        waitForPhone();
         QTRY_VERIFY(dialog->property("opened").toBool());
         QVERIFY(press());
         QCOMPARE(release(), QByteArray());

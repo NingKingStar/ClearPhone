@@ -245,13 +245,7 @@ DirectController::DirectController(DeviceStore *store, QObject *parent)
     m_bridgeApproval.setSingleShot(true);
     m_bridgeApproval.setTimerType(Qt::PreciseTimer);
     m_bridgeApproval.setInterval(30000);
-    connect(&m_bridgeApproval, &QTimer::timeout, this, [this] {
-        if (m_bridgeRequest.isEmpty() || m_bridgeRequest == "waiting" || !m_bridgeExpiry.hasExpired())
-            return;
-        cancelBridgePoll();
-        clearBridgeRequest();
-        emitStatus();
-    });
+    connect(&m_bridgeApproval, &QTimer::timeout, this, &DirectController::checkBridgeApprovalExpiry);
     // ADB waits pump events. This deadline must also fire inside a stuck poll,
     // during transport recovery, or if the ADB server disappears altogether.
     m_bridgeWatchdog.setSingleShot(true);
@@ -2365,6 +2359,27 @@ void DirectController::cancelBridgePoll()
         connect(probe, &QProcess::finished, probe, &QObject::deleteLater);
         probe->kill();
     }
+}
+
+void DirectController::checkBridgeApprovalExpiry()
+{
+    if (m_bridgeRequest.isEmpty() || m_bridgeRequest == "waiting")
+        return;
+    if (!m_bridgeExpiry.hasExpired()) {
+        // The single-shot timer may fire a fraction of a millisecond early.
+        // Keep the absolute deadline and the next prompt's full interval.
+        const auto deadline = m_bridgeExpiry;
+        const auto ticket = m_bridgeRequest;
+        const int delay = std::max(1, int(deadline.remainingTime()));
+        QTimer::singleShot(delay, Qt::PreciseTimer, this, [this, ticket, deadline] {
+            if (ticket == m_bridgeRequest && deadline == m_bridgeExpiry)
+                checkBridgeApprovalExpiry();
+        });
+        return;
+    }
+    cancelBridgePoll();
+    clearBridgeRequest();
+    emitStatus();
 }
 
 void DirectController::clearBridgeRequest()
