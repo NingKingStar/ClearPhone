@@ -1,8 +1,8 @@
 # 电脑直控 · 测试说明
 
-[English](pc-control.en.md) · Windows 0.18.0 / Android 0.14.0（19）
+[English](pc-control.en.md) · Windows 0.18.1 / Android 0.14.0（19）
 
-本分支仍在验证。请勿发布、替换现有桌面程序或分发测试 APK。
+下表保留电脑直控的测试版本、设备条件和待验项。Windows 0.18.1 修复的是手机直控播放器，沿用 0.18.0 的电脑直控实现。
 
 ## 连接和撤销
 

@@ -2,7 +2,7 @@
 
 [Latest published Windows x64 package](https://github.com/NingKingStar/ClearPhone/releases/latest) · [中文](README.md) · [All releases](https://github.com/NingKingStar/ClearPhone/releases) · [Older Android 0.12.1 preview APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Android-0.12.1-preview.apk)
 
-ClearPhone 0.18.0 uses Qt 6.8 Quick and C++20. Two-way requests require Android 0.13.0. The older APK linked above lacks these features. In-place updates preserving data require the same package ID and signing key. Never publicly distribute debug-signed APKs.
+ClearPhone 0.18.1 uses Qt 6.8 Quick and C++20. Two-way requests require Android 0.13.0. The older APK linked above lacks these features. In-place updates preserving data require the same package ID and signing key. Never publicly distribute debug-signed APKs.
 
 The desktop app has three connection modes.
 
@@ -28,7 +28,9 @@ Enable “降低显卡占用” (Reduce GPU usage) in Direct control to decode v
 
 ## Direct control
 
-### Choosing a player in 0.18.0
+### Choosing a player in 0.18.1
+
+Version 0.18.1 fixes a skipped frame when two video frames arrive together and accounts for rendering time when pacing high-refresh playback. In a 1440×3168 HEVC replay with 120 input frames per second delivered in pairs, Windows displayed 120 FPS for nine consecutive full seconds. Playback in Hongguo Short Drama still awaits a field retest. The actual frame rate also depends on the content and the frames delivered by the phone.
 
 Normal desktop launches now use ClearPhoneNative for USB and wireless debugging. It shares scrcpy Server 5.1 with the bundled stable player. D3D11 averages luma across each reduced pixel with limited detail enhancement. Touch coordinates use the same aspect-fit rectangle. The player keeps only the latest decoded surface and spaces closely arriving frames. While hidden or minimized, it drains packets, skips dependent frames and requests a fresh picture when needed. Audio and phone takeover stay active. LAN mirroring is unchanged.
 
@@ -86,7 +88,7 @@ The custom title bar provides minimize, hide to tray, and exit. The direct-contr
 
 ### Start LAN mirroring from either device
 
-Use Windows 0.18.0 and Android 0.13.0. Keep the PC app running in the main window or tray and the phone unlocked with ClearPhone in the foreground. Both devices need a mutually reachable private IPv4 subnet, with the phone on Wi-Fi. Backgrounding or locking the phone stops discovery and cancels pending requests, except during system consent. A foreground service maintains active sharing. Quitting, guest isolation, VPNs or firewalls can prevent discovery. No internet relay or waiting page is required.
+Use Windows 0.18.1 and Android 0.13.0. Keep the PC app running in the main window or tray and the phone unlocked with ClearPhone in the foreground. Both devices need a mutually reachable private IPv4 subnet, with the phone on Wi-Fi. Backgrounding or locking the phone stops discovery and cancels pending requests, except during system consent. A foreground service maintains active sharing. Quitting, guest isolation, VPNs or firewalls can prevent discovery. No internet relay or waiting page is required.
 
 1. On the PC, open **局域网投屏** and click **请求投屏** beside an online phone. On the phone, tap a nearby PC to initiate instead. Only one request runs at a time.
 2. On first use, compare the codes on both screens, approve and leave **记住此手机** enabled. The PC checks the Android Keystore signature. The phone verifies the PC signature over the current request and TLS certificate. Windows protects the computer identity key with user-scoped DPAPI. Names and addresses are display hints. A changed key or forgotten device requires confirmation again.
@@ -151,7 +153,7 @@ powershell -ExecutionPolicy Bypass -File .\desktop\package-windows.ps1
 The script builds Release, runs `windeployqt` to collect Qt runtime libraries and QML plugins, copies the four FFmpeg DLLs, scrcpy, documentation, and licenses, performs a startup check on the staged files, and then produces:
 
 ```text
-dist\ClearPhone-Windows-x64-0.18.0.zip
+dist\ClearPhone-Windows-x64-0.18.1.zip
 dist\SHA256SUMS.txt
 ```
 

@@ -4,7 +4,7 @@
 
 This directory contains the Android project for ClearPhone 0.14.0, including the native UI, pairing, screen sharing, resume logic and build scripts. It does not contain the private key that signed the original 0.10 APK, so a public build cannot update that APK in place.
 
-For PC control use Windows 0.18.0 and Android 0.14.0 (version code 19). See [setup and test limits](../docs/pc-control.en.md). The 0.13.0 results below describe the previous release.
+For PC control use Windows 0.18.0 or 0.18.1 with Android 0.14.0 (version code 19). See [setup and test limits](../docs/pc-control.en.md). The 0.13.0 results below describe the previous release.
 
 ## Start LAN mirroring from either device
 

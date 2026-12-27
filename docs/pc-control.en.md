@@ -1,8 +1,8 @@
 # PC control test guide
 
-[中文](pc-control.md) · Windows 0.18.0 / Android 0.14.0 (19)
+[中文](pc-control.md) · Windows 0.18.1 / Android 0.14.0 (19)
 
-Validation is in progress. Do not publish, replace the installed desktop app or distribute test APKs.
+The table lists the tested PC control versions, device conditions and outstanding checks. Windows 0.18.1 updates the phone viewer and uses the same PC control implementation as 0.18.0.
 
 ## Connect and revoke
 
