@@ -119,7 +119,63 @@ const QString powerProbe = QStringLiteral(
     "/^[[:space:]]*mLastSleepReason=[A-Za-z0-9_]/ && !r {print; r=1} "
     "w && r {exit}' || dumpsys power");
 
+// One full SurfaceFlinger dump can hold up composition for several vsyncs.
+// Keep the display boundaries so an external panel cannot supply the state.
+const QString panelSummary = QStringLiteral(
+    "; dumpsys SurfaceFlinger --displays 2>/dev/null | "
+    "grep -E '^[[:space:]]*(Display [0-9]+|connectionType=|powerMode=)' || :");
+const QString panelFull = QStringLiteral(
+    "; dumpsys SurfaceFlinger | grep isPoweredOn || { dumpsys power; dumpsys display; }");
+
+QString bridgeReply(const QString &out)
+{
+    static const QRegularExpression field(
+        R"(^Result: Bundle\[\{cp=(ask|ready|live|busy|gone|stop|idle|request[0-9a-f]{32})\}\]$)");
+    return field.match(out.trimmed()).captured(1);
+}
+
 } // namespace
+
+int DirectController::displaySummaryState(const QString &text)
+{
+    int internal = 0, state = -1;
+    bool inPanel = false;
+    for (const QString &raw : text.split('\n')) {
+        const QString line = raw.trimmed();
+        if (line.startsWith("Display ")) {
+            inPanel = false;
+        } else if (line.startsWith("connectionType=")) {
+            inPanel = line == "connectionType=Internal";
+            if (inPanel && ++internal > 1)
+                return -1;
+        } else if (inPanel && line.startsWith("powerMode=")) {
+            if (state >= 0 || (line != "powerMode=On" && line != "powerMode=Off"))
+                return -1;
+            state = line == "powerMode=On" ? 1 : 0;
+        }
+    }
+    return state;
+}
+
+int DirectController::readDisplayProbe(const QString &text)
+{
+    if (m_panelProbe == PanelProbe::Full)
+        return displayStateFromDumps(text);
+    const int summary = displaySummaryState(text);
+    if (m_panelProbe == PanelProbe::Summary) {
+        if (summary < 0)
+            m_panelProbe = PanelProbe::Full;
+        return summary;
+    }
+    // Android may report logical ON even with a scrcpy panel override.
+    // Trust the short dump only after comparing it with a physical OFF.
+    const int full = displayStateFromDumps(text);
+    if (summary < 0 || (full >= 0 && summary != full))
+        m_panelProbe = PanelProbe::Full;
+    else if (full == 0)
+        m_panelProbe = text.contains("isPoweredOn=0") ? PanelProbe::Summary : PanelProbe::Full;
+    return full;
+}
 
 int DirectController::displayStateFromDumps(const QString &text)
 {
@@ -717,10 +773,12 @@ void DirectController::checkPhoneDisplay()
     m_displayProbe = probe;
     m_displayProbeOutput.clear();
     probe->setProgram(m_adbPath);
-    // Without isPoweredOn keep the original power/display fallback order.
-    probe->setArguments({QStringLiteral("-s"), serial, QStringLiteral("shell"),
-                         powerProbe + QStringLiteral(
-                             "; dumpsys SurfaceFlinger | grep isPoweredOn || { dumpsys power; dumpsys display; }")});
+    QString command = powerProbe;
+    if (m_panelProbe != PanelProbe::Full)
+        command += panelSummary;
+    if (m_panelProbe != PanelProbe::Summary)
+        command += panelFull;
+    probe->setArguments({QStringLiteral("-s"), serial, QStringLiteral("shell"), command});
     probe->setWorkingDirectory(QDir(m_root).filePath(QStringLiteral("scrcpy")));
     probe->setProcessEnvironment(adbEnvironment());
     connect(probe, &QProcess::readyReadStandardOutput, this, [this, probe] {
@@ -743,7 +801,7 @@ void DirectController::checkPhoneDisplay()
         } reset{m_checkingGuard};
         m_checkingGuard = true;
         const QString dump = QString::fromUtf8(m_displayProbeOutput);
-        const int state = displayStateFromDumps(dump);
+        const int state = readDisplayProbe(dump);
         QString sleepReason;
         const int wakefulness = wakefulnessFromDumps(dump, &sleepReason);
         if (!m_displayGuardArmed) {
@@ -1546,6 +1604,7 @@ bool DirectController::startInternal(const QVariantMap &options, bool resuming)
     const bool continuing = !options.value("bridgeId").toString().isEmpty();
     if (continuing && options.value("bridgeId") != m_bridgeId)
         return false;
+    cancelBridgePoll();
     const auto link = continuing ? m_bridgeId : QUuid::createUuid().toString(QUuid::Id128);
     const auto action = continuing ? options.value("bridgeAction", "poll").toString() : QString("begin");
     QString selectedUri;
@@ -1647,6 +1706,7 @@ bool DirectController::startInternal(const QVariantMap &options, bool resuming)
     m_frameReady = false;
     m_videoSize = {};
     m_transportLost = false;
+    m_panelProbe = PanelProbe::Compare;
     m_phoneActive = false;
     m_displayGuardArmed = false;
     m_displayGuardTicks = 0;
@@ -2167,6 +2227,7 @@ int DirectController::stopProcess(bool keepWaiting)
     const int revision = ++m_revision;
     ++m_displayRevision;
     m_stopping = true;
+    cancelBridgePoll();
     stopAudio();
     stopProbe();
     // Releasing the wake lock pumps events. Ignore remaining player output
@@ -2235,9 +2296,7 @@ QString DirectController::bridgeCall(const QString &serial, const QString &id, c
             "--uri", uri, "--method", action, "--arg", id}, environment, directory, 2000);
         if (revision != m_revision || result.code != 0 || result.timedOut)
             return {};
-        static const QRegularExpression field(
-            R"(^Result: Bundle\[\{cp=(ask|ready|live|busy|gone|stop|idle|request[0-9a-f]{32})\}\]$)");
-        const auto reply = field.match(result.out.trimmed()).captured(1);
+        const auto reply = bridgeReply(result.out);
         if (!reply.isEmpty())
             return result.err.trimmed().isEmpty() ? reply : QString();
 
@@ -2278,8 +2337,24 @@ QString DirectController::bridgeCall(const QString &serial, const QString &id, c
     return reply;
 }
 
+void DirectController::cancelBridgePoll()
+{
+    auto *probe = m_bridgePoll;
+    if (!probe)
+        return;
+    m_bridgePoll = nullptr;
+    probe->disconnect(this);
+    if (probe->state() == QProcess::NotRunning) {
+        probe->deleteLater();
+    } else {
+        connect(probe, &QProcess::finished, probe, &QObject::deleteLater);
+        probe->kill();
+    }
+}
+
 void DirectController::clearBridge()
 {
+    cancelBridgePoll();
     m_bridgeWatchdog.stop();
     m_bridgeTimer.stop();
     m_bridgeId.clear();
@@ -2292,6 +2367,7 @@ void DirectController::answerDirect(QString request, bool allow)
 {
     if (request.isEmpty() || request != m_bridgeRequest || m_busy)
         return;
+    cancelBridgePoll();
     const auto plan = m_bridgePlan;
     m_bridgeRequest.clear();
     if (!allow || m_lanBusy || m_bridgeExpiry.hasExpired()) {
@@ -2311,19 +2387,64 @@ void DirectController::answerDirect(QString request, bool allow)
 
 void DirectController::pollBridge()
 {
-    if (m_busy || m_polling || m_stopping || m_bridgeId.isEmpty() || !m_adbServer)
+    if (m_busy || m_polling || m_bridgePoll || m_stopping || m_bridgeId.isEmpty() || !m_adbServer)
         return;
-    QScopedValueRollback<bool> polling(m_polling, true);
     const auto revision = m_revision;
     const auto id = m_bridgeId;
     const auto serial = m_bridgePlan.value("serial").toString();
     const bool watching = m_running || m_paused || m_bridgeRequest == "waiting" || m_reconnect.isActive();
     if (!watching)
         m_bridgeWatchdog.stop();
-    m_bridgeTimer.setInterval(watching ? 650 : 1800);
-    const auto reply = bridgeCall(serial, id, watching ? "poll" : "idle");
-    if (revision != m_revision || id != m_bridgeId || m_busy)
-        return;
+    const int interval = watching ? 650 : 1800;
+    if (interval != m_bridgeTimer.interval())
+        m_bridgeTimer.setInterval(interval);
+
+    // Android's content command may print a valid line and then spend over a
+    // second exiting. Poll without nesting a GUI event loop. Do not renew on
+    // stdout alone: an error or an unsuccessful exit can follow that line.
+    auto *probe = new QProcess(this);
+    m_bridgePoll = probe;
+    probe->setProcessEnvironment(adbEnvironment());
+    probe->setWorkingDirectory(QDir(m_root).filePath("scrcpy"));
+    probe->setStandardInputFile(QProcess::nullDevice());
+    connect(probe, &QProcess::errorOccurred, this, [this, probe](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart && m_bridgePoll == probe)
+            cancelBridgePoll();
+    });
+    connect(probe, &QProcess::finished, this,
+            [this, probe, revision, id, watching](int code, QProcess::ExitStatus status) {
+        if (m_bridgePoll != probe)
+            return;
+        m_bridgePoll = nullptr;
+        probe->deleteLater();
+        if (revision != m_revision || id != m_bridgeId || m_busy || m_stopping
+            || status != QProcess::NormalExit || code != 0
+            || (watching && m_bridgeWatchdog.remainingTime() == 0))
+            return;
+        if (!probe->readAllStandardError().trimmed().isEmpty())
+            return;
+        const auto reply = bridgeReply(QString::fromUtf8(probe->readAllStandardOutput()));
+        if (!reply.isEmpty())
+            handleBridgeReply(reply, watching);
+    });
+    // Leave time for another ordinary poll before the original 5 s watchdog.
+    // Timed-out, failed and superseded probes never extend that deadline.
+    QTimer::singleShot(3000, probe, [this, probe] {
+        if (probe == m_bridgePoll) {
+            cancelBridgePoll();
+            if (m_bridgeWatchdog.remainingTime() > 0)
+                pollBridge();
+        }
+    });
+    probe->start(m_adbPath, {"-s", serial, "shell", "content", "call",
+                             "--uri", m_bridgeUri, "--method", watching ? "poll" : "idle", "--arg", id});
+}
+
+void DirectController::handleBridgeReply(const QString &reply, bool watching)
+{
+    QScopedValueRollback<bool> polling(m_polling, true);
+    const auto id = m_bridgeId;
+    const auto serial = m_bridgePlan.value("serial").toString();
     if (watching) {
         const bool awaiting = m_bridgeRequest == "waiting";
         if (awaiting ? (reply == "ask" || reply == "ready") : reply == "live")

@@ -30,7 +30,7 @@ Enable “降低显卡占用” (Reduce GPU usage) in Direct control to decode v
 
 ### Choosing a player in 0.18.2
 
-Version 0.18.1 fixes a skipped frame when two video frames arrive together and accounts for rendering time when pacing high-refresh playback. In a 1440×3168 HEVC replay with 120 input frames per second delivered in pairs, Windows displayed 120 FPS for nine consecutive full seconds. Playback in Hongguo Short Drama still awaits a field retest. The actual frame rate also depends on the content and the frames delivered by the phone.
+The 120 FPS setting caps the rate for phone control. When a video supplies about 60 frames per second, the player shows those frames without interpolation. Version 0.18.1 handled complete pairs. This change also preserves pairs followed by a partial header or payload and reduces display checks during screen-off playback. Session checks now run asynchronously. After five seconds without valid confirmation the PC still stops control. See [replay and device checks](docs/direct-core.en.md).
 
 Normal desktop launches now use ClearPhoneNative for USB and wireless debugging. It shares scrcpy Server 5.1 with the bundled stable player. D3D11 averages luma across each reduced pixel with limited detail enhancement. Touch coordinates use the same aspect-fit rectangle. The player keeps only the latest decoded surface and spaces closely arriving frames. While hidden or minimized, it drains packets, skips dependent frames and requests a fresh picture when needed. Audio and phone takeover stay active. LAN mirroring is unchanged.
 

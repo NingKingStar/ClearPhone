@@ -318,20 +318,29 @@ def run(native, mode, frames, args, number):
                     assert any(abs(fps-rate) <= max(2, rate//10) for fps in moving), (rate, moving)
                     print('input', rate, 'render FPS', moving, flush=True)
                 if native:
-                    # Send each pair together, retaining the source timestamps.
-                    for rate in (60, 120):
+                    # TCP may append part of the following header or payload
+                    # to a pair. Carry those bytes across writes, exactly once.
+                    for rate, fragmented in ((60, False), (120, False), (60, True), (120, True)):
                         offset = len(samples())
                         start = clock()
+                        carried = 0
                         for idx in range(0, rate * 4, 2):
                             time.sleep(max(0, start + (idx + 1) / rate - clock()))
                             pair = bytearray()
                             for j in (idx, idx + 1):
                                 n = j % len(frames)
                                 pair.extend(packet(frames[n], j * 120 // rate, int(n == 0)))
+                            del pair[:carried]
+                            if fragmented and idx + 2 < rate * 4:
+                                n = (idx + 2) % len(frames)
+                                following = packet(frames[n], (idx + 2) * 120 // rate, int(n == 0))
+                                carried = min((1, 11, 12, 37)[idx // 2 % 4], len(following) - 1)
+                                pair.extend(following[:carried])
                             video.sendall(pair)
                         paired = samples()[offset + 1:]
-                        assert paired and statistics.median(paired) >= rate * .9, (rate, paired)
-                        print('paired input', rate, 'render FPS', paired, flush=True)
+                        kind = 'fragmented pairs' if fragmented else 'paired input'
+                        assert paired and statistics.median(paired) >= rate * .9, (kind, rate, paired)
+                        print(kind, rate, 'render FPS', paired, flush=True)
                 offset = len(samples())
                 time.sleep(2.2)
                 idle = samples()[offset:]

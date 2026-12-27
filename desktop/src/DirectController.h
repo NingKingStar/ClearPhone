@@ -158,8 +158,11 @@ private:
     QString bridgeCall(const QString &serial, const QString &id, const QString &action,
                        QString *selectedUri = nullptr);
     void pollBridge();
+    void cancelBridgePoll();
+    void handleBridgeReply(const QString &reply, bool watching);
     void clearBridge();
     QTimer m_bridgeTimer, m_bridgeWatchdog;
+    QProcess *m_bridgePoll = nullptr;
     QString m_bridgeId, m_bridgeRequest, m_bridgeUri;
     QVariantMap m_bridgePlan;
     bool m_askBeforeConnect = false;
@@ -198,6 +201,8 @@ private:
     bool shouldPrepareRefresh(bool on) const;
     int phoneDisplayState(const QString &serial) const;
     static int displayStateFromDumps(const QString &text);
+    static int displaySummaryState(const QString &text);
+    int readDisplayProbe(const QString &text);
     static int wakefulnessFromDumps(const QString &text, QString *sleepReason = nullptr);
     int phoneWakefulness(const QString &serial, QString *sleepReason = nullptr) const;
     void checkPhoneDisplay();
@@ -256,6 +261,8 @@ private:
     bool m_directWakeLock = false;
     QString m_wakeLockSerial;
     quint64 m_displayRevision = 0;
+    enum class PanelProbe { Compare, Summary, Full };
+    PanelProbe m_panelProbe = PanelProbe::Compare;
     QProcess *m_displayProbe = nullptr;
     QByteArray m_displayProbeOutput;
     int m_dockY = 0;

@@ -447,6 +447,7 @@ private slots:
     void videoFrameQml();
     void directSettingsQml();
     void directDisplayProbe();
+    void directPanelSummary();
     void directFpsReadout();
     void nativeDirectQuality();
     void adaptiveRate();
@@ -2475,6 +2476,36 @@ void ClearPhoneTests::directDisplayProbe()
     QCOMPARE(status.size(), 0);
 }
 
+void ClearPhoneTests::directPanelSummary()
+{
+    using Mode = DirectController::PanelProbe;
+    const QString panel = "Display 123\r\n    connectionType=Internal\r\n    powerMode=";
+    const QString external = "Display 789\n    connectionType=External\n    powerMode=On\n";
+    const QString off = panel + "Off\r\n";
+    const QString on = panel + "On\r\n";
+    const QString legacy = "  orientation=ROTATION_90, isPoweredOn=0\n";
+    const QString wake = "  mWakefulness=Awake\n  mLastSleepReason=timeout\n";
+    DirectController direct(nullptr);
+    QCOMPARE(direct.readDisplayProbe(wake + on + "isPoweredOn=1\n"), 1);
+    QCOMPARE(direct.m_panelProbe, Mode::Compare);
+    QCOMPARE(direct.readDisplayProbe(wake + off + external + legacy), 0);
+    QCOMPARE(direct.m_panelProbe, Mode::Summary);
+    QCOMPARE(direct.readDisplayProbe(wake + external + off), 0);
+    QCOMPARE(direct.readDisplayProbe(wake + on), 1);
+    QCOMPARE(direct.readDisplayProbe(wake + panel + "Doze\n"), -1);
+    QCOMPARE(direct.m_panelProbe, Mode::Full);
+    QCOMPARE(direct.readDisplayProbe(wake + legacy), 0);
+    for (const QString &bad : {QString(), external, on, off + on, panel + "Unknown\n",
+                               panel + "Off\npowerMode=On\n", panel + "On\n" + external}) {
+        direct.m_panelProbe = Mode::Compare;
+        QCOMPARE(direct.readDisplayProbe(wake + bad + legacy), 0);
+        QCOMPARE(direct.m_panelProbe, Mode::Full);
+    }
+    direct.m_panelProbe = Mode::Compare;
+    QCOMPARE(direct.readDisplayProbe(wake + off + "mScreenState=OFF\n"), 0);
+    QCOMPARE(direct.m_panelProbe, Mode::Full);
+}
+
 void ClearPhoneTests::keyboardOrder()
 {
     DirectKeyboard keys(nullptr);
@@ -2564,7 +2595,8 @@ void ClearPhoneTests::wirelessRecovery_data()
     for (const auto *name : {"bridge-timeout", "bridge-error", "bridge-exception", "bridge-empty",
                              "bridge-malformed", "bridge-unexpected", "bridge-installed", "bridge-unknown",
                              "bridge-absent", "bridge-old", "bridge-both", "bridge-ask",
-                             "bridge-lost", "bridge-recovery", "bridge-paused", "bridge-stale"})
+                             "bridge-lost", "bridge-recovery", "bridge-paused", "bridge-stale",
+                             "bridge-slow", "bridge-slow-error", "bridge-cancel-poll"})
         QTest::newRow(name) << QString::fromLatin1(name);
     for (const auto *name : {"normal", "alias-refresh", "alias-stop", "stop-rate",
                              "stop-codec", "stop-backend", "early-stable", "early-silent",
@@ -2610,7 +2642,9 @@ void ClearPhoneTests::wirelessRecovery()
     QSignalSpy frames(&direct, &DirectController::firstFrame);
     if (scenario.startsWith("bridge-")) {
         const bool streaming = scenario == "bridge-lost" || scenario == "bridge-recovery"
-                               || scenario == "bridge-paused" || scenario == "bridge-stale";
+                               || scenario == "bridge-paused" || scenario == "bridge-stale"
+                               || scenario == "bridge-slow" || scenario == "bridge-slow-error"
+                               || scenario == "bridge-cancel-poll";
         const bool legacy = scenario == "bridge-absent" || scenario == "bridge-old";
         qputenv("CP_TEST_RESUME", streaming ? QByteArray("bridge-live") : scenario.toLatin1());
         const bool started = direct.connectSaved();
@@ -2622,6 +2656,7 @@ void ClearPhoneTests::wirelessRecovery()
             if (started) {
                 qputenv("CP_TEST_RESUME", "bridge-empty");
                 direct.pollBridge();
+                QTRY_VERIFY_WITH_TIMEOUT(!direct.m_bridgePoll, 1000);
                 QCOMPARE(direct.bridgeRequest(), QString("waiting"));
                 direct.answerDirect("waiting", true);
                 QVERIFY(!direct.m_scrcpy && frames.isEmpty());
@@ -2637,14 +2672,53 @@ void ClearPhoneTests::wirelessRecovery()
             return;
         }
         QCOMPARE(direct.m_bridgeWatchdog.interval(), 5000);
-        if (scenario == "bridge-recovery") {
-            qputenv("CP_TEST_RESUME", "bridge-empty");
+        if (scenario == "bridge-cancel-poll") {
+            direct.m_bridgeTimer.stop();
+            QTRY_VERIFY_WITH_TIMEOUT(!direct.m_bridgePoll, 1500);
+            qputenv("CP_TEST_RESUME", "bridge-slow");
             direct.pollBridge();
-            QVERIFY(direct.running() && direct.m_bridgeWatchdog.isActive());
+            QPointer<QProcess> pending = direct.m_bridgePoll;
+            QVERIFY(pending);
+            direct.pollBridge();
+            QCOMPARE(direct.m_bridgePoll, pending.data());
+            QTRY_VERIFY_WITH_TIMEOUT(pending && pending->bytesAvailable() > 0, 1500);
+            direct.stop();
+            QVERIFY(!direct.m_bridgePoll && !direct.m_bridgeWatchdog.isActive());
+            QTRY_VERIFY_WITH_TIMEOUT(!pending, 1200);
+            QVERIFY(!direct.running() && !direct.m_bridgeWatchdog.isActive());
+            return;
+        }
+        if (scenario == "bridge-slow") {
+            qputenv("CP_TEST_RESUME", "bridge-slow");
+            const auto id = direct.m_bridgeId;
+            QTest::qWait(5900);
+            QVERIFY(direct.running() && direct.frameReady() && direct.m_bridgeWatchdog.isActive());
+            QCOMPARE(direct.m_bridgeId, id);
+            QCOMPARE(frames.size(), 1);
+            qputenv("CP_TEST_RESUME", "bridge-stop");
+            QTRY_VERIFY_WITH_TIMEOUT(!direct.running(), 3800);
+            QVERIFY(!direct.m_bridgeWatchdog.isActive());
+            QVERIFY(!direct.canRetry());
+            QVERIFY(direct.error().isEmpty());
+            return;
+        }
+        if (scenario == "bridge-recovery") {
+            direct.m_bridgeTimer.stop();
+            QTRY_VERIFY_WITH_TIMEOUT(!direct.m_bridgePoll, 1500);
+            for (const auto *invalid : {"bridge-empty", "bridge-warning", "bridge-error",
+                                        "bridge-malformed", "bridge-unexpected", "bridge-exception"}) {
+                qputenv("CP_TEST_RESUME", invalid);
+                const auto before = direct.m_bridgeWatchdog.remainingTime();
+                direct.pollBridge();
+                QTRY_VERIFY_WITH_TIMEOUT(!direct.m_bridgePoll, 1500);
+                QVERIFY(direct.running() && direct.m_bridgeWatchdog.isActive());
+                QVERIFY2(direct.m_bridgeWatchdog.remainingTime() <= before, invalid);
+            }
             const auto remaining = direct.m_bridgeWatchdog.remainingTime();
             QTest::qWait(100);
             qputenv("CP_TEST_RESUME", "bridge-live");
             direct.pollBridge();
+            QTRY_VERIFY_WITH_TIMEOUT(!direct.m_bridgePoll, 1500);
             QVERIFY(direct.m_bridgeWatchdog.remainingTime() > remaining);
             direct.stop();
             QVERIFY(!direct.m_bridgeWatchdog.isActive());
@@ -2664,7 +2738,7 @@ void ClearPhoneTests::wirelessRecovery()
                 qputenv("CP_TEST_RESUME", "offline");
             }
         } else {
-            qputenv("CP_TEST_RESUME", "bridge-timeout");
+            qputenv("CP_TEST_RESUME", scenario == "bridge-slow-error" ? "bridge-slow-error" : "bridge-timeout");
         }
         QElapsedTimer elapsed;
         elapsed.start();

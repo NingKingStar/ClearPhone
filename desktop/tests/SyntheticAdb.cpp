@@ -68,6 +68,17 @@ int main(int argc, char **argv)
                 fprintf(stderr, "java.lang.IllegalStateException: Could not find provider: %s\n", argv[7] + 10);
             } else if (preview || !strcmp(state, "bridge-live")) {
                 puts("Result: Bundle[{cp=live}]");
+            } else if (!strcmp(state, "bridge-slow") || !strcmp(state, "bridge-slow-error")) {
+                // Android can print its reply long before the shell process exits.
+                puts("Result: Bundle[{cp=live}]");
+                fflush(stdout);
+                Sleep(2300);
+                return !strcmp(state, "bridge-slow-error") ? 1 : 0;
+            } else if (!strcmp(state, "bridge-stop")) {
+                puts("Result: Bundle[{cp=stop}]");
+            } else if (!strcmp(state, "bridge-warning")) {
+                puts("Result: Bundle[{cp=live}]");
+                fputs("error after status\n", stderr);
             } else if (!strcmp(state, "bridge-timeout")) {
                 Sleep(4500);
             } else if (!strcmp(state, "bridge-empty")) {
@@ -150,7 +161,9 @@ int main(int argc, char **argv)
                 CloseHandle(stop);
                 return 1;
             }
-            WaitForSingleObject(stop, 30000);
+            // The full FPS replay includes split headers and split payloads.
+            // Keep its simulated server alive through the final idle sample.
+            WaitForSingleObject(stop, portFile[0] ? 30000 : 60000);
             CloseHandle(stop);
         }
     }

@@ -1,4 +1,18 @@
-# Windows x64 direct player validation · 0.15.0
+# Windows x64 direct phone player validation
+
+## Screen-off playback and session checks after 0.18.1
+
+On a PJZ110 playing Hongguo Short Drama over wireless ADB with the phone panel off, version 0.18.1 used native resolution, a 120 FPS cap, software HEVC decoding and a fixed 24 Mbps. The phone refresh period was about 8.33 ms and the video decoded at about 60 FPS. Excluding the first four seconds of the first sample, the phone encoded and Windows displayed about 58 FPS each. Several encoder gaps over 40 ms recurred close to the 450 ms panel check interval. In a separate sample the phone continued decoding after the control stream ended. The status command result at that moment was unavailable.
+
+The changes retain the 120 FPS cap, fixed bitrate, phone takeover and disconnect safeguards. The player shows decoded frames without interpolation.
+
+- Each new session compares a compact display query with the full physical panel reading. It uses the compact query once both confirm that the panel is off. Missing or ambiguous results restore the original check. Power button and system sleep reasons are checked separately.
+- Only one asynchronous status request runs at a time. A valid reply must belong to the current session and the command must exit successfully with no error output. A query has up to three seconds. Five seconds without confirmation still stops control and retries. When a simulated command printed a valid reply and exited successfully after 2.3 seconds, the old player stopped the session and the new one stayed connected. A nonzero exit or error output cannot renew the session.
+- A partial header or payload after two complete video packets no longer causes the first ready frame to be overwritten. During the existing 5 ms minimum drawing interval, the player can hold one compressed packet and resume it when the timer fires. Further complete frames can still coalesce under load. Idle screens and resize redraws do not increase the frame count.
+
+A hidden test window decoded synthetic 1440×3168 HEVC in software at 60 input FPS with source timestamps. Appending 1 or 160 bytes of the next packet to each pair yielded 127/180 draws in each case on the old player and 180/180 on the new one. At 120 input FPS, software HEVC and hardware H.264 each completed a run with 360/360 draws for both intact and fragmented pairs. Other runs showed occasional coalescing. Intentional 12-frame bursts also dropped frames. These counts use distinct timestamps from successful draws. Monitor presentation and device playback require separate checks. The standard visible-window test `py desktop/tests/replay.py --only native --fps` now includes fragmentation.
+
+## Historical 0.15.0 validation
 
 The desktop entry now selects ClearPhoneNative. For a single stable-player run, exit via the tray and set `CLEARPHONE_DIRECT_CORE=stable` as described in the [README](../README.en.md). Both use scrcpy Server 5.1. H.264 and fixed bitrate are the defaults. Select HEVC or adaptive bitrate in Direct control. Neither setting changes the LAN protocol.
 

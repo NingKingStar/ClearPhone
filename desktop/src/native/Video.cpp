@@ -31,7 +31,7 @@ struct Video::State {
     bool skipped = false, awaitingKey = false;
     quint64 resetId = 0;
     QElapsedTimer sincePresent;
-    bool delayed = false;
+    bool delayed = false, packetReady = false;
 
     bool visible() const
     {
@@ -147,11 +147,27 @@ struct Video::State {
         packet->pts = packet->dts = h.pts;
         if (h.key)
             packet->flags |= AV_PKT_FLAG_KEY;
+        packetReady = true;
+        return true;
+    }
+
+    bool completeFrameWaiting() const
+    {
+        if (stream->bytesAvailable() < 12)
+            return false;
+        const auto next = Header::parse(stream->peek(12).constData());
+        return next.valid() && !next.session && !next.config
+            && stream->bytesAvailable() >= 12 + next.length;
+    }
+
+    bool decodePacket()
+    {
+        packetReady = false;
         if (decode())
             return true;
         // Only retry a self-contained access unit. A broken reference chain
         // needs a new server session, handled by the parent.
-        if (!software && h.key) {
+        if (!software && (packet->flags & AV_PKT_FLAG_KEY)) {
             software = true;
             return open() && decode();
         }
@@ -216,25 +232,32 @@ void Video::pump()
     }
     // Drain a bounded burst without building a second presentation queue.
     int budget = 4;
-    while (s.stream->bytesAvailable() >= 12 && budget > 0) {
-        const auto h = Header::parse(s.stream->peek(12).constData());
-        if (!h.valid())
-            return fail();
-        if (s.stream->bytesAvailable() < 12 + h.length)
-            break;
-        // A Wi-Fi read may deliver a pair of frames together. Present the
-        // pending frame before decoding the last packet replaces it. Larger
-        // backlogs still coalesce. refresh() enforces the usual pacing limit.
-        if (s.dirty && !s.reported.isEmpty() && !h.config && !h.session
-            && s.stream->bytesAvailable() == 12 + h.length) {
+    while (budget > 0 && (s.packetReady || s.stream->bytesAvailable() >= 12)) {
+        if (!s.packetReady) {
+            const auto h = Header::parse(s.stream->peek(12).constData());
+            if (!h.valid())
+                return fail();
+            if (s.stream->bytesAvailable() < 12 + h.length)
+                break;
+            s.stream->skip(12);
+            if (!s.readPacket(h))
+                return fail();
+        }
+        --budget;
+        if (!s.packetReady)
+            continue;
+        // A partial TCP header or payload after a pair is not a backlog.
+        // Keep one compressed packet in the existing AVPacket until the
+        // pending surface can be drawn. Coalesce when another frame is ready.
+        if (s.dirty && !s.reported.isEmpty() && !s.completeFrameWaiting()) {
             refresh();
             if (s.stopped)
                 return;
+            if (s.dirty && s.delayed && s.visible())
+                return;
         }
-        s.stream->skip(12);
-        if (!s.readPacket(h))
+        if (!s.decodePacket())
             return fail();
-        --budget;
     }
     if (s.dirty || (s.skipped && !s.awaitingKey && s.visible()))
         refresh();
@@ -281,8 +304,8 @@ void Video::refresh()
     const QSize area(rect.right, rect.bottom);
     if (viewport(area, size).isEmpty())
         return;
-    // Space very close arrivals without introducing a frame queue. The
-    // pending draw always reads the newest decoded surface.
+    // A held packet can be the last one in the stream. Resume without
+    // relying on another socket notification.
     if (s.dirty && area == s.displayed && s.sincePresent.isValid()) {
         const int wait = 5 - int(s.sincePresent.elapsed());
         if (wait > 0) {
@@ -290,7 +313,10 @@ void Video::refresh()
                 s.delayed = true;
                 QTimer::singleShot(wait, Qt::PreciseTimer, this, [this] {
                     state->delayed = false;
-                    refresh();
+                    if (state->packetReady)
+                        pump();
+                    else
+                        refresh();
                 });
             }
             return;
