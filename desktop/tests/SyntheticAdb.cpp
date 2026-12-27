@@ -66,6 +66,15 @@ int main(int argc, char **argv)
                 || !strcmp(state, "bridge-absent") || !strcmp(state, "bridge-installed")
                 || !strcmp(state, "bridge-unknown") || (!preview && !strcmp(state, "bridge-preview"))) {
                 fprintf(stderr, "java.lang.IllegalStateException: Could not find provider: %s\n", argv[7] + 10);
+            } else if (!strcmp(state, "bridge-consent")) {
+                // The test runs in a private scrcpy directory. Record the
+                // exact decision and stop before a viewer could be started.
+                FILE *file = nullptr;
+                if (fopen_s(&file, "decisions.txt", "ab"))
+                    return 1;
+                fprintf(file, "%s\n", argv[9]);
+                fclose(file);
+                puts("Result: Bundle[{cp=busy}]");
             } else if (preview || !strcmp(state, "bridge-live")) {
                 puts("Result: Bundle[{cp=live}]");
             } else if (!strcmp(state, "bridge-slow") || !strcmp(state, "bridge-slow-error")) {

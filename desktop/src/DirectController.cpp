@@ -2391,7 +2391,14 @@ void DirectController::answerDirect(QString request, bool allow)
     cancelBridgePoll();
     const auto plan = m_bridgePlan;
     clearBridgeRequest();
-    if (!allow || m_lanBusy || m_bridgeExpiry.hasExpired()) {
+    const bool expired = m_bridgeExpiry.hasExpired();
+    // A release can run ahead of the queued approval timer. Expiry of a
+    // phone request only dismisses it, just as the timer would do.
+    if (expired && request != "waiting") {
+        emitStatus();
+        return;
+    }
+    if (!allow || m_lanBusy || expired) {
         if (request == "waiting") {
             stop();
         } else {

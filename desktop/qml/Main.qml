@@ -200,25 +200,63 @@ ApplicationWindow {
 
     Dialog {
         id: directConsent
+        objectName: "directConsent"
         width: Math.min(360, root.width - 24)
         anchors.centerIn: parent
         modal: true
         closePolicy: Popup.NoAutoClose
-        property string ticket: direct.bridgeRequest
+        readonly property string ticket: direct.bridgeRequest
         title: ticket === "waiting" ? "等待手机确认 ADB 直控" : "上次的手机请求恢复 ADB 直控"
-        contentItem: RowLayout {
-            CpButton {
-                text: directConsent.ticket === "waiting" ? "取消请求" : "拒绝"
-                onClicked: direct.answerDirect(directConsent.ticket, false)
+
+        component ConsentButton: CpButton {
+            required property bool allow
+            property string pressedTicket: ""
+
+            // clicked is delivered on release. Never retarget a held mouse
+            // button or space bar when the next poll replaces the request.
+            Keys.onPressed: function(event) {
+                if (event.isAutoRepeat)
+                    event.accepted = true
             }
-            CpButton {
+            Keys.onReleased: function(event) {
+                if (event.isAutoRepeat)
+                    event.accepted = true
+            }
+            onPressed: pressedTicket = directConsent.ticket
+            onCanceled: pressedTicket = ""
+            onClicked: {
+                const request = pressedTicket
+                pressedTicket = ""
+                if (request && request === directConsent.ticket && directConsent.visible
+                        && root.visible && root.visibility !== Window.Minimized)
+                    direct.answerDirect(request, allow)
+            }
+        }
+
+        function cancelPress() {
+            declineButton.pressedTicket = ""
+            allowButton.pressedTicket = ""
+        }
+
+        contentItem: RowLayout {
+            ConsentButton {
+                id: declineButton
+                objectName: "declineDirect"
+                allow: false
+                text: directConsent.ticket === "waiting" ? "取消请求" : "拒绝"
+            }
+            ConsentButton {
+                id: allowButton
+                objectName: "allowDirect"
+                allow: true
                 visible: directConsent.ticket !== "waiting"
                 text: "允许直控"
                 primary: true
-                onClicked: direct.answerDirect(directConsent.ticket, true)
             }
         }
+        onAboutToHide: cancelPress()
         onTicketChanged: {
+            cancelPress()
             if (!ticket) {
                 close()
                 return
@@ -228,6 +266,11 @@ ApplicationWindow {
             root.raise()
             open()
         }
+    }
+
+    onVisibilityChanged: function(visibility) {
+        if (visibility === Window.Hidden || visibility === Window.Minimized)
+            directConsent.cancelPress()
     }
 
     Connections {

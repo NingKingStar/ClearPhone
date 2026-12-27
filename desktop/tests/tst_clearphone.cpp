@@ -454,6 +454,8 @@ private slots:
     void keyboardOrder();
     void wirelessRecovery_data();
     void bridgeRequestExpiry();
+    void bridgeConsent_data();
+    void bridgeConsent();
     void directCompanionSelection();
     void wirelessRecovery();
     void directRefreshPolicy();
@@ -2682,6 +2684,192 @@ void ClearPhoneTests::bridgeRequestExpiry()
     QCOMPARE(direct.bridgeRequest(), next);
     direct.stop();
     QVERIFY(!direct.m_bridgeApproval.isActive() && !direct.occupied());
+}
+
+void ClearPhoneTests::bridgeConsent_data()
+{
+    QTest::addColumn<bool>("keyboard");
+    QTest::addColumn<bool>("allow");
+    QTest::newRow("mouse-allow") << false << true;
+    QTest::newRow("mouse-deny") << false << false;
+    QTest::newRow("space-allow") << true << true;
+    QTest::newRow("space-deny") << true << false;
+}
+
+void ClearPhoneTests::bridgeConsent()
+{
+    QFETCH(bool, keyboard);
+    QFETCH(bool, allow);
+    QTemporaryDir directory;
+    QVERIFY(QDir(directory.path()).mkdir("scrcpy"));
+    const auto local = qgetenv("LOCALAPPDATA");
+    const auto previous = qgetenv("CP_TEST_RESUME");
+    const auto restore = qScopeGuard([local, previous] {
+        local.isNull() ? qunsetenv("LOCALAPPDATA") : qputenv("LOCALAPPDATA", local);
+        previous.isNull() ? qunsetenv("CP_TEST_RESUME") : qputenv("CP_TEST_RESUME", previous);
+    });
+    qputenv("LOCALAPPDATA", directory.path().toUtf8());
+    qputenv("CP_TEST_RESUME", "bridge-consent");
+    AppController app;
+    auto &direct = *app.direct();
+    QVERIFY(!direct.m_askBeforeConnect);
+    app.setAskBeforeConnect(true);
+    const QString stub = QDir(QCoreApplication::applicationDirPath()).filePath("SyntheticAdb.exe");
+    direct.m_root = directory.path();
+    direct.m_available = true;
+    direct.m_adbPath = direct.m_scrcpyPath = stub;
+    direct.m_adbServer = new QProcess(&direct);
+    direct.m_adbServer->start(stub, {"--wait"});
+    QVERIFY(direct.m_adbServer->waitForStarted());
+    direct.m_adbPort = 1;
+    direct.m_bridgeId = QString(32, 'a');
+    direct.m_bridgeUri = "content://net.clearphone.mirror.direct";
+    direct.m_bridgePlan = {{"serial", "SYNTHETIC"}, {"mode", "usb"}, {"bridgeId", direct.m_bridgeId},
+                           {"expected", direct.m_store->identify("usb", "DEMO123", {}, {})}};
+    QFile log(directory.filePath("scrcpy/decisions.txt"));
+
+    if (qmlTypeId("ClearPhone.Native", 1, 0, "VideoItem") < 0)
+        qmlRegisterType<VideoItem>("ClearPhone.Native", 1, 0, "VideoItem");
+    WindowHotkey hotkey;
+    QQmlEngine engine;
+    engine.rootContext()->setContextProperty("app", &app);
+    engine.rootContext()->setContextProperty("direct", &direct);
+    engine.rootContext()->setContextProperty("mirror", app.mirror());
+    engine.rootContext()->setContextProperty("hotkey", &hotkey);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QStringLiteral(CLEARPHONE_QML_DIR "/Main.qml")));
+    // Disable startup discovery. Only the simulated bridge may issue commands.
+    QScopedPointer<QObject> root(component.createWithInitialProperties({{"packageCheck", true}}));
+    QVERIFY2(root, qPrintable(component.errorString()));
+    auto *window = qobject_cast<QQuickWindow *>(root.data());
+    QVERIFY(window);
+    auto *dialog = root->findChild<QObject *>("directConsent");
+    auto *button = root->findChild<QQuickItem *>(allow ? "allowDirect" : "declineDirect");
+    QVERIFY(dialog && button);
+    const QString a(32, 'b'), b(32, 'c');
+    const auto request = [&](const QString &ticket) {
+        direct.handleBridgeReply("request" + ticket, false);
+    };
+    QPoint point;
+    const auto press = [&] {
+        if (keyboard) {
+            button->forceActiveFocus();
+            QTest::keyPress(window, Qt::Key_Space);
+        } else {
+            point = button->mapToScene(button->boundingRect().center()).toPoint();
+            QTest::mousePress(window, Qt::LeftButton, {}, point);
+        }
+        return button->property("pressed").toBool();
+    };
+    const auto release = [&] {
+        if (keyboard)
+            QTest::keyRelease(window, Qt::Key_Space);
+        else
+            QTest::mouseRelease(window, Qt::LeftButton, {}, point);
+        if (!log.open(QIODevice::ReadWrite))
+            return QByteArray("cannot read decision log");
+        const auto commands = log.readAll();
+        log.resize(0);
+        log.close();
+        return commands;
+    };
+    const auto repeat = [&] {
+        if (keyboard) {
+            QKeyEvent up(QEvent::KeyRelease, Qt::Key_Space, {}, " ", true);
+            QCoreApplication::sendEvent(window, &up);
+            QKeyEvent down(QEvent::KeyPress, Qt::Key_Space, {}, " ", true);
+            QCoreApplication::sendEvent(window, &down);
+        } else {
+            QTest::mouseMove(window, {1, 1});
+            QTest::mouseMove(window, point);
+        }
+    };
+    const auto action = allow ? QByteArray("allow") : QByteArray("deny");
+    request(a);
+    QTRY_VERIFY(dialog->property("opened").toBool() && button->isVisible());
+    QVERIFY(press());
+    request(b); // Two consecutive idle polls need not see an empty ticket.
+    QCOMPARE(release(), QByteArray());
+    QCOMPARE(direct.bridgeRequest(), b);
+    QVERIFY(press());
+    QCOMPARE(release(), action + b.toLatin1() + '\n');
+    QVERIFY(direct.bridgeRequest().isEmpty());
+
+    request(a);
+    QTRY_VERIFY(dialog->property("opened").toBool());
+    QVERIFY(press());
+    request(a);
+    direct.emitStatus();
+    repeat();
+    QCOMPARE(direct.bridgeRequest(), a);
+    QCOMPARE(release(), action + a.toLatin1() + '\n');
+    QVERIFY(direct.bridgeRequest().isEmpty());
+
+    request(a);
+    QTRY_VERIFY(dialog->property("opened").toBool());
+    QVERIFY(press());
+    request(b);
+    repeat();
+    QCOMPARE(release(), QByteArray());
+    QCOMPARE(direct.bridgeRequest(), b);
+
+    QVERIFY(press());
+    QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    QVERIFY(QMetaObject::invokeMethod(dialog, "open"));
+    QTRY_VERIFY(dialog->property("opened").toBool());
+    QCOMPARE(release(), QByteArray());
+    QCOMPARE(direct.bridgeRequest(), b);
+    request(a);
+    QVERIFY(press());
+    direct.handleBridgeReply("idle", false);
+    request(b);
+    QTRY_VERIFY(dialog->property("opened").toBool());
+    QCOMPARE(release(), QByteArray());
+    QCOMPARE(direct.bridgeRequest(), b);
+    QVERIFY(press());
+    request(a);
+    request(b); // Even a return to the original value cannot re-arm the press.
+    QCOMPARE(release(), QByteArray());
+    QCOMPARE(direct.bridgeRequest(), b);
+
+    QVERIFY(press());
+    window->hide();
+    window->show();
+    QCOMPARE(release(), QByteArray());
+    QCOMPARE(direct.bridgeRequest(), b);
+
+    // A release can reach the GUI queue just before the timer callback.
+    QVERIFY(press());
+    direct.m_bridgeExpiry = QDeadlineTimer(0);
+    QCOMPARE(release(), QByteArray());
+    QVERIFY(direct.bridgeRequest().isEmpty());
+    direct.m_bridgeApproval.setInterval(500);
+    request(a);
+    QTRY_VERIFY(dialog->property("opened").toBool());
+    QVERIFY(press());
+    QTRY_VERIFY_WITH_TIMEOUT(direct.bridgeRequest().isEmpty(), 1200);
+    direct.m_bridgeApproval.setInterval(30000);
+    request(b);
+    QTRY_VERIFY(dialog->property("opened").toBool());
+    QCOMPARE(release(), QByteArray());
+    QCOMPARE(direct.bridgeRequest(), b);
+    QVERIFY(press());
+    QCOMPARE(release(), action + b.toLatin1() + '\n');
+    if (!allow) {
+        // The same button cancels a PC-initiated request awaiting the phone.
+        direct.m_bridgeRequest = "waiting";
+        direct.m_bridgeExpiry = QDeadlineTimer(30000);
+        direct.emitStatus();
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QVERIFY(press());
+        QCOMPARE(release(), QByteArray());
+        QVERIFY(direct.bridgeRequest().isEmpty());
+    }
+    app.setAskBeforeConnect(false);
+    request(a);
+    QVERIFY(direct.bridgeRequest().isEmpty());
+    QVERIFY(log.open(QIODevice::ReadOnly));
+    QCOMPARE(log.readAll(), QByteArray("allow") + a.toLatin1() + '\n');
 }
 
 void ClearPhoneTests::wirelessRecovery_data()
