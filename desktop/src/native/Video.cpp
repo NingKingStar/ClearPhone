@@ -214,8 +214,7 @@ void Video::pump()
             return fail();
         s.header = true;
     }
-    // Never queue a GUI event per frame. Drain a bounded burst, preserving
-    // inter-frame decoder state and presenting only its newest output.
+    // Drain a bounded burst without building a second presentation queue.
     int budget = 4;
     while (s.stream->bytesAvailable() >= 12 && budget > 0) {
         const auto h = Header::parse(s.stream->peek(12).constData());
@@ -223,6 +222,15 @@ void Video::pump()
             return fail();
         if (s.stream->bytesAvailable() < 12 + h.length)
             break;
+        // A Wi-Fi read may deliver a pair of frames together. Present the
+        // pending frame before decoding the last packet replaces it. Larger
+        // backlogs still coalesce. refresh() enforces the usual pacing limit.
+        if (s.dirty && !s.reported.isEmpty() && !h.config && !h.session
+            && s.stream->bytesAvailable() == 12 + h.length) {
+            refresh();
+            if (s.stopped)
+                return;
+        }
         s.stream->skip(12);
         if (!s.readPacket(h))
             return fail();
