@@ -540,11 +540,16 @@ final class PcLink {
     private volatile boolean draining;
     private Thread feeder, output;
     private volatile PcVideoPacer pacer;
+    volatile PcRetry playback;
 
     void textureUpdated(long timestampNs, long nowNs) {
         PcVideoPacer current = pacer;
         if (current != null)
             current.textureUpdated(timestampNs, nowNs);
+        PcRetry progress = playback;
+        if (progress != null && ui.link == this && ui.attempts > 0 && !closed &&
+            progress.presented(nowNs) && progress == playback)
+            ui.attempts = 0;
     }
 
     private void submitVideo(byte[] data, long ptsUs) throws IOException {
@@ -578,6 +583,7 @@ final class PcLink {
 
     private void stopDecoder() {
         draining = false;
+        playback = null;
         if (pacer != null)
             pacer.close();
         boolean interrupted = false;
@@ -626,11 +632,13 @@ final class PcLink {
             throw new IOException("没有兼容硬解");
         codec.configure(format, surface, null, 0);
         codec.start();
+        PcRetry progress = new PcRetry();
+        playback = progress;
         android.util.Log.i("PcLink", encoder + " -> " + codec.getName() + " " + width + "x" + height);
         post(() -> ui.size(width, height, j.optInt("fps", 60)));
         draining = true;
         if (options.optBoolean("audio")) {
-            pacer = new PcVideoPacer(playbackClock, control);
+            pacer = new PcVideoPacer(playbackClock, control, j.optInt("fps", 60));
             feeder = new Thread(this::feedVideo, "pc-video-input");
             feeder.start();
         }
@@ -643,6 +651,7 @@ final class PcLink {
                         if (pacer != null)
                             pacer.decoded(info.presentationTimeUs, System.nanoTime());
                         codec.releaseOutputBuffer(index, true);
+                        progress.releasedFrame();
                         frames.incrementAndGet();
                     }
                 }

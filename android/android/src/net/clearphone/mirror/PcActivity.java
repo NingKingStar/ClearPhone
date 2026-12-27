@@ -488,7 +488,6 @@ public final class PcActivity extends Activity {
         getWindow().getDecorView().setSystemUiVisibility(5894);
     }
     void size(int w, int h, int refresh) {
-        attempts = 0;
         video.setAlpha(1f);
         if (touch.width != w || touch.height != h) {
             touch.release();
@@ -610,14 +609,16 @@ public final class PcActivity extends Activity {
         int tried = attempts;
         stop(reason);
         attempts = tried;
-        if (resumed && reconnect && attempts < 3) {
+        long delay = PcRetry.delayMs(attempts);
+        if (resumed && reconnect && delay > 0) {
             int id = scans;
+            attempts++;
             message("连接中断，尝试可信重连…");
             showRetry(true);
             root.postDelayed(() -> {
                 if (scans == id && resumed && link == null)
                     join(code);
-            }, 1000L << attempts++);
+            }, delay);
         } else if (attempts > 0) {
             attempts = 0;
             nearby.removeAllViews();

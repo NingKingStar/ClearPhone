@@ -1,4 +1,5 @@
 #include "PcMedia.h"
+#include "PcTimestamps.h"
 #include <QImage>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -14,12 +15,29 @@
 #include <endpointvolume.h>
 extern "C" {
 #include <libavcodec/avcodec.h>
+#include <libavutil/mathematics.h>
 #include <libavutil/opt.h>
 #include <libswscale/swscale.h>
 }
 using Microsoft::WRL::ComPtr;
 using namespace std::chrono;
 namespace pc {
+
+qint64 counter100ns(qint64 ticks, qint64 frequency) {
+    return ticks > 0 && frequency > 0 ? av_rescale(ticks, 10'000'000, frequency) : 0;
+}
+
+static qint64 performanceTicks() {
+    LARGE_INTEGER counter{};
+    QueryPerformanceCounter(&counter);
+    return counter.QuadPart;
+}
+
+static qint64 performanceFrequency() {
+    LARGE_INTEGER frequency{};
+    QueryPerformanceFrequency(&frequency);
+    return frequency.QuadPart;
+}
 
 // The phone always sends 48 kHz signed 16-bit little-endian mono PCM.
 // Windows shared endpoints can advertise only stereo floating-point samples.
@@ -154,6 +172,7 @@ struct GpuScale {
     }
 };
 struct Encoder {
+    EncoderTimes times;
     AVCodecContext *ctx = nullptr;
     AVFrame *frame = av_frame_alloc();
     AVPacket *packet = av_packet_alloc();
@@ -209,26 +228,29 @@ struct Encoder {
                                AV_PIX_FMT_NV12, SWS_FAST_BILINEAR, nullptr, nullptr, nullptr);
         return scale && av_frame_get_buffer(frame, 32) >= 0;
     }
-    bool encode(const QImage &image, int64_t pts, const Send &send) {
+    bool encode(const QImage &image, qint64 captured, const Send &send) {
         if (av_frame_make_writable(frame) < 0)
             return false;
         const uint8_t *planes[] = {image.constBits(), nullptr, nullptr, nullptr};
         int pitch[] = {int(image.bytesPerLine()), 0, 0, 0};
         if (sws_scale(scale, planes, pitch, 0, image.height(), frame->data, frame->linesize) != ctx->height)
             return false;
-        return submit(pts, send);
+        return submit(captured, send);
     }
-    bool nv12(D3D11_MAPPED_SUBRESOURCE map, int64_t pts, const Send &send) {
+    bool nv12(D3D11_MAPPED_SUBRESOURCE map, qint64 captured, const Send &send) {
         if (av_frame_make_writable(frame) < 0)
             return false;
         auto p = static_cast<const BYTE *>(map.pData);
         for (int plane = 0; plane < 2; ++plane)
             for (int row = 0; row < (ctx->height >> plane); ++row, p += map.RowPitch)
                 memcpy(frame->data[plane] + row * frame->linesize[plane], p, ctx->width);
-        return submit(pts, send);
+        return submit(captured, send);
     }
-    bool submit(int64_t pts, const Send &send) {
-        frame->pts = pts;
+    bool submit(qint64 captured, const Send &send) {
+        const auto id = times.submit(captured);
+        if (!id)
+            return false;
+        frame->pts = *id;
         if (avcodec_send_frame(ctx, frame) < 0)
             return false;
         for (;;) {
@@ -237,7 +259,8 @@ struct Encoder {
                 return true;
             if (rc < 0)
                 return false;
-            bool ok = send('V', QByteArray(reinterpret_cast<char *>(packet->data), packet->size));
+            const auto stamp = times.take(packet->pts, packet->dts);
+            bool ok = stamp && send('V', mediaPayload(*stamp, reinterpret_cast<char *>(packet->data), packet->size));
             av_packet_unref(packet);
             if (!ok)
                 return false;
@@ -292,7 +315,8 @@ void video(std::stop_token stop, Display screen, Profile quality, Send send) {
     ComPtr<ID3D11Texture2D> staging;
     auto next = steady_clock::now();
     auto period = nanoseconds(1000000000 / quality.fps);
-    int64_t pts = 0;
+    const auto frequency = performanceFrequency();
+    DesktopTime timeline;
     while (!stop.stop_requested()) {
         std::this_thread::sleep_until(next);
         DXGI_OUTDUPL_FRAME_INFO fi{};
@@ -302,6 +326,8 @@ void video(std::stop_token stop, Display screen, Profile quality, Send send) {
             continue;
         if (FAILED(rc))
             return fail("显示模式已变更，请重新连接");
+        const auto captured = timeline.capture(fi.LastPresentTime.QuadPart, fi.LastMouseUpdateTime.QuadPart,
+                                               performanceTicks(), frequency);
         next = std::max(next + period, steady_clock::now());
         ComPtr<ID3D11Texture2D> texture;
         if (FAILED(resource.As(&texture)))
@@ -334,7 +360,7 @@ void video(std::stop_token stop, Display screen, Profile quality, Send send) {
             return fail("无法读取桌面");
         auto unmap = qScopeGuard([&] { context->Unmap(staging.Get(), 0); });
         if (gpu) {
-            if (!encoder.nv12(map, pts++, send))
+            if (!encoder.nv12(map, captured, send))
                 return fail("编码或传输中断");
             continue;
         }
@@ -344,9 +370,23 @@ void video(std::stop_token stop, Display screen, Profile quality, Send send) {
             image = image.transformed(QTransform().rotate(90 * (desc.Rotation - 1)));
         if (image.size() != screen.rect.size())
             return fail("显示器尺寸已变更");
-        if (!encoder.encode(image, pts++, send))
+        if (!encoder.encode(image, captured, send))
             return fail("编码或传输中断");
     }
+}
+
+bool sendPcm(qint64 first100ns, const QByteArray &pcm, quint32 frames, const Send &send) {
+    if (first100ns <= 0 || (!pcm.isEmpty() && pcm.size() != qint64(frames) * 4))
+        return false;
+    // Bound a burst from the capture client. Stamp each slice at its own first sample.
+    for (quint32 offset = 0; offset < frames;) {
+        const auto count = qMin<quint32>(480, frames - offset);
+        const char *samples = pcm.isEmpty() ? nullptr : pcm.constData() + qsizetype(offset) * 4;
+        if (!send('A', mediaPayload(first100ns + LoopbackTime::span(offset), samples, count * 4)))
+            return false;
+        offset += count;
+    }
+    return true;
 }
 
 // WASAPI shared mode converts the mix to stereo PCM. Mute only this endpoint,
@@ -387,11 +427,14 @@ void audio(std::stop_token stop, bool mute, Send send) {
         if (volume && !old)
             volume->SetMute(FALSE, nullptr);
     });
+    const auto frequency = performanceFrequency();
+    LoopbackTime timeline;
     while (!stop.stop_requested()) {
         BYTE *data = nullptr;
         UINT32 n = 0;
         DWORD flags = 0;
-        hr = capture->GetBuffer(&data, &n, &flags, nullptr, nullptr);
+        UINT64 first = 0;
+        hr = capture->GetBuffer(&data, &n, &flags, nullptr, &first);
         if (hr == AUDCLNT_S_BUFFER_EMPTY) {
             Sleep(3);
             continue;
@@ -400,10 +443,20 @@ void audio(std::stop_token stop, bool mute, Send send) {
             send('E', "声音设备已更改");
             return;
         }
-        QByteArray pcm =
-            (flags & AUDCLNT_BUFFERFLAGS_SILENT) ? QByteArray(n * 4, 0) : QByteArray((char *)data, n * 4);
-        capture->ReleaseBuffer(n);
-        if (n && !send('A', pcm))
+        const auto read = counter100ns(performanceTicks(), frequency);
+        const auto stamp = timeline.capture(first, n, read, flags & AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR,
+                                            flags & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY);
+        const bool silent = flags & AUDCLNT_BUFFERFLAGS_SILENT;
+        const QByteArray pcm = silent ? QByteArray() : QByteArray(reinterpret_cast<char *>(data), n * 4);
+        if (FAILED(capture->ReleaseBuffer(n))) {
+            send('E', "无法释放声音缓冲区");
+            return;
+        }
+        if (!stamp) {
+            qWarning("PC audio: dropped a packet without a usable capture time");
+            continue;
+        }
+        if (!sendPcm(stamp, pcm, n, send))
             return;
     }
 }

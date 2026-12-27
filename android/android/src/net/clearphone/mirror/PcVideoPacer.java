@@ -17,6 +17,7 @@ final class PcVideoPacer {
     }
 
     private final PcPlaybackClock clock;
+    private final PcPlaybackClock.Cadence cadence;
     private final boolean control;
     private final ArrayDeque<Frame> pending = new ArrayDeque<>();
     private int bytes;
@@ -29,9 +30,10 @@ final class PcVideoPacer {
     private int releaseIndex;
     private long textureNs, lastUpdate;
 
-    PcVideoPacer(PcPlaybackClock clock, boolean control) {
+    PcVideoPacer(PcPlaybackClock clock, boolean control, int fps) {
         this.clock = clock;
         this.control = control;
+        cadence = new PcPlaybackClock.Cadence(fps);
         java.util.Arrays.fill(timestamps, -1);
     }
 
@@ -54,7 +56,7 @@ final class PcVideoPacer {
             }
             long now = System.nanoTime();
             long lead = decodeNs + (now - lastUpdate < 500_000_000L ? textureNs : 0);
-            long due = clock.submitAt(frame.ptsUs, frame.arrivedNs, now, lead, control);
+            long due = clock.submitAt(frame.ptsUs, frame.arrivedNs, now, lead, control, cadence);
             if (due <= now) {
                 bytes -= frame.data.length;
                 return pending.removeFirst();

@@ -8,6 +8,7 @@ import android.os.Bundle;
 import android.view.*;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
+import android.widget.FrameLayout;
 import android.widget.TextView;
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
@@ -886,6 +887,7 @@ public final class PcGestureTest extends Instrumentation {
         ui.connected(resumed);
         check(ui.cancelRetry.getVisibility() == View.GONE, "cancel hidden after reconnect");
         ui.size(1920, 1080, 60);
+        check(ui.attempts == 1, "configuration alone is not recovery");
         ui.stop("已主动断开");
         check(!ui.cancelRetry.isShown() && ui.nearby.isShown() && ui.nearby.getChildAt(0) == host &&
               ui.attempts == 0, "manual disconnect restores the previous host");
@@ -894,6 +896,65 @@ public final class PcGestureTest extends Instrumentation {
         ui.disconnected("超时", false);
         check(!ui.cancelRetry.isShown() && ui.nearby.getChildCount() == 0 && ui.attempts == 0,
               "exhausted retries clear unavailable hosts");
+        exerciseRetryBudget();
+    }
+    private void exerciseRetryBudget() {
+        // Capture just the retry timer, without waiting seven seconds or contacting a host.
+        FrameLayout root = ui.root;
+        List<Long> delays = new ArrayList<>();
+        List<Runnable> scheduled = new ArrayList<>();
+        ui.root = new FrameLayout(ui) {
+            @Override public boolean postDelayed(Runnable action, long delay) {
+                delays.add(delay);
+                scheduled.add(action);
+                return true;
+            }
+        };
+        try {
+            for (boolean configured : new boolean[]{false, true}) {
+                delays.clear();
+                scheduled.clear();
+                for (int i = 0; i < 4; i++) {
+                    PcLink session = new PcLink(ui, null, "", new JSONObject());
+                    ui.link = session;
+                    if (configured) {
+                        ui.connected(session);
+                        ui.size(1920, 1080, 60);
+                        ui.size(1280, 720, 60);
+                        check(ui.attempts == i, "reconfiguration preserves backoff");
+                    }
+                    ui.disconnected("断开", configured || i == 0);
+                }
+                check(delays.equals(Arrays.asList(1000L, 2000L, 4000L)) &&
+                      !ui.cancelRetry.isShown() && ui.attempts == 0, "bounded retry schedule");
+            }
+            PcLink recovered = new PcLink(ui, null, "", new JSONObject());
+            ui.link = recovered;
+            ui.attempts = 2;
+            ui.connected(recovered);
+            ui.size(1920, 1080, 60);
+            recovered.playback = new PcRetry();
+            recovered.playback.releasedFrame();
+            recovered.textureUpdated(0, 0);
+            recovered.textureUpdated(0, 2_000_000_000L);
+            check(ui.attempts == 2, "redrawing one frame does not restore retries");
+            recovered.playback.releasedFrame();
+            recovered.textureUpdated(0, 2_100_000_000L);
+            check(ui.attempts == 2, "two frames are insufficient");
+            recovered.playback.releasedFrame();
+            recovered.textureUpdated(0, 2_200_000_000L);
+            check(ui.attempts == 0, "stable video restores retries");
+            ui.disconnected("再次断开", true);
+            check(ui.attempts == 1 && delays.get(delays.size() - 1) == 1000L, "fresh backoff");
+            ui.cancelRetry.performClick();
+            int generation = ui.scans;
+            for (Runnable pending : scheduled)
+                pending.run();
+            check(ui.scans == generation && ui.link == null && !ui.cancelRetry.isShown() &&
+                  ui.attempts == 0, "cancel invalidates delayed reconnect");
+        } finally {
+            ui.root = root;
+        }
     }
     private void exerciseScreenRefusal(PcLink link, List<String> notices) throws Exception {
         link.remembered = true;

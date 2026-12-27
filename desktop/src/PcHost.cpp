@@ -10,7 +10,6 @@
 #include <QtNetwork>
 #include <QAudioSink>
 #include <QMediaDevices>
-#include <chrono>
 #include <system_error>
 #include <windows.h>
 #include <wtsapi32.h>
@@ -531,13 +530,6 @@ struct PcHost::State {
             if (queued > 30 && type != 'E') {
                 type = 'E';
                 data = "传输队列已满";
-            }
-            if (type == 'V' || type == 'A') {
-                QByteArray header;
-                // Keep both streams on the same monotonic millisecond timeline at high refresh rates.
-                const auto now = std::chrono::steady_clock::now().time_since_epoch();
-                appendU64(header, std::chrono::duration_cast<std::chrono::milliseconds>(now).count());
-                data.prepend(header);
             }
             ++queued;
             QMetaObject::invokeMethod(

@@ -17,6 +17,7 @@ struct Profile {
     int height = 1080, fps = 60, mbps = 16;
     QSize fit(QSize source) const;
 };
+// V and A payloads already start with the source time in big-endian milliseconds.
 using Send = std::function<bool(char, QByteArray)>;
 void video(std::stop_token stop, Display screen, Profile quality, Send send);
 void audio(std::stop_token stop, bool mute, Send send);

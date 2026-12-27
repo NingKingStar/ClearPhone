@@ -7,6 +7,40 @@ final class PcPlaybackClock {
     private long lastInputNs;
     private boolean interacted;
 
+    // Correct by whole frame intervals. Chasing small audio or compositor jitter
+    // can straddle a refresh boundary and cause TextureView to merge frames.
+    static final class Cadence {
+        private final long intervalNs;
+        private long previousUs = -1, plannedNs, lastAdjustmentUs;
+        private int generation;
+
+        Cadence(int fps) {
+            intervalNs = 1_000_000_000L / Math.max(60, Math.min(144, fps));
+        }
+
+        long plan(long ptsUs, long arrivalNs, long desiredNs, int current) {
+            long stepUs = ptsUs - previousUs;
+            if (generation != current || previousUs < 0 || stepUs < 0 || stepUs > 150_000) {
+                long delay = Math.max(0, desiredNs - arrivalNs);
+                plannedNs = arrivalNs + (delay + intervalNs / 2) / intervalNs * intervalNs;
+                lastAdjustmentUs = ptsUs;
+            } else if (stepUs > 0) {
+                plannedNs += stepUs * 1000;
+                long error = desiredNs - plannedNs;
+                // Leave headroom around each boundary to avoid alternating between two phases.
+                if (Math.abs(error) > intervalNs * 3 / 4 && ptsUs - lastAdjustmentUs >= 100_000) {
+                    plannedNs += Math.round((double)error / intervalNs) * intervalNs;
+                    lastAdjustmentUs = ptsUs;
+                }
+            }
+            previousUs = ptsUs;
+            generation = current;
+            return plannedNs;
+        }
+    }
+
+    private int generation;
+
     synchronized void interaction(long nowNs) {
         lastInputNs = nowNs;
         interacted = true;
@@ -21,7 +55,8 @@ final class PcPlaybackClock {
             long error = playNs - predicted;
             if (Math.abs(error) <= 30_000_000L)
                 playNs = predicted + error / 4;
-        }
+        } else
+            generation++;
         sourceUs = ptsUs;
         localNs = playNs;
         sampledNs = nowNs;
@@ -29,7 +64,8 @@ final class PcPlaybackClock {
     }
 
     // Bound the total hold from arrival, even when the estimate changes during a wait.
-    synchronized long submitAt(long ptsUs, long arrivalNs, long nowNs, long decodeNs, boolean control) {
+    synchronized long submitAt(long ptsUs, long arrivalNs, long nowNs, long decodeNs, boolean control,
+                               Cadence cadence) {
         if (!valid || ptsUs < 0 || nowNs - sampledNs > 200_000_000L)
             return nowNs;
         long deltaUs = ptsUs - sourceUs;
@@ -43,7 +79,8 @@ final class PcPlaybackClock {
             budget = Math.min(budget, 8_000_000L + idle / 8);
         }
         long ceiling = arrivalNs + budget;
-        return Math.max(nowNs, Math.min(ceiling, localNs + deltaUs * 1000 - decodeNs));
+        long planned = cadence.plan(ptsUs, arrivalNs, localNs + deltaUs * 1000 - decodeNs, generation);
+        return Math.max(nowNs, Math.min(ceiling, planned));
     }
 
     synchronized void reset() {

@@ -8,6 +8,7 @@
 #include "MirrorSession.h"
 #include "Protocol.h"
 #include "PcMedia.h"
+#include "PcTimestamps.h"
 #include "PcInput.h"
 #include "PcPolicy.h"
 #include "VideoDecoder.h"
@@ -419,6 +420,8 @@ private slots:
     void pcBitrateRecovery();
     void pcPointer();
     void pcMicrophonePcm();
+    void pcCaptureTimes();
+    void pcEncoderTimes();
     void pairingCodes();
     void packetStream();
     void deviceStore();
@@ -456,6 +459,86 @@ private slots:
     void directEmulatorPolicy();
     void directRecentsOnDevice();
 };
+
+void ClearPhoneTests::pcCaptureTimes()
+{
+    constexpr qint64 ms = 10000, frequency = 24000000;
+    constexpr qint64 base = 5000 * ms, ticks = frequency * 5;
+    pc::DesktopTime video;
+    pc::LoopbackTime audio;
+    // One event, desktop acquired 3 ms later, PCM drained another 30 ms later.
+    const auto v = video.capture(ticks, 0, ticks + 72000, frequency);
+    const auto a = audio.capture(base, 480, base + 33 * ms, false, false);
+    QCOMPARE(v, base);
+    QCOMPARE(a, v);
+    QCOMPARE(pc::counter100ns(0, frequency), 0);
+    QCOMPARE(pc::counter100ns(ticks, 0), 0);
+    QCOMPARE(pc::counter100ns(frequency * 3600 * 24 * 365, frequency), 315360000000000LL);
+    QCOMPARE(video.capture(0, ticks + 240000, ticks + 288000, frequency), base + 10 * ms);
+    QCOMPARE(video.capture(0, 0, ticks + 480000, frequency), base + 20 * ms);
+    QCOMPARE(video.capture(ticks + frequency, 0, ticks + 720000, frequency), base + 30 * ms);
+    QCOMPARE(video.capture(ticks, 0, ticks + 960000, frequency), base + 40 * ms);
+
+    // Timestamp errors and out-of-range driver values use the previous packet end.
+    QCOMPARE(audio.capture(0, 480, base + 40 * ms, true, false), base + 10 * ms);
+    QCOMPARE(audio.capture(base + 999 * ms, 480, base + 40 * ms, false, false), base + 20 * ms);
+    QCOMPARE(audio.capture(1, 480, base + 40 * ms, false, false), base + 30 * ms);
+    QCOMPARE(audio.capture(base + 200 * ms, 480, base + 230 * ms, false, true), base + 200 * ms);
+    QCOMPARE(audio.capture(0, 240, base + 300 * ms, true, true), base + 295 * ms);
+    QCOMPARE(audio.capture(0, 480, base + 800 * ms, true, false), base + 790 * ms);
+    pc::LoopbackTime restarted;
+    QCOMPARE(restarted.capture(0, 480, base + 1000 * ms, true, false), base + 990 * ms);
+    QCOMPARE(restarted.capture(0, 480, base + 1000 * ms, true, false), base + 1000 * ms);
+    QCOMPARE(restarted.capture(0, 480, base + 1000 * ms, true, false), base + 1010 * ms);
+    QCOMPARE(restarted.capture(base + 1020 * ms, 1440, base + 1060 * ms, false, false), base + 1020 * ms);
+    QCOMPARE(restarted.capture(base + 1030 * ms, 480, base + 1060 * ms, false, false), base + 1050 * ms);
+    for (int i = 0; i <= 20; ++i)
+        QCOMPARE(restarted.capture(0, 480, base + 1060 * ms, true, false), base + (1060 + i * 10) * ms);
+    QCOMPARE(restarted.capture(0, 480, base + 1060 * ms, true, false), 0);
+    QCOMPARE(restarted.capture(base + 1400 * ms, 480, base + 1412 * ms, false, true), base + 1400 * ms);
+
+    const QByteArray pcm = QByteArray(480 * 4, 'a') + QByteArray(480 * 4, 'b') + QByteArray(240 * 4, 'c');
+    QList<quint64> stamps;
+    QByteArray joined;
+    const auto collect = [&](char tag, const QByteArray &packet) {
+        if (tag != 'A' || packet.size() <= 8 || packet.size() > 1928)
+            return false;
+        stamps.append(qFromBigEndian<quint64>(packet.constData()));
+        joined += packet.mid(8);
+        return true;
+    };
+    QVERIFY(pc::sendPcm(a, pcm, 1200, collect));
+    QCOMPARE(stamps, QList<quint64>({5000, 5010, 5020}));
+    QCOMPARE(joined, pcm);
+    joined.clear();
+    QVERIFY(pc::sendPcm(a, {}, 480, collect));
+    QCOMPARE(joined, QByteArray(1920, 0));
+    QVERIFY(!pc::sendPcm(a, "bad", 480, collect));
+}
+
+void ClearPhoneTests::pcEncoderTimes()
+{
+    pc::EncoderTimes pending;
+    QVERIFY(!pending.submit(0));
+    // Receiving several delayed packets after the third submit must preserve each source time.
+    for (int i = 0; i < 3; ++i)
+        QCOMPARE(pending.submit(50000000 + i * 160000).value(), i);
+    QCOMPARE(pending.take(1, 0).value(), 50160000);
+    QCOMPARE(pending.take(-1, 0).value(), 50000000);
+    QCOMPARE(pending.take(-1, -1).value(), 50320000);
+    QVERIFY(!pending.take(2, 2));
+    for (int i = 0; i < 64; ++i)
+        QVERIFY(pending.submit(60000000 + i * 160000));
+    QVERIFY(!pending.submit(80000000));
+    QVERIFY(!pending.take(999, -1));
+    pc::EncoderTimes reconfigured;
+    QVERIFY(!reconfigured.take(0, 0));
+    QCOMPARE(reconfigured.submit(90000000).value(), 0);
+    const auto stamp = reconfigured.take(0, 0).value();
+    const auto wire = pc::mediaPayload(stamp, "test", 4);
+    QCOMPARE(qFromBigEndian<quint64>(wire.constData()), quint64(9000));
+    QCOMPARE(wire.mid(8), "test");
+}
 
 void ClearPhoneTests::pcMicrophonePcm()
 {
@@ -2877,6 +2960,7 @@ void ClearPhoneTests::liveAudioSwitch()
     QFile portFile(file);
     QVERIFY(portFile.open(QIODevice::ReadOnly));
     const auto port = portFile.readAll().toUShort();
+    portFile.close();
     QVERIFY(port > 0);
     QTcpSocket stream;
     QTRY_VERIFY_WITH_TIMEOUT(([&] {

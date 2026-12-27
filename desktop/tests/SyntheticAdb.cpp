@@ -1,6 +1,7 @@
 #include <windows.h>
 #include <cstdio>
 #include <cstring>
+#include <string>
 
 // Replay only. No device discovery, shell execution or port forwarding.
 int main(int argc, char **argv)
@@ -124,7 +125,9 @@ int main(int argc, char **argv)
         for (int i = 1; i < argc; ++i) {
             if (!strcmp(argv[i], "reverse") && i + 2 < argc && !strncmp(argv[i + 2], "tcp:", 4)) {
                 FILE *output = nullptr;
-                if (_wfopen_s(&output, portFile, L"w"))
+                // reverse can be repeated while scrcpy searches for a free port.
+                // Publish only the final value once it launches the device server.
+                if (_wfopen_s(&output, (std::wstring(portFile) + L".pending").c_str(), L"w"))
                     return 1;
                 fputs(argv[i + 2] + 4, output);
                 fclose(output);
@@ -142,6 +145,11 @@ int main(int argc, char **argv)
             const auto stop = OpenEventW(SYNCHRONIZE, FALSE, name);
             if (!stop)
                 return 1;
+            if (portFile[0] && !MoveFileExW((std::wstring(portFile) + L".pending").c_str(), portFile,
+                                           MOVEFILE_REPLACE_EXISTING)) {
+                CloseHandle(stop);
+                return 1;
+            }
             WaitForSingleObject(stop, 30000);
             CloseHandle(stop);
         }
