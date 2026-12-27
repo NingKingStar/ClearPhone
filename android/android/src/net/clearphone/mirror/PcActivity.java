@@ -462,12 +462,21 @@ public final class PcActivity extends Activity {
         getPreferences(0).edit().remove("pcAdmin." + id).apply();
     }
     void join(String code) {
+        join(code, false);
+    }
+    private boolean retryInForeground() {
+        return resumed && !choosing && hasWindowFocus() && !isFinishing();
+    }
+    private void join(String code, boolean automatic) {
         if (link != null)
             return;
+        if (automatic)
+            ++scans;
+        else
+            clearRetry();
         video.setAlpha(0.01f);
         touch.reset();
         touch.cursor(-1, -1);
-        ++scans;
         stage.setVisibility(View.VISIBLE);
         immersive();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -485,6 +494,11 @@ public final class PcActivity extends Activity {
             public void run() {
                 if (id != scans || isFinishing())
                     return;
+                // The activity can pause after the timer fires but before the surface is ready.
+                if (automatic && !retryInForeground()) {
+                    stop("重连已取消，请重新连接");
+                    return;
+                }
                 if (!video.isAvailable()) {
                     video.postDelayed(this, 60);
                     return;
@@ -619,11 +633,11 @@ public final class PcActivity extends Activity {
         String host = cause == PcRetry.Disconnect.TRUSTED ? link.host : retryHost;
         int tried = attempts;
         stop(reason);
-        if (!cause.mayRetry(tried))
+        if (!cause.mayRetry(tried) || choosing || !resumed || isFinishing())
             return;
         attempts = tried;
         long delay = PcRetry.delayMs(attempts);
-        if (resumed && delay > 0) {
+        if (delay > 0) {
             int id = scans;
             retryHost = host;
             attempts++;
@@ -632,14 +646,12 @@ public final class PcActivity extends Activity {
             root.postDelayed(() -> {
                 if (scans != id || link != null)
                     return;
-                // A file picker can keep the activity stopped without ending the session.
-                // Do not leave the only retry timer spent or connect behind a dialog.
-                if (!resumed || choosing || !hasWindowFocus()) {
+                if (!retryInForeground()) {
                     clearRetry();
                     message("重连已取消，请重新连接");
                     return;
                 }
-                join(code);
+                join(code, true);
             }, delay);
         } else if (attempts > 0) {
             attempts = 0;
@@ -801,6 +813,10 @@ public final class PcActivity extends Activity {
         toast("映射已保存");
     }
     void choose(int id, boolean create, String title) {
+        // Opening a picker ends a pending retry even if the user returns before
+        // its deadline. An established link may still have a nonzero retry count.
+        if (link == null && attempts > 0)
+            stop("重连已取消，请重新连接");
         choosing = true;
         Intent intent = new Intent(create ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT);
         intent.setType(id >= 4 ? "text/plain" : "application/octet-stream");

@@ -976,8 +976,71 @@ public final class PcGestureTest extends Instrumentation {
                 pending.run();
             check(ui.scans == generation && ui.link == null && !ui.cancelRetry.isShown() &&
                   ui.attempts == 0, "cancel invalidates delayed reconnect");
+            exerciseRetryBoundaries(scheduled);
         } finally {
             ui.root = root;
+        }
+    }
+    private void exerciseRetryBoundaries(List<Runnable> scheduled) {
+        scheduled.clear();
+        String id = "test-host";
+        ui.getSharedPreferences("pc-hosts", 0).edit().putString(id, "test").apply();
+        ui.getPreferences(0).edit().putBoolean("pcAdmin." + id, true).apply();
+        ui.link = new PcLink(ui, null, "", new JSONObject());
+        ui.link.host = id;
+        ui.disconnected("掉线", PcRetry.Disconnect.TRUSTED);
+        ui.forgetHost("other-host");
+        check(ui.attempts == 1 && scheduled.size() == 1, "different host leaves timer intact");
+        ui.link = new PcLink(ui, null, "", new JSONObject());
+        ui.disconnected("超时", PcRetry.Disconnect.CONNECT_FAILED);
+        check(ui.attempts == 2 && scheduled.size() == 2, "preserve host during transport failure");
+        ui.forgetHost(id);
+        for (Runnable pending : scheduled)
+            pending.run();
+        check(!ui.getSharedPreferences("pc-hosts", 0).contains(id) &&
+              !ui.getPreferences(0).contains("pcAdmin." + id) &&
+              ui.attempts == 0 && !ui.cancelRetry.isShown() && ui.nearby.isShown() &&
+              ui.link == null && !ui.stage.isShown(), "forget invalidates all timers for that host");
+
+        scheduled.clear();
+        TextureView video = ui.video;
+        List<Runnable> posted = new ArrayList<>();
+        try {
+            ui.choosing = true;
+            ui.link = new PcLink(ui, null, "", new JSONObject());
+            ui.disconnected("掉线", PcRetry.Disconnect.TRUSTED);
+            check(scheduled.isEmpty() && ui.attempts == 0, "disconnect while opening picker");
+            ui.choosing = false;
+            ui.link = new PcLink(ui, null, "", new JSONObject());
+            ui.disconnected("掉线", PcRetry.Disconnect.TRUSTED);
+            ui.resumed = false;
+            scheduled.get(0).run();
+            ui.resumed = true;
+            scheduled.get(0).run();
+            check(ui.attempts == 0 && ui.nearby.isShown() && !ui.cancelRetry.isShown() &&
+                  !ui.stage.isShown(), "timer expires during pause");
+
+            // Pause after the timer fires, but before the posted surface check.
+            ui.video = new TextureView(ui) {
+                @Override public boolean post(Runnable action) { return posted.add(action); }
+                @Override public boolean postDelayed(Runnable action, long delay) { return posted.add(action); }
+            };
+            ui.video.setLayoutParams(new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+            ui.link = new PcLink(ui, null, "", new JSONObject());
+            ui.disconnected("掉线", PcRetry.Disconnect.TRUSTED);
+            scheduled.get(1).run();
+            check(posted.size() == 1 && ui.stage.isShown(), "retry waiting for video surface");
+            ui.resumed = false;
+            posted.get(0).run();
+            ui.resumed = true;
+            posted.get(0).run();
+            check(posted.size() == 1 && !ui.stage.isShown() && ui.nearby.isShown() &&
+                  !ui.cancelRetry.isShown() && ui.link == null && ui.attempts == 0,
+                  "pause invalidates queued surface check");
+        } finally {
+            ui.choosing = false;
+            ui.resumed = true;
+            ui.video = video;
         }
     }
     private void exerciseScreenRefusal(PcLink link, List<String> notices) throws Exception {

@@ -14,9 +14,13 @@ try {
     Copy-Item -LiteralPath "$root/android" -Destination "$work/android" -Recurse
     Copy-Item -LiteralPath "$root/build-android.ps1" -Destination $work
     Copy-Item -LiteralPath "$PSScriptRoot/PcGestureTest.java" -Destination "$work/android/src"
+    Copy-Item -LiteralPath "$PSScriptRoot/PcPickerTest.java" -Destination "$work/android/src"
     $manifest = "$work/android/AndroidManifest.xml"
     $test = '<instrumentation android:name="net.clearphone.mirror.PcGestureTest" android:targetPackage="net.clearphone.pcprobe2"/>'
-    $xml = [IO.File]::ReadAllText($manifest).Replace('</manifest>', "$test</manifest>")
+    $test += '<instrumentation android:name="net.clearphone.mirror.PcPickerTest" android:targetPackage="net.clearphone.pcprobe2"/>'
+    $picker = '<activity android:name="net.clearphone.mirror.PcPickerTest$Picker" android:exported="false"/>'
+    $picker += '<provider android:name="net.clearphone.mirror.PcPickerTest$Documents" android:authorities="net.clearphone.pcprobe2.test" android:exported="false"/>'
+    $xml = [IO.File]::ReadAllText($manifest).Replace('</application>', "$picker</application>").Replace('</manifest>', "$test</manifest>")
     [IO.File]::WriteAllText($manifest, $xml, [Text.UTF8Encoding]::new($false))
     $env:CLEARPHONE_GESTURE_TEST_PASS = [guid]::NewGuid().ToString('N')
     & keytool -genkeypair -alias gestures -keyalg RSA -storepass:env CLEARPHONE_GESTURE_TEST_PASS `
