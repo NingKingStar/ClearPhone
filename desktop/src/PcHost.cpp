@@ -3,6 +3,7 @@
 #include "PcInput.h"
 #include "PcPolicy.h"
 #include "PcMedia.h"
+#include "PcTimestamps.h"
 #include "Protocol.h"
 #include "QrImageProvider.h"
 #include "WindowHotkey.h"
@@ -71,6 +72,8 @@ struct PcHost::State {
     int high = 0, low = 0;
     int generation = 0;
     std::atomic<int> queued = 0;
+    // Reconfiguration replaces the capture thread, but the phone keeps playing this session.
+    pc::LoopbackTime audioTimeline;
     std::jthread video, audio;
     std::unique_ptr<pc::Input> input;
     std::unique_ptr<QAudioSink> mic;
@@ -303,6 +306,7 @@ struct PcHost::State {
         micSink = nullptr;
         setCurtain(false);
         audio = std::jthread();
+        audioTimeline = {};
         video = std::jthread();
         cursorTimer.stop();
         syncText = false;
@@ -550,7 +554,8 @@ struct PcHost::State {
         try {
             video = std::jthread(pc::video, screens[target.screen], p, send);
             if (request["audio"].toBool())
-                audio = std::jthread(pc::audio, writable && request["mute"].toBool(), send);
+                audio = std::jthread(pc::audio, writable && request["mute"].toBool(), send,
+                                     std::ref(audioTimeline));
         } catch (const std::system_error &) {
             end("无法启动串流线程");
             return false;

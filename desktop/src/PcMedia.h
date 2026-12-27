@@ -20,7 +20,8 @@ struct Profile {
 // V and A payloads already start with the source time in big-endian milliseconds.
 using Send = std::function<bool(char, QByteArray)>;
 void video(std::stop_token stop, Display screen, Profile quality, Send send);
-void audio(std::stop_token stop, bool mute, Send send);
+class LoopbackTime;
+void audio(std::stop_token stop, bool mute, Send send, LoopbackTime &timeline);
 QByteArray microphonePcm(const QByteArray &mono, const QAudioFormat &output);
 bool unlocked();
 } // namespace pc

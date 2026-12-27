@@ -603,14 +603,15 @@ public final class PcActivity extends Activity {
         if (syncing)
             clipListener.onPrimaryClipChanged();
     }
-    void disconnected(String reason, boolean retry) {
+    void disconnected(String reason, PcRetry.Disconnect cause) {
         String code = link.offer;
-        boolean reconnect = retry || attempts > 0;
         int tried = attempts;
         stop(reason);
+        if (!cause.mayRetry(tried))
+            return;
         attempts = tried;
         long delay = PcRetry.delayMs(attempts);
-        if (resumed && reconnect && delay > 0) {
+        if (resumed && delay > 0) {
             int id = scans;
             attempts++;
             message("连接中断，尝试可信重连…");

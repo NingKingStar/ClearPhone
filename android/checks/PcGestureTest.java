@@ -878,7 +878,7 @@ public final class PcGestureTest extends Instrumentation {
         View host = new View(ui);
         ui.nearby.removeAllViews();
         ui.nearby.addView(host);
-        ui.disconnected("掉线", true);
+        ui.disconnected("掉线", PcRetry.Disconnect.TRUSTED);
         check(ui.cancelRetry.isShown() && !ui.nearby.isShown() && ui.attempts == 1,
               "only offer cancel while waiting");
         PcLink resumed = new PcLink(ui, null, "", new JSONObject());
@@ -893,7 +893,7 @@ public final class PcGestureTest extends Instrumentation {
               ui.attempts == 0, "manual disconnect restores the previous host");
         ui.link = new PcLink(ui, null, "", new JSONObject());
         ui.attempts = 3;
-        ui.disconnected("超时", false);
+        ui.disconnected("超时", PcRetry.Disconnect.CONNECT_FAILED);
         check(!ui.cancelRetry.isShown() && ui.nearby.getChildCount() == 0 && ui.attempts == 0,
               "exhausted retries clear unavailable hosts");
         exerciseRetryBudget();
@@ -923,10 +923,34 @@ public final class PcGestureTest extends Instrumentation {
                         ui.size(1280, 720, 60);
                         check(ui.attempts == i, "reconfiguration preserves backoff");
                     }
-                    ui.disconnected("断开", configured || i == 0);
+                    boolean granted = configured || i == 0;
+                    ui.disconnected("断开", PcRetry.interrupted(granted, granted, granted,
+                                                              new java.net.SocketTimeoutException()));
                 }
                 check(delays.equals(Arrays.asList(1000L, 2000L, 4000L)) &&
                       !ui.cancelRetry.isShown() && ui.attempts == 0, "bounded retry schedule");
+            }
+            for (boolean grantedOnce : new boolean[]{false, true}) {
+                delays.clear();
+                scheduled.clear();
+                ui.link = new PcLink(ui, null, "", new JSONObject());
+                ui.disconnected("掉线", PcRetry.Disconnect.TRUSTED);
+                check(ui.attempts == 1, "pending trusted reconnect");
+                PcLink retry = new PcLink(ui, null, "", new JSONObject());
+                ui.link = retry;
+                if (grantedOnce) {
+                    ui.connected(retry);
+                    ui.size(1920, 1080, 60);
+                    check(ui.attempts == 1, "one-time grant failed before stable playback");
+                }
+                String reason = grantedOnce ? "单次授权断开" : "电脑拒绝";
+                ui.disconnected(reason, PcRetry.interrupted(true, grantedOnce, false, new java.io.EOFException()));
+                int generation = ui.scans;
+                for (Runnable pending : scheduled)
+                    pending.run();
+                check(delays.equals(Arrays.asList(1000L)) && ui.scans == generation && ui.link == null &&
+                      !ui.cancelRetry.isShown() && ui.attempts == 0 && reason.contentEquals(ui.status.getText()),
+                      "refusal and one-time grants stop the old retry chain");
             }
             PcLink recovered = new PcLink(ui, null, "", new JSONObject());
             ui.link = recovered;
@@ -944,7 +968,7 @@ public final class PcGestureTest extends Instrumentation {
             recovered.playback.releasedFrame();
             recovered.textureUpdated(0, 2_200_000_000L);
             check(ui.attempts == 0, "stable video restores retries");
-            ui.disconnected("再次断开", true);
+            ui.disconnected("再次断开", PcRetry.Disconnect.TRUSTED);
             check(ui.attempts == 1 && delays.get(delays.size() - 1) == 1000L, "fresh backoff");
             ui.cancelRetry.performClick();
             int generation = ui.scans;

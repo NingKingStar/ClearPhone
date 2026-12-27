@@ -255,6 +255,8 @@ final class PcLink {
     }
     void run() {
         String reason = "连接被拒绝或已断开";
+        boolean requested = false;
+        Exception failure = null;
         try {
             ReversePair target = ReversePair.pc(offer);
             LanDiscovery.Wifi wifi = LanDiscovery.wifi(ui);
@@ -276,6 +278,8 @@ final class PcLink {
                     DataInputStream in =
                         new DataInputStream(new BufferedInputStream(tls.getInputStream(), 65536));
                     JSONObject challenge = object(read(in));
+                    // login sends the request. A refusal may close TLS without an approval frame.
+                    requested = true;
                     String check = login(challenge, out, target);
                     tls.setSoTimeout(33000);
                     Runnable prompt = () -> ui.message("请在电脑核对确认码  " + check);
@@ -318,6 +322,7 @@ final class PcLink {
                 }
             }
         } catch (Exception e) {
+            failure = e;
             android.util.Log.w("PcLink", e.getClass().getSimpleName() + " " + e.getMessage());
             if (e instanceof GeneralSecurityException)
                 reason = "电脑身份校验失败";
@@ -334,9 +339,10 @@ final class PcLink {
             stopDecoder();
             surface.release();
             String text = reason;
+            PcRetry.Disconnect cause = PcRetry.interrupted(requested, active, remembered, failure);
             ui.runOnUiThread(() -> {
                 if (ui.link == this)
-                    ui.disconnected(text, active && remembered);
+                    ui.disconnected(text, cause);
             });
         }
     }

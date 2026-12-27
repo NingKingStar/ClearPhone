@@ -375,13 +375,15 @@ void video(std::stop_token stop, Display screen, Profile quality, Send send) {
     }
 }
 
-bool sendPcm(qint64 first100ns, const QByteArray &pcm, quint32 frames, const Send &send) {
-    if (first100ns <= 0 || (!pcm.isEmpty() && pcm.size() != qint64(frames) * 4))
+bool sendPcm(qint64 first100ns, const QByteArray &pcm, quint32 frames, const Send &send, quint32 skip) {
+    if (first100ns <= 0 || skip >= frames || (!pcm.isEmpty() && pcm.size() != qint64(frames) * 4))
         return false;
+    // first100ns already identifies the first retained sample.
+    frames -= skip;
     // Bound a burst from the capture client. Stamp each slice at its own first sample.
     for (quint32 offset = 0; offset < frames;) {
         const auto count = qMin<quint32>(480, frames - offset);
-        const char *samples = pcm.isEmpty() ? nullptr : pcm.constData() + qsizetype(offset) * 4;
+        const char *samples = pcm.isEmpty() ? nullptr : pcm.constData() + qsizetype(skip + offset) * 4;
         if (!send('A', mediaPayload(first100ns + LoopbackTime::span(offset), samples, count * 4)))
             return false;
         offset += count;
@@ -391,7 +393,7 @@ bool sendPcm(qint64 first100ns, const QByteArray &pcm, quint32 frames, const Sen
 
 // WASAPI shared mode converts the mix to stereo PCM. Mute only this endpoint,
 // and undo our own change on every exit, including an encoder failure.
-void audio(std::stop_token stop, bool mute, Send send) {
+void audio(std::stop_token stop, bool mute, Send send, LoopbackTime &timeline) {
     HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     auto done = qScopeGuard([&] {
         if (SUCCEEDED(hr))
@@ -428,7 +430,7 @@ void audio(std::stop_token stop, bool mute, Send send) {
             volume->SetMute(FALSE, nullptr);
     });
     const auto frequency = performanceFrequency();
-    LoopbackTime timeline;
+    timeline.restart();
     while (!stop.stop_requested()) {
         BYTE *data = nullptr;
         UINT32 n = 0;
@@ -447,16 +449,16 @@ void audio(std::stop_token stop, bool mute, Send send) {
         const auto stamp = timeline.capture(first, n, read, flags & AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR,
                                             flags & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY);
         const bool silent = flags & AUDCLNT_BUFFERFLAGS_SILENT;
-        const QByteArray pcm = silent ? QByteArray() : QByteArray(reinterpret_cast<char *>(data), n * 4);
+        const QByteArray pcm = silent || !stamp ? QByteArray() : QByteArray(reinterpret_cast<char *>(data), n * 4);
         if (FAILED(capture->ReleaseBuffer(n))) {
             send('E', "无法释放声音缓冲区");
             return;
         }
         if (!stamp) {
-            qWarning("PC audio: dropped a packet without a usable capture time");
+            qWarning("PC audio: dropped an overlapping or untimed capture packet");
             continue;
         }
-        if (!sendPcm(stamp, pcm, n, send))
+        if (!sendPcm(stamp, pcm, n, send, timeline.skippedFrames()))
             return;
     }
 }

@@ -421,6 +421,7 @@ private slots:
     void pcPointer();
     void pcMicrophonePcm();
     void pcCaptureTimes();
+    void pcLoopbackRecovery();
     void pcEncoderTimes();
     void pairingCodes();
     void packetStream();
@@ -491,7 +492,9 @@ void ClearPhoneTests::pcCaptureTimes()
     QCOMPARE(restarted.capture(0, 480, base + 1000 * ms, true, false), base + 1000 * ms);
     QCOMPARE(restarted.capture(0, 480, base + 1000 * ms, true, false), base + 1010 * ms);
     QCOMPARE(restarted.capture(base + 1020 * ms, 1440, base + 1060 * ms, false, false), base + 1020 * ms);
-    QCOMPARE(restarted.capture(base + 1030 * ms, 480, base + 1060 * ms, false, false), base + 1050 * ms);
+    // A valid packet entirely inside the previous batch must not extend the timeline.
+    QCOMPARE(restarted.capture(base + 1030 * ms, 480, base + 1060 * ms, false, false), 0);
+    QCOMPARE(restarted.capture(0, 480, base + 1060 * ms, true, false), base + 1050 * ms);
     for (int i = 0; i <= 20; ++i)
         QCOMPARE(restarted.capture(0, 480, base + 1060 * ms, true, false), base + (1060 + i * 10) * ms);
     QCOMPARE(restarted.capture(0, 480, base + 1060 * ms, true, false), 0);
@@ -514,6 +517,77 @@ void ClearPhoneTests::pcCaptureTimes()
     QVERIFY(pc::sendPcm(a, {}, 480, collect));
     QCOMPARE(joined, QByteArray(1920, 0));
     QVERIFY(!pc::sendPcm(a, "bad", 480, collect));
+}
+
+void ClearPhoneTests::pcLoopbackRecovery()
+{
+    constexpr qint64 ms = 10000, base = 5000;
+    for (int step : {30, 10}) {
+        const quint32 frames = step * 48;
+        for (int mode : {0, 1, 2}) {
+            pc::LoopbackTime time;
+            if (mode) {
+                QCOMPARE(time.capture((base - 80) * ms, 480, base * ms, false, false), (base - 80) * ms);
+                if (mode == 1)
+                    time.restart();
+            }
+            // The first read trails capture by 60 ms. The 10 ms case then catches up.
+            int dropped = 0;
+            qint64 wire = base + 60 - step;
+            int count = step == 30 ? 200 : 601;
+            for (int i = 0; i < count; ++i) {
+                const qint64 source = base + step * i;
+                const auto read = step == 30 ? source + 60 : qMax(base + 60, source + 10);
+                const auto stamp = time.capture(source * ms, frames, read * ms, i == 0, mode == 2 && i == 0);
+                if (i && source < base + 60) {
+                    QCOMPARE(stamp, 0);
+                    ++dropped;
+                    continue;
+                }
+                QCOMPARE(stamp, (i ? source : base + 60 - step) * ms);
+                QCOMPARE(time.skippedFrames(), 0u);
+                QVERIFY(pc::sendPcm(stamp, {}, frames, [&](char tag, const QByteArray &packet) {
+                    const auto pts = qFromBigEndian<quint64>(packet.constData());
+                    if (tag != 'A' || packet.size() != 1928 || pts != quint64(wire))
+                        return false;
+                    wire += 10;
+                    return true;
+                }, time.skippedFrames()));
+            }
+            QCOMPARE(dropped, step == 30 ? 1 : 5);
+            QCOMPARE(wire, base + count * step);
+        }
+    }
+    pc::LoopbackTime time;
+    QCOMPARE(time.capture(0, 1440, 5060 * ms, true, false), 5030 * ms);
+    // Keep the 20 ms suffix of a 25 ms packet, including when it contains silence.
+    const auto stamp = time.capture(5055 * ms, 1200, 5100 * ms, false, false);
+    QCOMPARE(stamp, 5060 * ms);
+    QCOMPARE(time.skippedFrames(), 240u);
+    const auto samples = QByteArray(960, 'x') + QByteArray(1920, 'a') + QByteArray(1920, 'b');
+    for (bool silent : {false, true}) {
+        QByteArray received;
+        QList<quint64> times;
+        QVERIFY(pc::sendPcm(stamp, silent ? QByteArray() : samples, 1200, [&](char tag, const QByteArray &p) {
+            times.append(qFromBigEndian<quint64>(p.constData()));
+            received += p.mid(8);
+            return tag == 'A';
+        }, time.skippedFrames()));
+        QCOMPARE(times, QList<quint64>({5060, 5070}));
+        QCOMPARE(received, silent ? QByteArray(3840, 0) : samples.mid(960));
+    }
+    QCOMPARE(time.capture(5080 * ms, 480, 5100 * ms, false, false), 5080 * ms);
+    QCOMPARE(time.capture(5090 * ms - 3, 480, 5100 * ms, false, false), 5090 * ms - 3);
+    QCOMPARE(time.skippedFrames(), 0u);
+    // A restart must not let a stale driver timestamp roll back this session.
+    time.restart();
+    QCOMPARE(time.capture(5040 * ms, 480, 5100 * ms, false, false), 0);
+    QCOMPARE(time.capture(5040 * ms, 480, 5100 * ms, false, true), 0);
+    QCOMPARE(time.capture(0, 480, 5140 * ms, true, false), 5130 * ms);
+    QCOMPARE(time.capture(5140 * ms - 209, 480, 5160 * ms, false, false), 5140 * ms - 209 + 416);
+    QCOMPARE(time.skippedFrames(), 2u);
+    QCOMPARE(time.capture(5150 * ms, 480, 5170 * ms, false, false), 5150 * ms);
+    QCOMPARE(time.skippedFrames(), 0u);
 }
 
 void ClearPhoneTests::pcEncoderTimes()

@@ -73,35 +73,50 @@ public:
 
 class LoopbackTime {
     qint64 next = 0;
-    qint64 lastSlice = 0;
+    bool estimated = false;
+    bool predict = false;
+    quint32 skipped = 0;
 
 public:
     static qint64 span(quint32 frames) { return qint64(frames) * 10'000'000 / 48000; }
+    quint32 skippedFrames() const { return skipped; }
+    void restart() { predict = false; }
 
     qint64 capture(quint64 first, quint32 frames, qint64 read, bool invalid, bool discontinuity) {
+        skipped = 0;
+        if (discontinuity)
+            restart();
         if (!frames || read <= 0)
             return 0;
         const auto duration = span(frames);
-        if (discontinuity)
-            next = lastSlice = 0;
-        qint64 start;
-        if (!invalid && first <= quint64(read) && recentCapture(qint64(first), read) &&
-            qint64(first) > lastSlice) {
-            start = qint64(first);
-        } else if (next > 0 && next >= read - 2'000'000 && next <= read + 2'000'000) {
-            // With no valid first anchor, a burst can temporarily run ahead of
-            // the read clock. Limit extrapolation to one WASAPI buffer (200 ms).
-            start = next;
-        } else {
-            start = read - duration;
-            if (start <= lastSlice)
+        const bool measured = !invalid && first <= quint64(read) && recentCapture(qint64(first), read);
+        // A discontinuity invalidates extrapolation, not the end of PCM already sent.
+        const bool adjacent = predict && next >= read - 2'000'000 && next <= read + 2'000'000;
+        const auto start = measured ? qint64(first) : (adjacent ? next : read - duration);
+        if (start <= 0)
+            return 0;
+
+        // An estimate made while draining a backlog can lead the real clock.
+        // Never advance the output boundary on a covered packet. Once the
+        // measured stream crosses it, send only the new samples at their own PTS.
+        if (start < next) {
+            if (start + duration <= next)
                 return 0;
+            const auto overlap = next - start;
+            // Continuous measured packets can jitter by a fraction of a sample.
+            if (estimated || !measured || !predict || overlap > span(1)) {
+                skipped = quint32((overlap * 48000 + 9'999'999) / 10'000'000);
+                if (skipped >= frames)
+                    return 0;
+            }
         }
         next = start + duration;
-        lastSlice = start + span((frames - 1) / 480 * 480);
-        return start;
+        estimated = !measured;
+        predict = true;
+        return start + span(skipped);
     }
 };
 
-bool sendPcm(qint64 first100ns, const QByteArray &pcm, quint32 frames, const Send &send);
+bool sendPcm(qint64 first100ns, const QByteArray &pcm, quint32 frames, const Send &send,
+             quint32 skip = 0);
 } // namespace pc
