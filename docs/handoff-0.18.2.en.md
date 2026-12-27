@@ -8,21 +8,34 @@ This development snapshot provides Windows 0.18.2 x64 and Android 0.14.1 (20) fo
 
 1. Download the required assets and checksum list from the same release. Check each file with `Get-FileHash -Algorithm SHA256 path-to-file`.
 2. To run the apps, extract the entire Windows ZIP and install the signed APK on the phone. Keep existing app data. Pair a new PC separately. Grants and device keys do not migrate.
-3. To develop, clone the repository starting at `v0.18.2`. For offline use, transfer `ClearPhone-History-0.18.2.bundle` to restore this development branch and its reachable history. Choose one of these two methods.
+3. To develop, clone the repository starting at `v0.18.2`. For offline use, transfer `ClearPhone-History-0.18.2.bundle` to restore this development branch and its reachable history. Choose one of these two methods. The setting `--config core.autocrlf=input` applies only to the new clone and preserves the LF endings stored in Git.
 
 ```powershell
-git clone -b v0.18.2 https://github.com/NingKingStar/ClearPhone.git ClearPhone
+git clone --config core.autocrlf=input -b v0.18.2 https://github.com/NingKingStar/ClearPhone.git ClearPhone
 git -C ClearPhone switch -c continue-0.18.2
 ```
 
 ```powershell
-git clone -b kettu/clearphone-android-windows .\ClearPhone-History-0.18.2.bundle ClearPhone
+git clone --config core.autocrlf=input -b kettu/clearphone-android-windows .\ClearPhone-History-0.18.2.bundle ClearPhone
 git -C ClearPhone remote set-url origin https://github.com/NingKingStar/ClearPhone.git
 ```
 
+## Fix script line endings in the downloaded development ZIP
+
+The published `ClearPhone-Development-0.18.2.zip` uses CRLF in five `.sh` scripts and `android/gradlew`. Some shells report `Illegal option` at `set -eu`. Running the portable Windows package or APK requires no workaround.
+
+If you cloned from Git or the bundle using the commands above, keep the scripts from the clone. If you use the extracted source directly, run the following from the source root in Git Bash or on Linux with GNU sed. The first command converts only CRLF endings in these scripts to LF. The second runs the refresh policy test without a phone. An exit code of 0 indicates success.
+
+```bash
+sed -i 's/\r$//' android/build-android.sh android/checks/*.sh android/gradlew desktop/res/prepare-refresh.sh desktop/tests/refresh-policy.sh
+sh desktop/tests/refresh-policy.sh
+```
+
+Subsequent development commits use `.gitattributes` to keep these scripts in LF format. The existing `v0.18.2` tag and release assets remain unchanged.
+
 ## Build files
 
-`ClearPhone-Development-0.18.2.zip` includes all tracked files, matching FFmpeg headers, four MSVC import libraries and the license. Extract it directly if history is unnecessary. With a Git checkout, copy only `desktop/third_party/ffmpeg` from the development archive to the same location in the source tree. Then copy the complete `scrcpy` directory from the Windows runtime ZIP to the source root. Place `avcodec-63.dll`, `avutil-61.dll`, `swresample-7.dll` and `swscale-10.dll` from the runtime ZIP root in `desktop/third_party/ffmpeg/bin`.
+`ClearPhone-Development-0.18.2.zip` includes all tracked files at that release, matching FFmpeg headers, four MSVC import libraries and the license. With a Git checkout, copy only `desktop/third_party/ffmpeg` from the development archive to the same location in the source tree. Then copy the complete `scrcpy` directory from the Windows runtime ZIP to the source root. Place `avcodec-63.dll`, `avutil-61.dll`, `swresample-7.dll` and `swscale-10.dll` from the runtime ZIP root in `desktop/third_party/ffmpeg/bin`.
 
 Follow the repository and Android READMEs to install Qt, MSVC, CMake, the JDK and Android SDK. Initial builds may download dependencies. Android signing keys, personal settings, temporary device files and raw test logs are excluded. A locally built debug APK cannot update the production-signed app in place.
 
