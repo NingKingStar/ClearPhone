@@ -134,7 +134,8 @@ foreach ($file in 'README.md', 'README.en.md', 'LICENSE') {
 $licenseDir = Join-Path $resolvedStage 'licenses'
 $docsDir = Join-Path $resolvedStage 'docs'
 New-Item -ItemType Directory -Path $docsDir -Force | Out-Null
-foreach ($file in 'pc-control.md', 'pc-control.en.md', 'pc-mouse.png', 'direct-core.md', 'direct-core.en.md', 'direct-core.csv', 'direct-core-package.csv', 'direct-core-0.15.csv') {
+foreach ($file in 'pc-control.md', 'pc-control.en.md', 'pc-mouse.png', 'direct-core.md', 'direct-core.en.md', 'direct-core.csv', 'direct-core-package.csv', 'direct-core-0.15.csv',
+         'pc-acceptance-0.18.2.md', 'pc-acceptance-0.18.2.en.md', 'pc-capture-0.18.2.csv', 'handoff-0.18.2.md', 'handoff-0.18.2.en.md') {
     Copy-Item -LiteralPath (Join-Path $repoRoot "docs\$file") -Destination $docsDir
 }
 New-Item -ItemType Directory -Path $licenseDir -Force | Out-Null

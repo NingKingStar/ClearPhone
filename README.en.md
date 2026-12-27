@@ -2,6 +2,8 @@
 
 [Latest published Windows x64 package](https://github.com/NingKingStar/ClearPhone/releases/latest) · [中文](README.md) · [All releases](https://github.com/NingKingStar/ClearPhone/releases) · [Older Android 0.12.1 preview APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Android-0.12.1-preview.apk)
 
+**Development snapshot for other devices.** [Resume development](docs/handoff-0.18.2.en.md) · [Field results and open checks](docs/pc-acceptance-0.18.2.en.md). Full device acceptance is still pending.
+
 The ClearPhone 0.18.2 candidate uses Qt 6.8 Quick and C++20. Two-way requests require Android 0.13.0 or later. The older APK linked above lacks these features. In-place updates preserving data require the same package ID and signing key. Never publicly distribute debug-signed APKs.
 
 The desktop app has three connection modes.
@@ -163,7 +165,7 @@ Use `-QtDir` to select another Qt installation or `-SkipBuild` to reuse an exist
 
 ### Verification scope
 
-The **Android 0.14.1 (20) candidate** retains the production package ID and signing identity. On an isolated MuMu Android 12 instance we updated 0.14.0 (19) in place to the round eight candidate and then installed the round nine fix with the same version. All three installs launched and matched their APK hashes. The UID, first install time and data directory stayed the same. Individual preferences were not checked. Emulator tests covered the trusted retry limit, stopping automatic retries after a refusal or a one-time grant, and recovery from an invalid initial audio timestamp. Opening the mapping import or export picker while waiting cancels the retry. On return, reconnect manually from the nearby list. File selection remains available during a session. AV correction reduced the timing error for matched events. Some clips still showed merged frames and audio underruns. The daily phone was left on its previous build. Listening for continuity and measuring end-to-end latency remain pending.
+The **Android 0.14.1 (20) candidate** retains the production package ID and signing identity. On an isolated MuMu Android 12 instance we updated 0.14.0 (19) in place to the round eight candidate and then installed the round nine fix with the same version. All three installs launched and matched their APK hashes. The UID, first install time and data directory stayed the same. Individual preferences were not checked. Emulator tests covered the trusted retry limit, stopping automatic retries after a refusal or a one-time grant, and recovery from an invalid initial audio timestamp. Opening the mapping import or export picker while waiting cancels the retry. On return, reconnect manually from the nearby list. File selection remains available during a session. AV correction reduced the timing error for matched events. Some clips still showed merged frames and audio underruns. The PJZ110 was subsequently upgraded in place from 0.14.0 (19) to 0.14.1 (20). The user heard continuous audio for 10 seconds using the isolated Windows host module. Testing with the complete EXE and physical end-to-end timing remain open.
 
 With both current candidates, Windows distinguishes files queued for sending, received by the phone and saved on the phone. If the phone is busy, cancels or fails to save, finish any file operation on the phone and select the file again with **Send file** on Windows. Check the phone before resending after a disconnect or timeout, or when a peer lacks receipt support.
 
