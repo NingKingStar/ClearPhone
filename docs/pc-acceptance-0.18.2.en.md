@@ -2,11 +2,11 @@
 
 [中文](pc-acceptance-0.18.2.md) · [Per-run data](pc-capture-0.18.2.csv) · [Original verification table](pc-control.en.md)
 
-**2026-12-27. Release remains blocked.** These checks cover the Windows capture module and original mirroring recovery logic used in the round 13 candidate. The two current candidates still need a joint test on physical devices. The packages, checksum list, original verification table and desktop installation are unchanged.
+**2026-12-27. Release remains blocked.** Checks cover the round 13 Windows capture module, original mirroring recovery logic and a PC control connection using the signed APK on a physical phone. The Windows host module ran in a separate launcher for this connection. A joint test with the full candidate EXE remains open. The packages, checksum list, original verification table and desktop installation are unchanged.
 
 ## Versions checked
 
-Source commit `a2aa1f766c3056bcca27f7af51afb2b8207668b4`. Both packages in `dist/review-0.18.2-r13` passed SHA-256 and CRC checks. Both executables in the ZIP matched the corresponding Release build byte for byte. A read-only check found 0.14.0 (19) on the PJZ110. Its APK matched the retained public release by hash. No upgrade, uninstall or data reset took place this round.
+Source commit `a2aa1f766c3056bcca27f7af51afb2b8207668b4`. Both packages in `dist/review-0.18.2-r13` passed SHA-256 and CRC checks. Both executables in the ZIP matched the corresponding Release build byte for byte. The PJZ110 originally ran 0.14.0 (19), matching the retained public release by hash. After user approval, an in-place upgrade to 0.14.1 (20) yielded the installed APK hash listed below. The app ID, data directory and first installation time stayed unchanged. There was no uninstall or data reset. Individual preferences were not compared.
 
 | Candidate | SHA-256 |
 | --- | --- |
@@ -61,11 +61,21 @@ The same temporary instance also ran the hash-matched candidate APK. With the PC
 
 The unchanged directEmulatorPolicy test failed at direct control startup both before and after APK installation, before reaching the power takeover assertion. Independent Android content commands printed replies including live but exited with 139 or 135. Querying the system settings provider also returned 139. Logs showed a crash in the app_process shutdown thread. The controller still rejects nonzero exits. The temporary instance and test binaries were removed, leaving the original 4 instances intact. Evidence is in `desktop/build/r14sound`, `desktop/build/r14playback` and `desktop/build/r14signal`.
 
+## Short PC control test on the PJZ110
+
+The extracted Windows application launched, but the test tools could not open its host panel. An isolated launcher then linked `PcHost.cpp.obj` and related modules from the same Release build. The phone discovered the PC on a real LAN. The test program matched the connection source and both confirmation codes and granted control for this session only. The phone requested 1080p, a 60 FPS cap and fixed 16 Mbps with audio and PC mute enabled. Windows logged D3D11 NV12 capture. Actual frame rate was not measured.
+
+The PC played a 10-second sweep at 48 kHz in stereo PCM16 with a peak near −20 dBFS. Default output mute read 0 before connection and 1 at all 10 samples during playback. The phone app had an active 48 kHz audio track during playback. Windows logged one warning about a dropped overlapping or untimed capture packet during the session. The warning could not be tied to a particular part of the sound. Phone speaker output was not recorded. Listening continuity awaits confirmation. Physical end-to-end audiovisual offset was not measured.
+
+The phone received one sleep key event in the PC control page. Checks began about 1.1 seconds later. The phone reported Dozing, PC default output mute returned to 0 and the test process had only a listening TCP socket. The test host then closed. After wake, the phone showed “已停止后台连接” (background connection stopped). The temporary “Mute PC” selection was restored to off. This checks PC control disconnection on phone screen-off only. Secure lock timing, original phone mirroring recovery after lock, Windows locking and input release were not checked.
+
+The separate launcher, temporary identity, test tone and extracted copy were removed. The phone retains the signed in-place upgrade. Evidence in `desktop/build/r14listen` includes `installation.log`, `link2.log`, `link2.err`, `check.log`, `heard.log` and `restore.log`. Sleep-time power, mute and TCP states came from live command output.
+
 ## Field conditions and remaining work
 
 | Area | Evidence and gaps |
 | --- | --- |
-| Physical phone | When the PJZ110 is available, upgrade from 19 to 20 in place with user data retained and test with the candidate EXE. Continuous listening, physical end-to-end audiovisual timing, real wireless congestion, locked mirroring recovery, input in everyday apps, in-game multitouch and held inputs across locking still need field tests. |
+| Physical phone | A joint test with the full candidate EXE, listening continuity, physical end-to-end audiovisual timing, real wireless congestion, original mirroring recovery after lock, input in everyday apps, in-game multitouch and held inputs across locking still need field checks. |
 | Displays | DXGI and Windows each reported one active output. None of the 468 enumerated primary display modes reached 3840×2160. Virtual adapters provided no active extended display. Real monitor switching, source aspect changes, physical 4K, virtual displays and wireless second-screen use remain open. |
 | Peripherals and drivers | The signed ViGEmBus 1.17.333.0 was running. The portable ZIP contains no optional ViGEmClient.dll or driver installer files. All 4 XInput slots reported disconnected. No driver was installed, controller created or input injected. Physical keyboards, mice, gamepads and enhancements remain untested. |
 | Wake and power | The active wired link ran at 1 Gbps. The adapter was armed for wake with both magic packet and S5 wake properties set to 1. No wake packet was sent and the computer was not put to sleep. The prior MuMu power-key takeover failure still requires an environment with actual power-state transitions. |
