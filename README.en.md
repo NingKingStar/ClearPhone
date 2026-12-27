@@ -2,11 +2,11 @@
 
 [Latest published Windows x64 package](https://github.com/NingKingStar/ClearPhone/releases/latest) · [中文](README.md) · [All releases](https://github.com/NingKingStar/ClearPhone/releases) · [Older Android 0.12.1 preview APK](https://github.com/NingKingStar/ClearPhone/releases/download/v0.12.1-preview/ClearPhone-Android-0.12.1-preview.apk)
 
-ClearPhone 0.18.1 uses Qt 6.8 Quick and C++20. Two-way requests require Android 0.13.0. The older APK linked above lacks these features. In-place updates preserving data require the same package ID and signing key. Never publicly distribute debug-signed APKs.
+The ClearPhone 0.18.2 candidate uses Qt 6.8 Quick and C++20. Two-way requests require Android 0.13.0 or later. The older APK linked above lacks these features. In-place updates preserving data require the same package ID and signing key. Never publicly distribute debug-signed APKs.
 
 The desktop app has three connection modes.
 
-- **PC control** requires ClearPhone 0.14.0 for Android. Windows hosting is off by default. On first connection, compare the codes on both devices and choose **仅观看** (View only) or **允许操控** (Allow control) on the PC. Both devices remember the grant by default, so the same device can reconnect with the same permissions without another prompt. To confirm every connection, enable **每次连接前询问** (Ask every time) on Windows. Standard and administrator modes require separate grants. Switching from viewing to control requires fresh approval. Existing mirroring trust never grants control of the PC. See [setup, permissions and test limits](docs/pc-control.en.md).
+- **PC control** requires ClearPhone 0.14.0 or later for Android. The current Android candidate is 0.14.1 (version code 20). Windows hosting is off by default. On first connection, compare the codes on both devices and choose **仅观看** (View only) or **允许操控** (Allow control) on the PC. Both devices remember the grant by default, so the same device can reconnect with the same permissions without another prompt. To confirm every connection, enable **每次连接前询问** (Ask every time) on Windows. Standard and administrator modes require separate grants. Switching from viewing to control requires fresh approval. Existing mirroring trust never grants control of the PC. See [setup, permissions and test limits](docs/pc-control.en.md).
 - **Direct control**: connect over wireless or USB debugging and use the bundled scrcpy and adb. It supports remembered devices, automatic startup connection, quality and frame rate, audio, single-screen or dual-screen display, manual reconnect, screen controls, the system tray, and a hide-viewer shortcut.
 - **LAN mirroring**: does not require ADB. It supports nearby discovery, QR or pairing codes, pasting a phone CP02 pairing code, trusted devices, touch input, synchronized audio, lock recovery, and a 90-second connection retry window.
 
@@ -28,7 +28,7 @@ Enable “降低显卡占用” (Reduce GPU usage) in Direct control to decode v
 
 ## Direct control
 
-### Choosing a player in 0.18.1
+### Choosing a player in 0.18.2
 
 Version 0.18.1 fixes a skipped frame when two video frames arrive together and accounts for rendering time when pacing high-refresh playback. In a 1440×3168 HEVC replay with 120 input frames per second delivered in pairs, Windows displayed 120 FPS for nine consecutive full seconds. Playback in Hongguo Short Drama still awaits a field retest. The actual frame rate also depends on the content and the frames delivered by the phone.
 
@@ -88,7 +88,7 @@ The custom title bar provides minimize, hide to tray, and exit. The direct-contr
 
 ### Start LAN mirroring from either device
 
-Use Windows 0.18.1 and Android 0.13.0. Keep the PC app running in the main window or tray and the phone unlocked with ClearPhone in the foreground. Both devices need a mutually reachable private IPv4 subnet, with the phone on Wi-Fi. Backgrounding or locking the phone stops discovery and cancels pending requests, except during system consent. A foreground service maintains active sharing. Quitting, guest isolation, VPNs or firewalls can prevent discovery. No internet relay or waiting page is required.
+Use Windows 0.18.2 and Android 0.13.0 or later. Keep the PC app running in the main window or tray and the phone unlocked with ClearPhone in the foreground. Both devices need a mutually reachable private IPv4 subnet, with the phone on Wi-Fi. Backgrounding or locking the phone stops discovery and cancels pending requests, except during system consent. A foreground service maintains active sharing. Quitting, guest isolation, VPNs or firewalls can prevent discovery. No internet relay or waiting page is required.
 
 1. On the PC, open **局域网投屏** and click **请求投屏** beside an online phone. On the phone, tap a nearby PC to initiate instead. Only one request runs at a time.
 2. On first use, compare the codes on both screens, approve and leave **记住此手机** enabled. The PC checks the Android Keystore signature. The phone verifies the PC signature over the current request and TLS certificate. Windows protects the computer identity key with user-scoped DPAPI. Names and addresses are display hints. A changed key or forgotten device requires confirmation again.
@@ -153,7 +153,7 @@ powershell -ExecutionPolicy Bypass -File .\desktop\package-windows.ps1
 The script builds Release, runs `windeployqt` to collect Qt runtime libraries and QML plugins, copies the four FFmpeg DLLs, scrcpy, documentation, and licenses, performs a startup check on the staged files, and then produces:
 
 ```text
-dist\ClearPhone-Windows-x64-0.18.1.zip
+dist\ClearPhone-Windows-x64-0.18.2.zip
 dist\SHA256SUMS.txt
 ```
 
@@ -163,14 +163,16 @@ Use `-QtDir` to select another Qt installation or `-SkipBuild` to reuse an exist
 
 ### Verification scope
 
-The production-signed Android **0.14.0** candidate uses the same package ID, `net.clearphone.mirror`. Its APK v3 signing certificate matches both 0.13.0 and the repository certificate. Both devices were updated from 0.13.0 (version code 18) to 0.14.0 (version code 19).
+The **Android 0.14.1 (20) candidate** retains the production package ID and signing identity. On an isolated MuMu Android 12 instance it updated 0.14.0 (19) in place. Both versions launched and matched their APK hashes. The UID, first install time and data directory stayed the same. Individual preferences were not checked. The emulator tests covered PC control AV timing and the hold limit during input. The daily phone was left on its previous build. Listening for continuity and measuring end-to-end latency remain pending.
 
-- With the user's approval, we updated the app on a **PJZ110 phone (Android 17)** without uninstalling it or clearing its data. Before the update, the installed APK matched the SHA-256 of the retained 0.13.0 file. Afterward, it matched the 0.14.0 candidate used in that test. The app UID, data directory and first install time stayed the same. The app cold-started, opened PC control and connected to Windows 0.18.0. The third-round low-latency build and the fourth-round audio retry fix both installed in place at 0.14.0 (19). Each installed SHA-256 matched its candidate. The UID, data directory and first install time remained unchanged. We did not check every previous preference. The user heard the test sound on the phone with the PC muted in round three. Round four measured audio writes and playback timestamps with silent data on the phone. Listening for continuity and measuring end-to-end AV latency are still pending. The fifth audio-clock build was installed in place. The installed APK matched the signed candidate, with the same first install time and data directory. Background AV timing results are in the PC control verification table.
+The earlier production-signed Android **0.14.0** candidate used the same package ID, `net.clearphone.mirror`. Its APK v3 signing certificate matches both 0.13.0 and the repository certificate. Both devices were updated from 0.13.0 (version code 18) to 0.14.0 (version code 19).
+
+- With the user's approval, we updated the app on a **PJZ110 phone (Android 17)** without uninstalling it or clearing its data. Before the update, the installed APK matched the SHA-256 of the retained 0.13.0 file. Afterward, it matched the 0.14.0 candidate used in that test. The app UID, data directory and first install time stayed the same. The app cold-started, opened PC control and connected to Windows 0.18.0. The third-round low-latency build and the fourth-round audio retry fix both installed in place at 0.14.0 (19). Each installed SHA-256 matched its candidate. The UID, data directory and first install time remained unchanged. We did not check every previous preference. The user heard the test sound on the phone with the PC muted in round three. Round four measured audio writes and playback timestamps with silent data on the phone. Listening for continuity and measuring end-to-end AV latency are still pending. The earlier 0.14.0 audio-clock build was installed in place. The installed APK matched the signed candidate, with the same first install time and data directory. Background AV timing results are in the PC control verification table.
 - On an **Android 12 emulator**, the update preserved the app UID, first install time and the settings we checked for connection prompts, 1080p and 60 FPS.
 
 See [PC control test results and pending checks](docs/pc-control.en.md).
 
-#### Previous Android 0.13.0 verification
+#### Android 0.13.0 verification history
 
 On a OnePlus 13 running Android 17, the installed release APK matched the distributed SHA-256. The packaged Windows client initiated a session, the phone stopped and restarted it, then the PC stopped and restarted it. All three sessions showed a live timer. Each stop released projection, the service and both connections without an automatic restart. On both USB and wireless ADB the phone stopped direct control and requested a fresh live session with fixed bitrate. Both preview apps were installed at the time of that test.
 
@@ -197,7 +199,7 @@ Input events were checked on a physical phone. List scrolling and switching betw
 - `desktop/tests/`: QtTest automated tests.
 - `desktop/third_party/`: qrcodegen source and locally placed FFmpeg development files.
 - `desktop/licenses/`: third-party license texts shipped with the desktop app.
-- `android/` contains the source, tests and build scripts for ClearPhone 0.14.0 for Android. It retains the original protocol and software encoding fallback.
+- `android/` contains the source, tests and build scripts for ClearPhone 0.14.1 for Android. It retains the original protocol and software encoding fallback.
 - `scrcpy/`: scrcpy 5.1, adb, and runtime files used by direct control.
 - `docs/history/`: historical connection and wireless design notes; they do not describe the current Qt implementation.
 - `dist/`: locally generated portable packages and checksums; excluded from Git.
@@ -211,4 +213,4 @@ ClearPhone's own source code uses the [MIT license](LICENSE). Third-party compon
 - **qrcodegen**: Project Nayuki's MIT-licensed QR code implementation, covered by `desktop/third_party/qrcodegen/LICENSE.txt`.
 - **scrcpy 5.1**: standalone program and runtime files, covered by `scrcpy/LICENSE.txt`.
 
-The previous **轻投屏** APK was `ClearPhone-Android-0.13.0.apk` (`net.clearphone.mirror`, version code 18). It coexists with `net.clearphone.mirror.preview` and `net.clearphone.mirror.link121`. When migrating from a preview, pair again in the release app and grant permissions separately. After checking the release app and backing up any data you need, you can remove unused previews. In-place updates require a matching ID and signature and an increased version code. Keep the old installation and data when signatures differ. Debug builds are for local testing only.
+An earlier **轻投屏** APK was `ClearPhone-Android-0.13.0.apk` (`net.clearphone.mirror`, version code 18). It coexists with `net.clearphone.mirror.preview` and `net.clearphone.mirror.link121`. When migrating from a preview, pair again in the release app and grant permissions separately. After checking the release app and backing up any data you need, you can remove unused previews. In-place updates require a matching ID and signature and an increased version code. Keep the old installation and data when signatures differ. Debug builds are for local testing only.

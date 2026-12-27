@@ -179,6 +179,18 @@ final class PcLink {
         return ByteBuffer.allocate(data.length + 5).putInt(data.length + 1).put((byte)type).put(data).array();
     }
     void send(Object... fields) {
+        if (active && control && fields.length >= 2 && "op".equals(fields[0])) {
+            switch (String.valueOf(fields[1])) {
+            case "move":
+            case "button":
+            case "key":
+            case "scroll":
+            case "text":
+            case "pad":
+                playbackClock.interaction(System.nanoTime());
+                break;
+            }
+        }
         if (active && !closed &&
             !outgoing.offer(frame('J', json(fields).toString().getBytes(StandardCharsets.UTF_8))))
             close();
@@ -345,8 +357,17 @@ final class PcLink {
                 long now = System.nanoTime();
                 if (now >= nextSample) {
                     nextSample = now + 20_000_000L;
-                    if (track.getTimestamp(stamp) && stamp.framePosition > lastPosition
-                        && stamp.framePosition <= submitted && submitted - stamp.framePosition <= 9600) {
+                    boolean available;
+                    try {
+                        available = track.getTimestamp(stamp);
+                    } catch (RuntimeException unavailable) {
+                        // Timing is optional. The audio write already succeeded.
+                        clock.reset();
+                        nextSample = now + 500_000_000L;
+                        available = false;
+                    }
+                    if (available && stamp.framePosition > lastPosition && stamp.framePosition <= submitted
+                        && submitted - stamp.framePosition <= 9600 && now - stamp.nanoTime < 200_000_000L) {
                         lastPosition = stamp.framePosition;
                         long ptsUs = ByteBuffer.wrap(data, 1, 8).getLong() * 1000
                             + (offset - PcAudio.HEADER) * 1000L / 192;
@@ -476,12 +497,13 @@ final class PcLink {
             if (codec == null || data.length < 10)
                 throw new IOException();
             long videoTime = ByteBuffer.wrap(data, 1, 8).getLong();
+            if (videoTime < 0 || videoTime > Long.MAX_VALUE / 1000)
+                throw new IOException("视频时间戳无效");
             audio.video(videoTime);
-            int slot = codec.dequeueInputBuffer(50000);
-            if (slot < 0)
+            if (pacer == null)
+                submitVideo(data, videoTime * 1000);
+            else if (!pacer.offer(data, videoTime * 1000))
                 throw new IOException("解码器拥塞");
-            codec.getInputBuffer(slot).put(data, 9, data.length - 9);
-            codec.queueInputBuffer(slot, 0, data.length - 9, videoTime * 1000, 0);
             break;
         case 'A':
             if (!options.optBoolean("audio"))
@@ -516,14 +538,62 @@ final class PcLink {
         }
     }
     private volatile boolean draining;
-    private Thread output;
+    private Thread feeder, output;
+    private volatile PcVideoPacer pacer;
+
+    void textureUpdated(long timestampNs, long nowNs) {
+        PcVideoPacer current = pacer;
+        if (current != null)
+            current.textureUpdated(timestampNs, nowNs);
+    }
+
+    private void submitVideo(byte[] data, long ptsUs) throws IOException {
+        int slot = codec.dequeueInputBuffer(50000);
+        if (slot < 0)
+            throw new IOException("解码器拥塞");
+        codec.getInputBuffer(slot).put(data, 9, data.length - 9);
+        if (pacer != null)
+            pacer.submitting(ptsUs, System.nanoTime());
+        codec.queueInputBuffer(slot, 0, data.length - 9, ptsUs, 0);
+    }
+
+    private void feedVideo() {
+        try {
+            while (draining && !closed) {
+                PcVideoPacer.Frame frame = pacer.take();
+                if (frame == null || !draining || closed)
+                    return;
+                submitVideo(frame.data, frame.ptsUs);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            close();
+        } catch (IOException | RuntimeException e) {
+            if (draining) {
+                android.util.Log.w("PcLink", "Video input failed", e);
+                close();
+            }
+        }
+    }
+
     private void stopDecoder() {
         draining = false;
-        if (output != null)
-            try {
-                output.join();
-            } catch (InterruptedException ignored) {
+        if (pacer != null)
+            pacer.close();
+        boolean interrupted = false;
+        for (Thread thread : new Thread[]{feeder, output}) {
+            while (thread != null && thread.isAlive()) {
+                try {
+                    thread.join();
+                } catch (InterruptedException ignored) {
+                    interrupted = true;
+                }
             }
+        }
+        if (interrupted)
+            Thread.currentThread().interrupt();
+        feeder = output = null;
+        pacer = null;
         if (codec != null) {
             codec.release();
             codec = null;
@@ -559,18 +629,20 @@ final class PcLink {
         android.util.Log.i("PcLink", encoder + " -> " + codec.getName() + " " + width + "x" + height);
         post(() -> ui.size(width, height, j.optInt("fps", 60)));
         draining = true;
+        if (options.optBoolean("audio")) {
+            pacer = new PcVideoPacer(playbackClock, control);
+            feeder = new Thread(this::feedVideo, "pc-video-input");
+            feeder.start();
+        }
         output = new Thread(() -> {
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
             try {
                 while (draining) {
                     int index = codec.dequeueOutputBuffer(info, 15000);
                     if (index >= 0) {
-                        long now = System.nanoTime();
-                        long target = playbackClock.target(info.presentationTimeUs, now, control);
-                        if (target > now)
-                            codec.releaseOutputBuffer(index, target);
-                        else
-                            codec.releaseOutputBuffer(index, true);
+                        if (pacer != null)
+                            pacer.decoded(info.presentationTimeUs, System.nanoTime());
+                        codec.releaseOutputBuffer(index, true);
                         frames.incrementAndGet();
                     }
                 }

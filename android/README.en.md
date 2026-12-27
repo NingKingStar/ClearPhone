@@ -1,14 +1,14 @@
-# ClearPhone Android 0.14.0 source
+# ClearPhone Android 0.14.1 source
 
 [中文](README.md)
 
-This directory contains the Android project for ClearPhone 0.14.0, including the native UI, pairing, screen sharing, resume logic and build scripts. It does not contain the private key that signed the original 0.10 APK, so a public build cannot update that APK in place.
+This directory contains the Android project for ClearPhone 0.14.1, including the native UI, pairing, screen sharing, resume logic and build scripts. It does not contain the private key that signed the original 0.10 APK, so a public build cannot update that APK in place.
 
-For PC control use Windows 0.18.0 or 0.18.1 with Android 0.14.0 (version code 19). See [setup and test limits](../docs/pc-control.en.md). The 0.13.0 results below describe the previous release.
+The PC control candidates are Windows 0.18.2 and Android 0.14.1 (version code 20). See [setup and test limits](../docs/pc-control.en.md). Earlier builds paired Windows 0.18.0 or 0.18.1 with Android 0.14.0 (version code 19).
 
 ## Start LAN mirroring from either device
 
-The previous two-way mirroring tests used Windows 0.16.0 and Android 0.13.0. Keep the PC app running in the main window or tray and the phone unlocked with ClearPhone in the foreground. Both devices need a mutually reachable private IPv4 subnet, with the phone on Wi-Fi. Backgrounding or locking the phone stops discovery and cancels pending requests, except during system consent. A foreground service maintains active sharing. Quitting, guest isolation, VPNs or firewalls can prevent discovery. No internet relay or waiting page is required.
+Earlier two-way mirroring tests used Windows 0.16.0 and Android 0.13.0. Keep the PC app running in the main window or tray and the phone unlocked with ClearPhone in the foreground. Both devices need a mutually reachable private IPv4 subnet, with the phone on Wi-Fi. Backgrounding or locking the phone stops discovery and cancels pending requests, except during system consent. A foreground service maintains active sharing. Quitting, guest isolation, VPNs or firewalls can prevent discovery. No internet relay or waiting page is required.
 
 1. On the PC, open **局域网投屏** and click **请求投屏** beside an online phone. On the phone, tap a nearby PC to initiate instead. Only one request runs at a time.
 2. On first use, compare the codes on both screens, approve and leave **记住此手机** enabled. The PC checks the Android Keystore signature. The phone verifies the PC signature over the current request and TLS certificate. Windows protects the computer identity key with user-scoped DPAPI. Names and addresses are display hints. A changed key or forgotten device requires confirmation again.
@@ -53,7 +53,7 @@ Certificate SHA-256 `3858aafe91afcd8d7fb2a2189c8a6a8332b62547aa51e4b8bab37fed4de
 
 Android Studio can open this Gradle project and sign a debug build with a new local key.
 
-- The default application ID in `build.gradle` is `net.clearphone.mirror.preview`, with version `0.14.0-preview` and `versionCode 19`.
+- The default application ID in `build.gradle` is `net.clearphone.mirror.preview`, with version `0.14.1-preview` and `versionCode 20`.
 - Pass `-PclearPhoneApplicationId=net.clearphone.mirror.next` to build a side-by-side application.
 - Updating an installed 0.10 APK in place requires its original application ID and the publisher’s original private signing key. Public source and a new debug key cannot satisfy that requirement.
 
@@ -68,12 +68,12 @@ Without Gradle, use Android SDK Build-Tools, ECJ and ZXing Core 3.5.4:
   -Keystore "$HOME\.android\debug.keystore" `
   -KeyAlias androiddebugkey -StorePass android `
   -PackageId net.clearphone.mirror.preview `
-  -Output .\out\ClearPhone-Android-0.14.0-local-debug.apk
+  -Output .\out\ClearPhone-Android-0.14.1-local-debug.apk
 ```
 
 The script sets the app ID and provider authority in a temporary manifest and removes the preview suffix for the production ID. It runs `aapt2` compilation and linking, ECJ compilation, D8, ZIP alignment, APK v3 signing and signature verification, then deletes its build directory. Use signing material you are authorized to use and never commit a private key.
 
-`build-android.sh` provides the Linux build workflow. It outputs the current 0.14.0 project and generates an ephemeral self-signed certificate unless publisher signing material is supplied.
+`build-android.sh` provides the Linux build workflow. It outputs the current 0.14.1 project and generates an ephemeral self-signed certificate unless publisher signing material is supplied.
 
 ## Layout
 
@@ -88,14 +88,16 @@ The script sets the app ID and provider authority in a temporary manifest and re
 
 ## Verification scope
 
-The production-signed Android **0.14.0** candidate uses the same package ID, `net.clearphone.mirror`. Its APK v3 signing certificate matches both 0.13.0 and the repository certificate. Both devices were updated from 0.13.0 (version code 18) to 0.14.0 (version code 19).
+The **Android 0.14.1 (20) candidate** retains the production package ID and signing identity. On an isolated MuMu Android 12 instance it updated 0.14.0 (19) in place. Both versions launched and matched their APK hashes. The UID, first install time and data directory stayed the same. Individual preferences were not checked. The emulator tests covered PC control AV timing and the hold limit during input. The daily phone was left on its previous build. Listening for continuity and measuring end-to-end latency remain pending.
 
-- With the user's approval, we updated the app on a **PJZ110 phone (Android 17)** without uninstalling it or clearing its data. Before the update, the installed APK matched the SHA-256 of the retained 0.13.0 file. Afterward, it matched the 0.14.0 candidate used in that test. The app UID, data directory and first install time stayed the same. The app cold-started, opened PC control and connected to Windows 0.18.0. The third-round low-latency build and the fourth-round audio retry fix both installed in place at 0.14.0 (19). Each installed SHA-256 matched its candidate. The UID, data directory and first install time remained unchanged. We did not check every previous preference. The user heard the test sound on the phone with the PC muted in round three. Round four measured audio writes and playback timestamps with silent data on the phone. Listening for continuity and measuring end-to-end AV latency are still pending. The fifth audio-clock build was installed in place. The installed APK matched the signed candidate, with the same first install time and data directory. Background AV timing results are in the PC control verification table.
+The earlier production-signed Android **0.14.0** candidate used the same package ID, `net.clearphone.mirror`. Its APK v3 signing certificate matches both 0.13.0 and the repository certificate. Both devices were updated from 0.13.0 (version code 18) to 0.14.0 (version code 19).
+
+- With the user's approval, we updated the app on a **PJZ110 phone (Android 17)** without uninstalling it or clearing its data. Before the update, the installed APK matched the SHA-256 of the retained 0.13.0 file. Afterward, it matched the 0.14.0 candidate used in that test. The app UID, data directory and first install time stayed the same. The app cold-started, opened PC control and connected to Windows 0.18.0. The third-round low-latency build and the fourth-round audio retry fix both installed in place at 0.14.0 (19). Each installed SHA-256 matched its candidate. The UID, data directory and first install time remained unchanged. We did not check every previous preference. The user heard the test sound on the phone with the PC muted in round three. Round four measured audio writes and playback timestamps with silent data on the phone. Listening for continuity and measuring end-to-end AV latency are still pending. The earlier 0.14.0 audio-clock build was installed in place. The installed APK matched the signed candidate, with the same first install time and data directory. Background AV timing results are in the PC control verification table.
 - On an **Android 12 emulator**, the update preserved the app UID, first install time and the settings we checked for connection prompts, 1080p and 60 FPS.
 
 See [PC control test results and pending checks](../docs/pc-control.en.md).
 
-### Previous Android 0.13.0 verification
+### Android 0.13.0 verification history
 
 On a OnePlus 13 running Android 17, the installed release APK matched the distributed SHA-256. The packaged Windows client initiated a session, the phone stopped and restarted it, then the PC stopped and restarted it. All three sessions showed a live timer. Each stop released projection, the service and both connections without an automatic restart. On both USB and wireless ADB the phone stopped direct control and requested a fresh live session with fixed bitrate. Both preview apps were installed at the time of that test.
 
@@ -105,6 +107,6 @@ Additional tests on an Android 12 emulator covered touch, audio capture and play
 
 The earlier public build was checked in an Android emulator for the home screen, scanner/paste modes, paste validation, the system sharing prompt, session status, quality settings, lock pause and automatic resume, and LAN mirroring through the complete TLS and authentication path. Continuous gesture segments perform a real drag that scrolls the Settings list, and Android Home navigation returns to the launcher; toggling the accessibility service immediately flips the touch-ready state reported to the PC; software encoding is used when no hardware encoder is available. Pair-code decoding and stroke geometry were also exercised by JVM checks. An emulator cannot replace testing camera, torch, projection revocation and touch behavior across Android vendors and versions.
 
-The previous **轻投屏** APK was `ClearPhone-Android-0.13.0.apk` (`net.clearphone.mirror`, version code 18). It coexists with `net.clearphone.mirror.preview` and `net.clearphone.mirror.link121`. When migrating from a preview, pair again in the release app and grant permissions separately. After checking the release app and backing up any data you need, you can remove unused previews. In-place updates require a matching ID and signature and an increased version code. Keep the old installation and data when signatures differ. Debug builds are for local testing only.
+An earlier **轻投屏** APK was `ClearPhone-Android-0.13.0.apk` (`net.clearphone.mirror`, version code 18). It coexists with `net.clearphone.mirror.preview` and `net.clearphone.mirror.link121`. When migrating from a preview, pair again in the release app and grant permissions separately. After checking the release app and backing up any data you need, you can remove unused previews. In-place updates require a matching ID and signature and an increased version code. Keep the old installation and data when signatures differ. Debug builds are for local testing only.
 
 Project-owned source is covered by the repository’s MIT license. ZXing remains under its included license.

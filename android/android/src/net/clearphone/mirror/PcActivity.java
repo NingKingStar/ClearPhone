@@ -148,6 +148,15 @@ public final class PcActivity extends Activity {
         stage.setBackgroundColor(Color.BLACK);
         root.addView(stage);
         video = new TextureView(this);
+        video.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
+            @Override public void onSurfaceTextureAvailable(SurfaceTexture texture, int w, int h) {}
+            @Override public void onSurfaceTextureSizeChanged(SurfaceTexture texture, int w, int h) {}
+            @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture texture) { return true; }
+            @Override public void onSurfaceTextureUpdated(SurfaceTexture texture) {
+                if (link != null)
+                    link.textureUpdated(texture.getTimestamp(), System.nanoTime());
+            }
+        });
         stage.addView(video, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
         touch = new PcTouch(this);
         stage.addView(touch);

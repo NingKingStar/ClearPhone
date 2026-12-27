@@ -36,8 +36,18 @@ public final class PcGestureTest extends Instrumentation {
             ui = (PcActivity)startActivitySync(
                 new Intent(getTargetContext(), PcActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             waitForIdleSync();
+            // The first layout can finish before the emulator grants window focus.
+            // Keep the UI thread free to receive it before exercising input guards.
+            boolean[] ready = {false};
+            for (int i = 0; i < 100; i++) {
+                runOnMainSync(() -> ready[0] = ui.resumed && ui.hasWindowFocus());
+                if (ready[0])
+                    break;
+                Thread.sleep(50);
+            }
             runOnMainSync(() -> {
                 try {
+                    check(ready[0] && ui.hasWindowFocus(), "test activity did not receive focus");
                     exercise();
                     out.putString("result", "PASS");
                 } catch (Throwable e) {

@@ -252,7 +252,7 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams brandParams = new LinearLayout.LayoutParams(-2, -2);
         brandParams.leftMargin = dp(9);
         header.addView(brand, brandParams);
-        TextView version = pill("0.14.0", LIGHT, FAINT);
+        TextView version = pill("0.14.1", LIGHT, FAINT);
         version.setTextSize(9);
         version.setPadding(dp(7), dp(3), dp(7), dp(3));
         LinearLayout.LayoutParams versionParams = new LinearLayout.LayoutParams(-2, -2);

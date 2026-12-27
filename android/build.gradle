@@ -14,9 +14,9 @@ android {
         applicationId clearPhoneApplicationId
         minSdk 29
         targetSdk 35
-        versionCode 19
-        versionName (clearPhoneApplicationId == 'net.clearphone.mirror' ? '0.14.0' : '0.14.0-preview')
-        manifestPlaceholders = [appLabel: clearPhoneApplicationId == 'net.clearphone.mirror' ? '轻投屏' : '轻投屏 0.14.0']
+        versionCode 20
+        versionName (clearPhoneApplicationId == 'net.clearphone.mirror' ? '0.14.1' : '0.14.1-preview')
+        manifestPlaceholders = [appLabel: clearPhoneApplicationId == 'net.clearphone.mirror' ? '轻投屏' : '轻投屏 0.14.1']
     }
 
     sourceSets {

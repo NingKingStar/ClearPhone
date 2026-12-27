@@ -50,7 +50,7 @@ if ($PackageId -notmatch '^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$') {
 }
 if (-not $Output) {
     $suffix = if ($release) { '' } else { '-preview' }
-    $Output = Join-Path $root "out\ClearPhone-Android-0.14.0$suffix.apk"
+    $Output = Join-Path $root "out\ClearPhone-Android-0.14.1$suffix.apk"
 }
 $Output = [IO.Path]::GetFullPath($Output)
 $OutputDirectory = Split-Path -Parent $Output
